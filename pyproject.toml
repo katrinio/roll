@@ -10,7 +10,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "uvicorn>=0.34,<1",
     "tomlkit>=0.13,<1",
-    "Pillow==12.3.0",
+    "Pillow==13.0.0",
     "prompt-toolkit==3.0.51",
 ]
 
