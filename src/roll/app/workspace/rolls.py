@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, fields
 from datetime import date
 
-from roll.app.workspace import dictionaries, stock
+from roll.app.workspace import dictionaries, films, stock
 from roll.app.workspace.db import now, transaction
 from roll.app.workspace.statuses import VALID_STATUSES
 from roll.messages import Storage
@@ -44,7 +44,7 @@ class Roll:
 
 
 SELECT = (
-    "SELECT r.id, r.name, r.status, f.name, c.name, r.loaded_at, r.comment, r.scans_dir, "
+    f"SELECT r.id, r.name, r.status, {films.LABEL}, c.name, r.loaded_at, r.comment, r.scans_dir, "
     "r.original_source, r.digital_copy, r.original_status, r.extra, r.created_at, r.updated_at "
     "FROM rolls r JOIN films f ON f.id = r.film_id JOIN cameras c ON c.id = r.camera_id"
 )
@@ -54,7 +54,7 @@ KNOWN_FIELDS = {field.name for field in fields(Roll)} | {"film", "camera"}
 def create(
     conn: sqlite3.Connection,
     *,
-    film: str,
+    film,  # a label, or what films.pick() returned
     camera: str,
     loaded_at: str,
     status: str = "loaded",
@@ -85,7 +85,7 @@ def create(
             (
                 roll_id,
                 status,
-                dictionaries.ensure(conn, "films", film),
+                films.ref(conn, film),
                 dictionaries.ensure(conn, "cameras", camera),
                 _date(loaded_at),
                 scans_dir,
@@ -151,8 +151,10 @@ def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Rol
         get(conn, roll_id)
         values = {}
         for field, value in changes.items():
-            if field in ("film", "camera"):
-                values[f"{field}_id"] = dictionaries.ensure(conn, f"{field}s", value)
+            if field == "film":
+                values["film_id"] = films.ref(conn, value)
+            elif field == "camera":
+                values["camera_id"] = dictionaries.ensure(conn, "cameras", value)
             elif field == "loaded_at":
                 values[field] = _date(value)
             elif field in OPTIONAL + DEFAULT_UNKNOWN:

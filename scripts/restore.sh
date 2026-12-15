@@ -6,6 +6,9 @@ cd "$(dirname "$0")/.."
 
 snapshot="${1:?Usage: scripts/restore.sh <snapshot folder>}"
 data="${ROLL_DATA:-/srv/data/roll}"
+# The version that runs after the restore: the deployed one, or the one deploy.sh rolls back to.
+ROLL_TAG="${ROLL_TAG:-$(cat .roll-current 2>/dev/null || echo local)}"
+export ROLL_TAG
 if [[ "$(sqlite3 "$snapshot/roll.db" 'PRAGMA integrity_check;')" != "ok" ]]; then
   echo "ERROR: $snapshot/roll.db is missing or damaged" >&2
   exit 1
@@ -17,6 +20,6 @@ mv "$data" "$aside"
 mkdir -p "$data/.roll/sheets"
 cp "$snapshot/roll.db" "$data/.roll/roll.db"
 find "$snapshot/sheets" -maxdepth 1 -type f -name '*.jpg' -exec cp -p {} "$data/.roll/sheets/" \;
-docker compose start roll
+docker compose up -d --no-build roll
 scripts/healthcheck.sh
 echo "Restored $snapshot. The previous data is in $aside"

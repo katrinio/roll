@@ -79,16 +79,17 @@ class NewArchiveTests(CliCase):
         scan(source / "01.jpg")
         self.rl("init", str(archive))
 
-        self.rl("stock", "add", answers=["Kodak Gold 200"], input="2\n")
-        self.assertIn("Kodak Gold 200       ×2", self.rl("stock", "list"))
+        # A new film: its ISO, then format 1 of the list (35mm).
+        self.rl("stock", "add", answers=["Kodak Gold", "200", "1"], input="2\n")
+        self.assertIn("Kodak Gold · ISO 200 · 35mm ×2", self.rl("stock", "list"))
         out = self.rl(
             "load",
-            answers=["Kodak Gold 200", "F3", "", "city"],
+            answers=["Kodak Gold · ISO 200 · 35mm", "F3", "", "city"],
             input="2025-06-02\n",
         )
         self.assertIn("rl scans", out)
         self.assertFalse((archive / "2025").exists())
-        self.assertIn("Kodak Gold 200       ×1", self.rl("stock", "list"))
+        self.assertIn("Kodak Gold · ISO 200 · 35mm ×1", self.rl("stock", "list"))
         out = self.rl("status")
         self.assertIn("loaded 1", out)
         self.assertIn("without scans folder: 1", out)
@@ -110,7 +111,7 @@ class NewArchiveTests(CliCase):
         self.rl("tags", "add", answers=["1", "night"])
         self.rl("batch", "--year", "2025", "--add-feature", "push +1", input="y\n")
         out = self.rl("vocab")
-        for value in ("NIGHT", "CITY", "F3", "push +1", "Kodak Gold 200"):
+        for value in ("NIGHT", "CITY", "F3", "push +1", "Kodak Gold · ISO 200 · 35mm"):
             self.assertIn(value, out)
         self.assertIn("Photos: 1", self.rl("scan"))
         self.assertIn("night", self.rl("search", "night").casefold())
@@ -132,7 +133,8 @@ class NewArchiveTests(CliCase):
         self.assertTrue((archive / "2025/06-02-2").is_dir())
         linked = {r.film: r.scans_dir for r in rolls.list_all(self.connect(archive))}
         self.assertEqual(
-            linked, {"HP5": "2025/06-02-2", "Kodak Gold 200": "2025/06-02"}
+            linked,
+            {"HP5": "2025/06-02-2", "Kodak Gold · ISO 200 · 35mm": "2025/06-02"},
         )
 
         written = [p.name for p in archive.rglob("*") if p.name.endswith(LEGACY_FILES)]
@@ -352,7 +354,12 @@ class CliToWebTests(CliCase):
         source = self.root / "card"
         scan(source / "01.jpg")
         self.rl("init", str(archive))
-        self.rl("load", "--manual", answers=["HP5", "F3", "", ""], input="2025-06-02\n")
+        self.rl(
+            "load",
+            "--manual",
+            answers=["HP5", "400", "1", "F3", "", ""],
+            input="2025-06-02\n",
+        )
         (roll_id,) = [roll.id for roll in rolls.list_all(self.connect(archive))]
         client = self.web(archive)
         shown = self.listed(client)[roll_id]
@@ -385,8 +392,9 @@ class CliToWebTests(CliCase):
             self.assertEqual(answer.status_code, 200, answer.text)
             return answer.json()
 
-        post("stock", film="Color 92", quantity=2)
-        shelf = post("stock", film="Color 92", quantity=1, comment="Expired 2022")
+        post("stock", film="Color", film_iso=100, film_format="35mm", quantity=2)
+        film = "Color · ISO 100 · 35mm"  # now an existing film: chosen by its label
+        shelf = post("stock", film=film, quantity=1, comment="Expired 2022")
         expired = next(i for i in shelf["stock"] if i["comment"])
         roll = post(
             f"stock/{expired['id']}/load", camera="Pentax", loaded_at="2025-06-02"
@@ -399,7 +407,7 @@ class CliToWebTests(CliCase):
         self.assertEqual(later["id"], roll["id"])
         self.assertTrue(processed["sheet"])
         out = self.rl("stock", "list")
-        self.assertIn("Color 92             ×2", out)
+        self.assertIn("Color · ISO 100 · 35mm ×2", out)
         self.assertNotIn("Expired", out)
         out = self.rl("search", "pushed")
         self.assertIn("Camera: Pentax", out)

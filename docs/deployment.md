@@ -136,7 +136,11 @@ The script:
 
 The data folder is a volume, so the update never touches it. The deployed commit is written to `.roll-current`, the one before it to `.roll-previous`.
 
-If the new version does not answer `/health` within a minute, the script starts the version that ran before and fails with an error. The database is not touched by this, so no data is lost. Roll never changes the schema of an existing server database. A release that needs a newer schema fails its healthcheck and is rolled back the same way. No command upgrades an existing database yet, so such a release needs one before it can be deployed.
+A release with a new schema upgrades the database when `rl serve` starts, after the snapshot of step 3 and its own copy in `/srv/data/roll/.roll/backups`.
+
+If the new version does not answer `/health` within a minute, the script starts the version that ran before and fails with an error. If the failed version had already changed the schema version, the older one could not open the database, so the script first restores the snapshot of step 3 with `scripts/restore.sh`: the data it replaces is moved to `/srv/data/roll.before-restore-<time>`, never deleted. Without a schema change the database is left as it is.
+
+The VPS runs the `scripts/deploy.sh` that is checked out before the update. The script that restores the snapshot arrives with 0.9.0, so the deployment that brings it must not be the one that migrates the database. Before merging the 0.9.0 release, deploy once by hand the commit at the head of the `deploy/bootstrap-0.9.0` branch: the application of 0.8.1 (schema 1) with the deployment scripts of 0.9.0. The old script deploys it like any version. The release is then deployed with the new script and rolled back automatically if it fails. Check on the VPS that `grep -c 'schema()' ~/projects/roll/scripts/deploy.sh` prints 1 before merging.
 
 ## Rollback
 
@@ -147,6 +151,8 @@ scripts/deploy.sh "$(cat .roll-previous)"
 ```
 
 This checks out and starts the earlier version. Its image is usually still cached. The data stays as it is. To also return the data to an earlier state, restore a snapshot, as described below.
+
+A version with an older schema cannot open an upgraded database. Rolling back across a migration fails its healthcheck, and the script starts the current version again, so the site stays up. Going back to the older schema means restoring the snapshot taken before the upgrade by hand; changes made since then are lost.
 
 ## Backups and restore
 
@@ -166,3 +172,25 @@ The script checks the snapshot, stops the container, moves the current data asid
 - `docker compose logs -f roll`: requests and errors. Logs rotate at 3 × 10 MB and carry the `com.katrin.logs.app=roll` label for Alloy.
 - `docker compose ps` shows the healthcheck. From the host: `curl -H 'Host: roll.finpipe.net' http://127.0.0.1:8020/health`.
 - `https://roll.finpipe.net/health` answers without a password, for Uptime Kuma; it shows only `{"status": "ok"}`.
+
+## Frontend assets and icons
+
+Roll serves HTML with `Cache-Control: no-cache`. At application startup it snapshots
+static file bytes and computes their SHA-256 bundle identifier. CSS, JavaScript,
+favicons and the installation manifest use `/assets/<hash>/...` URLs with
+`public, max-age=31536000, immutable`. Relative CSS and manifest links stay within
+that bundle. Unknown bundle URLs return 404. Restart the process after changing
+static files. A normal reload obtains the current bundle; rollback restores the
+previous bundle URLs. No service worker or user-data cache is installed.
+
+The footer displays the same application version used by the backend. Development
+builds can share an application version and still have different asset hashes.
+API responses and replaceable contact sheets keep `no-store`. The nginx template
+in `the-hub-infra/nginx/roll.finpipe.net.conf` passes these headers through. Do not
+add blanket `expires`, `proxy_cache`, or override `Cache-Control` in that location.
+
+Supplied Roll icons are copied unchanged. Favicons switch between the charcoal
+light-theme mark and beige dark-theme mark. The charcoal ICO is the fallback.
+Apple and Android installation use the dark set; installed icons do not switch
+with the browser theme. Only the 180px Apple icon and 192/512px regular and maskable
+Android icons are packaged, alongside the two 32px favicons and fallback ICO.

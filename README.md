@@ -124,7 +124,7 @@ Everything lives inside the archive. The application can be removed or reinstall
 
 Run `rl web` after initializing an archive. Roll opens the default browser on this computer. The archive lists rolls with a contact sheet: search by camera, film or tags, group rolls by year and zoom into a sheet. Tag changes are saved to the archive database at once, and edits made with the CLI show up after a reload.
 
-Choose **Shelf** to keep film stock, load a position into a camera and find every roll, those without a contact sheet first. **Cameras** lists your cameras with their rolls and adds new ones. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
+A film has a name, a nominal ISO and a format, shown as `Kodak Portra · ISO 400 · 120`. Choose **Shelf** to keep film stock, load a position into a camera and find every roll, those without a contact sheet first. **Cameras** lists your cameras with their rolls and adds new ones. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
 
 Choose **Add roll → Import scans** to preview one folder of scans. Fill in the metadata and check the preview before confirming. External scans are copied. Original files stay where they are.
 

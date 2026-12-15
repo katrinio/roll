@@ -58,7 +58,9 @@ class CliServiceTests(ArchiveCase):
         )
         prompts = iter(
             [
-                "Kodak ColorPlus 200",
+                "Kodak ColorPlus",
+                "200",  # a new film: its ISO and format (1, 35mm)
+                "1",
                 "Pentax K1000",
                 "2",
                 "push +1, expired",
@@ -75,7 +77,7 @@ class CliServiceTests(ArchiveCase):
             changes = _prompt_roll_metadata(self.conn, roll)
         updated = _apply(self.conn, roll, changes)
 
-        self.assertEqual(updated.film, "Kodak ColorPlus 200")
+        self.assertEqual(updated.film, "Kodak ColorPlus · ISO 200 · 35mm")
         self.assertEqual(updated.camera, "Pentax K1000")
         self.assertEqual(updated.status, "processed")
         self.assertEqual(updated.features, ["expired", "push +1", "redscale"])

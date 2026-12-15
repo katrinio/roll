@@ -40,5 +40,5 @@ local_scheme = "no-local-version"
 version_file = "src/roll/_version.py"
 
 [tool.setuptools.package-data]
-"roll.web" = ["static/*"]
+"roll.web" = ["static/*", "static/icons/*", "static/icons/*/*"]
 "roll.app.workspace" = ["schema/*.sql"]

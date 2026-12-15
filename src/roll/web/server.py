@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from roll.web.assets import mount_assets
 from pydantic import BaseModel, ConfigDict, Field
 
 from roll.app.archive import server_catalog, sheets
@@ -28,7 +28,7 @@ from roll.app.archive.web_rolls import (
     refresh_sheet,
     sheet_path,
 )
-from roll.app.workspace import db, dictionaries, rolls, scans, stock
+from roll.app.workspace import db, dictionaries, films, rolls, scans, stock
 from roll.app.workspace.db import transaction
 from roll.app.workspace.lock import ArchiveBusy
 
@@ -50,8 +50,19 @@ class Source(BaseModel):
     path: str = Field(max_length=4096)
 
 
-class NewStock(BaseModel):
+class FilmChoice(BaseModel):
+    """film is an existing label, or the name of a new film with its ISO and format."""
+
     film: str = text()
+    film_iso: int | str | None = None  # checked by films.check
+    film_format: str | None = text(None)
+
+
+def picked(conn, body: FilmChoice):
+    return films.pick(conn, body.film, body.film_iso, body.film_format)
+
+
+class NewStock(FilmChoice):
     quantity: int
     comment: str = text("")
 
@@ -73,8 +84,7 @@ class NewCamera(BaseModel):
     name: str = text()
 
 
-class NewRoll(BaseModel):
-    film: str = text()
+class NewRoll(FilmChoice):
     camera: str = text()
     loaded_at: str = text()
     name: str = text("")
@@ -86,6 +96,8 @@ class RollEdit(BaseModel):
     name: str = text(None)
     comment: str = text(None)
     film: str = text(None)
+    film_iso: int | str | None = None  # checked by films.check
+    film_format: str | None = text(None)
     camera: str = text(None)
     loaded_at: str = text(None)
     original_source: str = text(None)
@@ -107,19 +119,17 @@ class SheetUpload(BaseModel):
     image: str  # base64 JPEG made in the browser
 
 
-class NewSheetRoll(SheetUpload):
+class NewSheetRoll(SheetUpload, FilmChoice):
     name: str = text()
     loaded_at: str = text()
-    film: str = text()
     camera: str = text()
     tags: str = ""
 
 
-class Confirm(BaseModel):
+class Confirm(FilmChoice):
     ticket: str
     name: str
     loaded_at: str
-    film: str
     camera: str
     tags: str = ""
 
@@ -157,7 +167,8 @@ def create_app(root: Path, port: int, public_url: str | None = None):
     def shelf(conn):
         return dict(
             stock=[asdict(item) for item in stock.items(conn)],
-            films=dictionaries.values(conn, "films"),
+            films=films.items(conn),
+            formats=films.FORMATS,
             cameras=dictionaries.values(conn, "cameras"),
         )
 
@@ -190,7 +201,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
             "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "no-store"
+        response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     def view(roll):
@@ -236,12 +247,19 @@ def create_app(root: Path, port: int, public_url: str | None = None):
     @app.post("/api/rolls")
     def new_roll(body: NewRoll):
         with connect() as conn:
-            return view(rolls.create(conn, **body.model_dump()))
+            values = body.model_dump(exclude={"film_iso", "film_format"})
+            return view(rolls.create(conn, **{**values, "film": picked(conn, body)}))
 
     @app.post("/api/rolls/{roll_id}")
     def change_roll(roll_id: str, body: RollEdit):
         with connect() as conn:
             changes = body.model_dump(exclude_unset=True)
+            iso, format = (
+                changes.pop("film_iso", None),
+                changes.pop("film_format", None),
+            )
+            if "film" in changes:
+                changes["film"] = films.pick(conn, changes["film"], iso, format)
             return view(edit_roll(conn, root, roll_id, changes, refresh=not remote))
 
     @app.post("/api/rolls/{roll_id}/status")
@@ -260,7 +278,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
     @app.post("/api/stock")
     def add_stock(body: NewStock):
         with connect() as conn:
-            stock.add(conn, body.film, body.quantity, body.comment)
+            stock.add(conn, picked(conn, body), body.quantity, body.comment)
             return shelf(conn)
 
     @app.post("/api/cameras")
@@ -312,9 +330,10 @@ def create_app(root: Path, port: int, public_url: str | None = None):
         @app.post("/api/import")
         def import_sheet(body: NewSheetRoll):
             data = base64.b64decode(body.image, validate=True)
-            fields = body.model_dump(include={"name", "loaded_at", "film", "camera"})
+            fields = body.model_dump(include={"name", "loaded_at", "camera"})
             tags = [tag for tag in body.tags.split(",") if tag.strip()]
             with connect() as conn:
+                fields["film"] = picked(conn, body)
                 return view(
                     server_catalog.store(
                         conn,
@@ -326,9 +345,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
                     )
                 )
 
-        app.mount(
-            "/", StaticFiles(directory=Path(__file__).parent / "static", html=True)
-        )
+        mount_assets(app)
         return app
 
     @app.post("/api/rolls/{roll_id}/scans")
@@ -401,7 +418,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
         refresh_sheet(root, roll)
         return view(roll)
 
-    app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
+    mount_assets(app)
     return app
 
 

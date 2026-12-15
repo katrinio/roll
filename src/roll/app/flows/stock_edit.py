@@ -9,7 +9,7 @@ from prompt_toolkit.completion import FuzzyCompleter, WordCompleter
 
 from roll.app.archive.batch import batch_rolls
 from roll.app.archive.selection import split_csv
-from roll.app.workspace import db, rolls
+from roll.app.workspace import db, films, rolls
 from roll.app.workspace.db import transaction
 from roll.app.workspace.dictionaries import Choices
 from roll.app.workspace.statuses import VALID_STATUSES
@@ -108,6 +108,19 @@ def _choose_roll(choices: list[rolls.Roll]) -> rolls.Roll:
     return choices[labels.index(selected_label)]
 
 
+def film_details(conn, film: str):
+    """An existing film as it is; a new one also needs its ISO and format."""
+    if films.find(conn, film) is not None:
+        return film
+    while True:
+        iso = prompt(f"{Msg.PROMPT_FILM_ISO}: ").strip()
+        format = _prompt_choice(str(Msg.PROMPT_FILM_FORMAT), list(films.FORMATS))
+        try:
+            return films.check(film, iso, format)
+        except ValueError as exc:
+            typer.echo(str(exc))
+
+
 def _prompt_enum(label: Msg, values: list[str], current: str) -> str:
     selected = _prompt_choice_panel(str(label), values, current)
     return selected if selected is not None else current
@@ -117,6 +130,8 @@ def _prompt_roll_metadata(conn, roll: rolls.Roll) -> dict:
     film = _prompt_optional_autocomplete(
         Msg.ROLL_EDIT_FILM, Choices(conn, "films"), roll.film
     )
+    if film != roll.film:
+        film = film_details(conn, film)
     camera = _prompt_optional_autocomplete(
         Msg.ROLL_EDIT_CAMERA, Choices(conn, "cameras"), roll.camera
     )

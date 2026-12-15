@@ -28,7 +28,7 @@ start() {
 # The first deployment starts an empty catalog; later ones take a snapshot first.
 prepare_data() {
   if [[ -e "$data" ]]; then
-    scripts/backup.sh
+    snapshot="$(scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
   elif [[ -n "$previous" ]]; then
     # A catalog that vanished after a deployment is restored from a snapshot, not replaced.
     echo "::error::${data} is missing. Restore it with scripts/restore.sh." >&2
@@ -39,6 +39,11 @@ prepare_data() {
   fi
 }
 
+# The schema version of the catalog, to tell whether a failed version migrated it.
+schema() {
+  sqlite3 "$data/.roll/roll.db" 'PRAGMA user_version;' 2>/dev/null || echo none
+}
+
 # git checkout replaces this file; bash has read the whole function by then.
 main() {
   ref="${1:-${SSH_ORIGINAL_COMMAND:-}}"
@@ -47,6 +52,8 @@ main() {
     || fail "Give a release tag (v1.2.3) or a commit SHA, not '${ref}'."
   previous="$(cat .roll-current 2>/dev/null || true)"
   data="${ROLL_DATA:-/srv/data/roll}"
+  snapshot=""
+  schema_before="$(schema)"
 
   git fetch --tags --quiet origin
   # The deploy key runs scripts/deploy.sh from this checkout, so it must stay in every version.
@@ -64,7 +71,15 @@ main() {
       fail "Roll ${failed} is not healthy and there is no previous version to start."
     fi
     echo "Roll ${failed} is not healthy. Starting ${previous} again." >&2
-    { start "$previous" && docker compose up -d roll && scripts/healthcheck.sh; } \
+    start "$previous" || fail "Roll ${failed} failed, and ${previous} could not be built again."
+    # An older version cannot open a migrated catalog: it gets the snapshot taken before.
+    if [[ -n "$snapshot" && "$(schema)" != "$schema_before" ]]; then
+      echo "Roll ${failed} changed the schema from ${schema_before} to $(schema). Restoring ${snapshot}." >&2
+      scripts/restore.sh "$snapshot" \
+        || fail "Roll ${failed} failed, and restoring ${snapshot} for ${previous} failed too."
+      fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous} with the snapshot ${snapshot}; the data it replaced is kept in ${data}.before-restore-*."
+    fi
+    { docker compose up -d roll && scripts/healthcheck.sh; } \
       || fail "Roll ${failed} failed, and ${previous} did not start again either."
     fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous}; no data was changed by the rollback."
   fi

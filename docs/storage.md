@@ -87,6 +87,20 @@ After the migration:
 - unknown fields of `roll.toml` are kept in the database with their types and come back in `rl export`;
 - `roll.toml`, `stock.toml`, `vocabulary/*.txt` and `.roll/config.toml` stay byte for byte as they were. Roll no longer reads them. `rl doctor` counts the old `roll.toml` files as information. Keep them as a record of the migration or delete them yourself.
 
+## Database upgrades
+
+A newer Roll can change the database schema. The first command, `rl web` or `rl serve` that opens the archive upgrades it and prints:
+
+```text
+Archive database upgraded from version 1 to 2. Copy before the upgrade: <archive>/.roll/backups/roll-<time>-v1.db
+```
+
+- The copy is made before anything changes. Each step is one transaction: an upgrade that fails leaves the database at the version it had.
+- Running two commands at once or opening the archive again is safe: only one of them upgrades.
+- An older Roll refuses an upgraded database. To go back, install the older version and copy the backup over `.roll/roll.db` with every Roll command and `rl web` closed. Changes made after the upgrade are lost.
+
+Version 2 gives films an ISO and a format. Existing films keep both empty; nothing is read from their names. Choose such a film for a new roll as before, or pick a film with ISO and format.
+
 ## Scans folders
 
 `rl load` creates a roll without a folder. A folder appears only when you ask for it:

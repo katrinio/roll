@@ -42,13 +42,20 @@ The camera a film was loaded into.
 
 ## Film
 
-The film stock type. Lives in the films dictionary — used for autocomplete, grows with new values after confirmation. Values that differ only in case or spaces are the same film.
+The film stock type: a name, the nominal ISO printed on the box and a format. Lists show it as one label, for example `Kodak Portra · ISO 400 · 120`. The ISO of the film is not the exposure: a push or pull is a feature of the roll.
+
+- **Name.** Values that differ only in case or spaces are the same name. A name cannot contain `·`.
+- **ISO.** A whole number above zero.
+- **Format.** One of `35mm`, `120`, `220`, `4×5`, `5×7`, `8×10`. `4x5` is accepted as `4×5`.
+
+The same name with another ISO or format is another film. Choose a saved film by its label to reuse it; a name that matches no saved film is a new film and needs its ISO and format. The Shelf, **Roll without stock**, **Import scans**, **Edit roll**, `rl stock add`, `rl load` and `rl stock edit` ask for them.
+
+Films from an archive made before version 2 of the database have no ISO or format: Roll does not read them out of names such as `Kodak Gold 200`. They keep their name as the label and stay usable as they are.
 
 Examples:
-- Kodak Gold 200
-- Kodak ColorPlus 200
-- Ilford HP5 Plus
-- Fujifilm 400
+- Kodak Gold · ISO 200 · 35mm
+- Ilford HP5 Plus · ISO 400 · 120
+- Fomapan · ISO 100 · 4×5
 
 ---
 
@@ -133,13 +140,13 @@ Run `rl web` from inside a configured archive to open it, or from elsewhere to u
 
 - **Browse.** The archive lists rolls that have a contact sheet; search, filters, grouping and the count work on them only. Rolls without a sheet are on the Shelf. Search names, dates, film stocks, cameras, features and tags. Date filters use the year loaded. Grouping by tag lists a roll under each of its tags. A roll's name falls back to its folder name.
 - **View.** Click a sheet to switch between fit width and double size. Scroll to inspect a zoomed sheet. Add comma-separated tags or click a tag to remove it from the whole roll. Changes are saved to the database immediately.
-- **Shelf.** **Available film** lists the stock and **Rolls** lists every roll in the database, rolls without a contact sheet first, each with its next step: in the camera, add scans, build the contact sheet, failed or in the archive. A roll opens the same page from the Shelf and from the Archive; once its sheet is built it appears in the Archive too. Each stock position shows a film, its quantity and an optional note, for example `Color 92 ×2` and `Color 92 ×1 · Expired 2022`. Each position is a card; positions of one film with different notes are separate cards. **＋ Add film** next to the title opens the form: the same film and note add to that position, a new note opens a new one. **+1** adds one film. **Edit quantity or note** is in the card's ••• menu. A quantity is saved only if nobody changed it since the page showed it, and a note cannot repeat another position of the same film. Only the chosen card shows a form.
+- **Shelf.** **Available film** lists the stock and **Rolls** lists every roll in the database, rolls without a contact sheet first, each with its next step: in the camera, add scans, build the contact sheet, failed or in the archive. A roll opens the same page from the Shelf and from the Archive; once its sheet is built it appears in the Archive too. Each stock position shows a film, its quantity and an optional note, for example `Color 92 ×2` and `Color 92 ×1 · Expired 2022`. Each position is a card; positions of one film with different notes are separate cards. **＋ Add film** next to the title opens the form: the same film and note add to that position, a new note opens a new one. A film that is not on the list yet shows ISO and Format fields; see [Film](#film). **+1** adds one film. **Edit quantity or note** is in the card's ••• menu. A quantity is saved only if nobody changed it since the page showed it, and a note cannot repeat another position of the same film. Only the chosen card shows a form.
 - **Cameras.** Every camera in the dictionary is a card with its number of rolls and a link to the latest roll. A link opens the archive filtered by that camera; like the archive, it shows only rolls with a contact sheet, and the rest stay on the Shelf. **＋ Add camera** adds a camera to the dictionary, so it is offered at once when you load a film or create a roll without stock. Lenses, serial numbers and ownership are not tracked.
 - **＋ Add roll.** The header menu offers **Roll without stock**, which creates a loaded roll and leaves the shelf alone, and **Import scans**, described below.
 - **Load into camera.** Choose a camera and date, and keep or drop the position's note. One transaction takes one film and creates a loaded roll. If the position was used up meanwhile, nothing is taken: the page shows the current shelf and you choose again.
 - **Edit a roll.** **Edit roll** saves only the fields you changed: name, date, film, camera, note, tags, features and the original fields. For tags and features only the difference from what the form showed is saved: values added elsewhere meanwhile are kept, and values removed meanwhile do not come back. Unknown fields kept from the migration stay as they are. A new date, film or camera retitles the contact sheet of a processed roll; a loaded or failed roll keeps the old title until it is processed again. The folder keeps its name until `rl normalize`. **Mark processed**, **Mark failed** and **Return to loaded** change the status. Going back to loaded keeps the scans and the sheet and does not change stock.
 - **Scans.** **Add scans** appears while a roll has none. It uses the same rules as `rl scans PATH`. **Build contact sheet** appears for a processed roll with scans and no sheet.
 - **Add.** Select a local folder with the macOS picker or Zenity on Linux, or type its full path. Only scans directly in that folder are imported. The preview shows unreadable files. At least one scan must be readable. The latest preview replaces any previous one.
-- **Confirm.** Enter the name, date, film and camera; a `roll.toml` next to the scans is not read. The roll is added as processed. External scans are copied into a dated folder. An unlinked flat scan folder under `YYYY/` is linked in place if it has no existing sheet. Folders that already belong to a roll and identical sets of scans in natural file order are rejected. If scans change, preview again. An import interrupted by a crash is finished by `rl doctor --fix`.
+- **Confirm.** Enter the name, date, film and camera, with ISO and format for a new film; a `roll.toml` next to the scans is not read. The roll is added as processed. External scans are copied into a dated folder. An unlinked flat scan folder under `YYYY/` is linked in place if it has no existing sheet. Folders that already belong to a roll and identical sets of scans in natural file order are rejected. If scans change, preview again. An import interrupted by a crash is finished by `rl doctor --fix`.
 
 The [archive](images/web-archive.jpg), [detail](images/web-detail.jpg) and [narrow layout](images/web-mobile.jpg) screenshots use a temporary demonstration archive with sample photographs from [Unsplash](https://unsplash.com/license).

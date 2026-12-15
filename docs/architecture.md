@@ -36,7 +36,9 @@ lang = "EN"
 archives = ["/path/to/archive"]
 ```
 
-Every roll has a UUID. `scans_dir` is the roll folder relative to the archive, or empty until `rl scans` creates one. Stock is a list of positions: one film can have several positions with different comments. Films, cameras, features and keywords are dictionaries; a new value is stored together with the roll or stock position that uses it.
+Every roll has a UUID. `scans_dir` is the roll folder relative to the archive, or empty until `rl scans` creates one. Stock is a list of positions: one film can have several positions with different comments. Films, cameras, features and keywords are dictionaries; a new value is stored together with the roll or stock position that uses it. A film is a name, a nominal ISO and a format; `app/workspace/films.py` checks them, keeps the list of formats and builds the label that rolls and stock show, such as `Kodak Portra · ISO 400 · 120`. Films from before schema 2 have no ISO or format.
+
+The schema is versioned with `PRAGMA user_version` and the files `app/workspace/schema/NNNN_*.sql`. A new archive runs them all. `db.connect` upgrades an older database: it copies it to `.roll/backups/roll-<time>-v<old>.db`, then applies each pending file in its own `BEGIN IMMEDIATE` transaction that checks the version again, so a second process or a second run changes nothing. A database newer than the code is refused. There are no down migrations: going back means a backup. Every command, `rl web` and `rl serve` upgrade when they open the archive.
 
 Every archive command checks the archive first. A TOML archive from an earlier version stops with a hint to run `rl migrate`. A folder without a database stops with a hint to run `rl init`. Old `roll.toml`, `stock.toml`, `vocabulary/*.txt` and `.roll/config.toml` files are never read or written after the migration. Migration, scans folders, recovery and backups — see [docs/storage.md](storage.md). Data model and locking — see [docs/design-sqlite-storage.md](design-sqlite-storage.md).
 

@@ -143,21 +143,11 @@ def export_archive(archive: Path, target: Path | None = None) -> Path:
 
 
 def backup(archive: Path) -> Path:
-    folder = archive / ".roll" / "backups"
-    folder.mkdir(exist_ok=True)
-    target = folder / f"roll-{_stamp()}-v{db.LATEST}.db"
-    partial = folder / f".{target.name}.partial"
     source = db.connect(archive)
     try:
-        copy = sqlite3.connect(partial)
-        try:
-            source.backup(copy)
-        finally:
-            copy.close()
+        return db.backup(source, db.db_path(archive), db.LATEST)
     finally:
         source.close()
-    os.replace(partial, target)
-    return target
 
 
 class _Blocked(Exception):

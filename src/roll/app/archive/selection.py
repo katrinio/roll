@@ -46,7 +46,9 @@ def select_rolls(
         for roll in find_rolls(archive):
             if not matches_year(roll.loaded_at, year):
                 continue
-            if not matches_any(roll.film, film_set):
+            # A film is found by its full label or by its name alone.
+            name = roll.film.split(" · ", 1)[0]
+            if not (matches_any(roll.film, film_set) or matches_any(name, film_set)):
                 continue
             if not matches_any(roll.camera, camera_set):
                 continue

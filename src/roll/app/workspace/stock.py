@@ -3,7 +3,7 @@
 import sqlite3
 from dataclasses import dataclass
 
-from roll.app.workspace import dictionaries
+from roll.app.workspace import films
 from roll.app.workspace.db import transaction
 from roll.messages import Msg
 
@@ -25,7 +25,7 @@ class StockItem:
 
 
 SELECT = (
-    "SELECT s.id, f.name, s.quantity, s.comment FROM stock s "
+    f"SELECT s.id, {films.LABEL}, s.quantity, s.comment FROM stock s "
     "JOIN films f ON f.id = s.film_id"
 )
 
@@ -43,13 +43,13 @@ def get(conn: sqlite3.Connection, item_id: int) -> StockItem:
 
 
 def add(
-    conn: sqlite3.Connection, film: str, quantity: int, comment: str | None = None
+    conn: sqlite3.Connection, film, quantity: int, comment: str | None = None
 ) -> StockItem:
     """Add to the position with the same film and comment, or open a new one."""
     _check_quantity(quantity)
     comment = (comment or "").strip() or None
     with transaction(conn):
-        film_id = dictionaries.ensure(conn, "films", film)
+        film_id = films.ref(conn, film)
         row = conn.execute(
             "SELECT id FROM stock WHERE film_id = ? AND comment IS ?",
             (film_id, comment),

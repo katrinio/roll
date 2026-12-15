@@ -57,7 +57,8 @@ erDiagram
 - Indexes: `rolls(loaded_at)`, `rolls(film_id)`, `rolls(camera_id)`, `stock(film_id)` and the reverse side of both link tables.
 - `extra` keeps unknown top-level TOML keys as TOML text, so dates, floats and nested tables keep their types. Writes check that parsing `extra` returns the original values.
 - Tags and features are listed alphabetically. Their original order is not kept.
-- Schema version: `PRAGMA user_version` plus numbered `schema/NNNN_*.sql` files, forward only.
+- Schema version: `PRAGMA user_version` plus numbered `schema/NNNN_*.sql` files, forward only. `db.connect` applies pending files after a copy to `.roll/backups`, each in a `BEGIN IMMEDIATE` transaction that checks the version again.
+- `0002_film_attributes.sql` adds `films.iso` (INTEGER NULL, CHECK > 0) and `films.format` (TEXT NULL). The list of formats lives in `films.FORMATS`, so a new format needs no schema change. The film `key` becomes `key(name) U+001F iso U+001F format`; existing films get two empty parts and NULL ISO and format, so UUIDs, links, stock and sheets stay as they are.
 - Every connection sets `foreign_keys=ON` and `busy_timeout=5000` and asks for WAL. If WAL is unavailable, the default journal stays.
 
 ## Roll lifecycle and stock
@@ -170,7 +171,7 @@ vocabulary/*.txt      every value, including unused ones
 
 The format is a superset of the legacy layout, so migration and import share one parser. `rl import DIR` writes only into a database without rolls, stock or dictionary values, checks the manifest counts and keeps UUIDs. TOML comments are not restored; the originals stay in the migration archive.
 
-`rl backup`, and automatically before a schema upgrade: `sqlite3.backup()` into `.roll/backups/roll-<time>-v<N>.db`, keeping the last five automatic copies. Restore by closing the applications and copying the file back.
+`rl backup`, and automatically before a schema upgrade: `sqlite3.backup()` into `.roll/backups/roll-<time>-v<N>.db`. Copies are not deleted automatically. Restore by closing the applications and copying the file back.
 
 Export and backup restore metadata only. Restoring scans and contact sheets needs a copy of the archive files.
 

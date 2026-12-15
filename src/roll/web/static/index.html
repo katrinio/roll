@@ -2,7 +2,12 @@
 <html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link rel="icon" href="data:," />
+  <link rel="icon" href="/icons/light/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/light/favicon-32.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/dark/favicon-32.png" media="(prefers-color-scheme: dark)" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/dark/apple-touch-icon-180.png" />
+  <!-- Browsers fetch the manifest without the Basic auth login unless asked to send it. -->
+  <link rel="manifest" href="/icons/manifest.webmanifest" crossorigin="use-credentials" />
   <title>Roll — Archive</title>
   <link rel="stylesheet" href="/archive.css" />
   <script defer src="/sheet.js"></script>
@@ -51,6 +56,8 @@
       <h3>Available film <span id="shelf-count"></span></h3>
       <form id="stock-add" hidden>
         <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+        <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+        <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
         <label>Quantity<input name="quantity" type="number" min="1" value="1" required /></label>
         <label>Note<input name="comment" placeholder="Optional" maxlength="512" /></label>
         <button class="primary">Add to shelf</button>
@@ -77,6 +84,8 @@
       <p class="lead">Creates a loaded roll. Nothing is taken from the shelf. To use a film from the shelf, choose <a href="#shelf">Load into camera</a> there.</p>
       <form id="manual">
         <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+        <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+        <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
         <label>Camera<input name="camera" list="cameras" required maxlength="512" /></label>
         <label>Date loaded<input name="loaded_at" type="date" required /></label>
         <button class="primary">Create roll</button>
@@ -105,7 +114,9 @@
         <div class="fields">
           <label>Roll name<input name="name" required /></label>
           <label>Date loaded<input name="loaded_at" type="date" required /></label>
-          <label>Film stock<input name="film" required /></label>
+          <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+          <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+          <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
           <label>Camera<input name="camera" required /></label>
           <label>Tags<input name="tags" placeholder="Separate with commas" /></label>
           <button class="primary">Confirm import</button>
@@ -113,4 +124,5 @@
       </form>
     </section>
   </main>
+  <footer class="version">Roll {{version}}</footer>
 </html>

@@ -134,6 +134,8 @@ rl search --year 2025 --status loaded
 rl search --film "Kodak Gold 200, Ilford HP5 Plus" balcony
 ```
 
+`--film` matches a film's name or its full label, such as `Kodak Gold · ISO 200 · 35mm`.
+
 ```bash
 rl tags add
 ```

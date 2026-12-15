@@ -29,6 +29,8 @@ def key(value: str) -> str:
 
 
 def find(conn: sqlite3.Connection, kind: str, value: str) -> int | None:
+    if kind == "films":
+        return _films().find(conn, value)
     row = conn.execute(
         f"SELECT id FROM {kind} WHERE key = ?", (key(clean(kind, value)),)
     ).fetchone()
@@ -37,6 +39,8 @@ def find(conn: sqlite3.Connection, kind: str, value: str) -> int | None:
 
 def ensure(conn: sqlite3.Connection, kind: str, value: str) -> int:
     """Return the id of value, creating it. Call inside a transaction."""
+    if kind == "films":
+        return _films().resolve(conn, value)
     name = clean(kind, value)
     found = find(conn, kind, name)
     if found is not None:
@@ -62,6 +66,8 @@ class Choices:
 
 def values(conn: sqlite3.Connection, kind: str) -> list[str]:
     _check(kind)
+    if kind == "films":
+        return _films().labels(conn)
     return [row[0] for row in conn.execute(f"SELECT name FROM {kind} ORDER BY key")]
 
 
@@ -69,11 +75,22 @@ def rename(conn: sqlite3.Connection, kind: str, old: str, new: str) -> None:
     with transaction(conn):
         source = _require(conn, kind, old)
         name = clean(kind, new)
-        if find(conn, kind, name) not in (None, source):
+        new_key = key(name)
+        if kind == "films":  # a film keeps its ISO and format
+            if _films().SEPARATOR.strip() in name:
+                raise ValueError(str(Storage.FILM_NAME_INVALID))
+            iso, format = conn.execute(
+                "SELECT iso, format FROM films WHERE id = ?", (source,)
+            ).fetchone()
+            new_key = _films().key(name, iso, format)
+        found = conn.execute(
+            f"SELECT id FROM {kind} WHERE key = ?", (new_key,)
+        ).fetchone()
+        if found and found[0] != source:
             raise ValueError(str(Storage.VALUE_EXISTS).format(value=name))
         conn.execute(
             f"UPDATE {kind} SET name = ?, key = ? WHERE id = ?",
-            (name, key(name), source),
+            (name, new_key, source),
         )
 
 
@@ -103,6 +120,12 @@ def _require(conn, kind, value):
     if found is None:
         raise LookupError(str(Storage.VALUE_MISSING).format(value=value))
     return found
+
+
+def _films():
+    from roll.app.workspace import films  # films builds on this module
+
+    return films
 
 
 def _check(kind):

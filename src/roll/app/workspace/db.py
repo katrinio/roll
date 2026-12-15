@@ -1,7 +1,10 @@
 """SQLite access for one archive: connections, transactions and schema."""
 
+import os
 import sqlite3
-from contextlib import contextmanager
+import sys
+from time import monotonic, sleep
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -49,34 +52,79 @@ def create(path: Path) -> sqlite3.Connection:
 
 
 def connect(archive: Path) -> sqlite3.Connection:
-    """Open the archive database. Never creates one."""
+    """Open the archive database, upgrading an older schema first. Never creates one."""
     path = db_path(archive)
     if not path.is_file():
         raise FileNotFoundError(str(Storage.DB_MISSING).format(path=path))
     conn = _open(path, "rw")
-    conn.execute(
-        "PRAGMA journal_mode = WAL"
-    )  # stays on the default journal if unsupported
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version != LATEST:
+    try:
+        # Concurrent journal-mode transitions can bypass SQLite's busy handler.
+        deadline = monotonic() + 5
+        while True:
+            try:
+                conn.execute("PRAGMA journal_mode = WAL").fetchone()
+                break
+            except sqlite3.OperationalError as exc:
+                if (
+                    exc.sqlite_errorcode != sqlite3.SQLITE_BUSY
+                    or monotonic() >= deadline
+                ):
+                    raise
+                sleep(0.01)
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > LATEST:
+            raise ValueError(str(Storage.DB_VERSION).format(version=version))
+        if version < LATEST:
+            copy = backup(conn, path, version)
+            upgrade(conn)
+            print(
+                str(Storage.DB_UPGRADED).format(old=version, new=LATEST, backup=copy),
+                file=sys.stderr,
+            )
+    except BaseException:
         conn.close()
-        raise ValueError(str(Storage.DB_VERSION).format(version=version))
+        raise
     return conn
 
 
 def upgrade(conn: sqlite3.Connection) -> None:
-    current = conn.execute("PRAGMA user_version").fetchone()[0]
+    """Apply each pending migration in its own transaction. Safe to run again or in parallel."""
     for version, sql in migrations():
-        if version <= current:
-            continue
-        try:
-            conn.executescript(
-                f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
-            )
-        except BaseException:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
-            raise
+        # BEGIN IMMEDIATE lets one process at a time check the version and migrate.
+        with transaction(conn):
+            if conn.execute("PRAGMA user_version").fetchone()[0] >= version:
+                continue
+            for statement in _statements(sql):
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {version}")
+
+
+def _statements(sql: str):
+    # executescript() would commit first, outside the transaction that checks the version.
+    statement = ""
+    for line in sql.splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            yield statement
+            statement = ""
+    if statement.strip() and not all(
+        line.lstrip().startswith("--") or not line.strip()
+        for line in statement.splitlines()
+    ):
+        raise ValueError(f"Incomplete SQL statement: {statement.strip()}")
+
+
+def backup(conn: sqlite3.Connection, path: Path, version: int) -> Path:
+    """Copy the open database into .roll/backups: for rl backup and before a migration."""
+    folder = path.parent / "backups"
+    folder.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    target = folder / f"roll-{stamp}-v{version}.db"
+    partial = folder / f".{target.name}.partial"
+    with closing(sqlite3.connect(partial)) as copy:
+        conn.backup(copy)
+    os.replace(partial, target)
+    return target
 
 
 @contextmanager

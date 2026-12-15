@@ -55,6 +55,8 @@ class ServerCase(unittest.TestCase):
                 "name": "Kyoto",
                 "loaded_at": "2025-06-02",
                 "film": "Gold",
+                "film_iso": 200,
+                "film_format": "35mm",
                 "camera": "Pentax KM",
                 **fields,
             },
@@ -128,7 +130,12 @@ class ServerModeTests(ServerCase):
         self.assertEqual(self.sheet_files(), [f"{made['id']}.jpg"])
 
         loaded = self.post(
-            "rolls", film="Metropolis", camera="Pentax KM", loaded_at="2025-07-01"
+            "rolls",
+            film="Metropolis",
+            film_iso=100,
+            film_format="35mm",
+            camera="Pentax KM",
+            loaded_at="2025-07-01",
         ).json()
         attached = self.attach(loaded["id"], jpeg("blue")).json()
         self.assertEqual((attached["status"], attached["sheet"]), ("processed", True))
@@ -140,10 +147,14 @@ class ServerModeTests(ServerCase):
         edited = self.post(
             f"rolls/{made['id']}",
             loaded_at="2025-06-05",
-            film="Portra 400",
+            film="Portra",
+            film_iso=400,
+            film_format="120",
             camera="M6",
         ).json()
-        self.assertEqual((edited["film"], edited["sheet"]), ("Portra 400", True))
+        self.assertEqual(
+            (edited["film"], edited["sheet"]), ("Portra · ISO 400 · 120", True)
+        )
         self.assertEqual(self.served(made["id"]), second)
 
     def test_scans_dir_is_never_read(self):

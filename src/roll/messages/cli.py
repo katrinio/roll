@@ -153,6 +153,12 @@ class Msg(Headers):
     ROLL_EDIT_UPDATED = Message("cli.roll_edit_updated", "Обновлено.", "Updated.")
     PROMPT_QUANTITY = Message("cli.prompt_quantity", "Количество:", "Quantity:")
     PROMPT_FILM = Message("cli.prompt_film", "Пленка:", "Film:")
+    PROMPT_FILM_ISO = Message(
+        "cli.prompt_film_iso", "ISO новой плёнки", "ISO of the new film"
+    )
+    PROMPT_FILM_FORMAT = Message(
+        "cli.prompt_film_format", "Формат новой плёнки", "Format of the new film"
+    )
     PROMPT_CAMERA = Message("cli.prompt_camera", "Камера:", "Camera:")
     PROMPT_LOAD_DATE = Message("cli.prompt_load_date", "Дата загрузки", "Load date")
     PROMPT_MANUAL_FILM = Message("cli.prompt_manual_film", "Пленка: ", "Film: ")

@@ -14,13 +14,14 @@ from roll.helpers.autocomplete import autocomplete_many_prompt, autocomplete_pro
 from roll.helpers.guards import require_archive, require_config
 from roll.helpers.output import echo_lines
 from roll.messages import Msg
-from roll.app.flows.stock_edit import _choose_roll
+from roll.app.flows.stock_edit import _choose_roll, film_details
 
 
 def add() -> None:
     archive = require_archive(require_config())
     with closing(db.connect(archive)) as conn:
         film = autocomplete_prompt(str(Msg.PROMPT_FILM), Choices(conn, "films"))
+        film = film_details(conn, film)
         quantity = typer.prompt(str(Msg.PROMPT_QUANTITY), type=int)
         if quantity <= 0:
             typer.echo(str(Msg.INVALID_QUANTITY))
@@ -46,6 +47,7 @@ def load(manual: bool) -> None:
             film = selected.film
         else:
             film = autocomplete_prompt(str(Msg.PROMPT_FILM), Choices(conn, "films"))
+            film = film_details(conn, film)
         camera = autocomplete_prompt(str(Msg.PROMPT_CAMERA), Choices(conn, "cameras"))
         loaded_at = _prompt_loaded_at()
         features = autocomplete_many_prompt(

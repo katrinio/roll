@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from roll.app.archive import sheets
-from roll.app.workspace import dictionaries, rolls, scans
+from roll.app.workspace import dictionaries, films, rolls, scans
 from roll.app.workspace.db import transaction
 from roll.filesystem import SHEET_NAME
 
@@ -133,6 +133,9 @@ def import_roll(conn, root: Path, plan: ImportPlan, fields: dict, tags: list[str
     }
     if not all(values.values()):
         raise ValueError("Name, date, camera and film are required.")
+    values["film"] = films.pick(
+        conn, values["film"], fields.get("film_iso"), fields.get("film_format")
+    )
     roll_id = scans.import_new(
         conn,
         root,

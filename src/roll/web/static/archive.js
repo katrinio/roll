@@ -16,7 +16,7 @@ let rolls = [],
   ticket,
   root,
   warnings = [],
-  shelf = { stock: [], films: [], cameras: [] };
+  shelf = { stock: [], films: [], cameras: [], formats: [] };
 const fields = { loaded_at: 'Date', film: 'Film stock', camera: 'Camera', keywords: 'Tags' };
 const esc = (value) =>
   String(value)
@@ -114,9 +114,33 @@ function keep(roll) {
 
 async function loadShelf(data) {
   shelf = data || (await api('stock'));
-  for (const kind of ['films', 'cameras'])
-    $('#' + kind).replaceChildren(...shelf[kind].map((value) => new Option(value)));
+  $('#films').replaceChildren(...shelf.films.map((film) => new Option(film.label)));
+  $('#cameras').replaceChildren(...shelf.cameras.map((value) => new Option(value)));
+  for (const form of document.forms) if (form.elements.film_format) syncFilm(form);
   renderShelf();
+}
+
+// A film typed in a form is a saved one, chosen by its label, or a new one that needs ISO and format.
+const fold = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const savedFilm = (value) => shelf.films.some((film) => fold(film.label) === fold(value));
+function syncFilm(form) {
+  const value = form.elements.film.value,
+    fresh = !!value.trim() && !savedFilm(value),
+    format = form.elements.film_format;
+  if (format.options.length !== shelf.formats.length + 1)
+    format.replaceChildren(new Option('Choose', ''), ...shelf.formats.map((f) => new Option(f)));
+  for (const label of form.querySelectorAll('.film-new')) label.hidden = !fresh;
+  // Disabled fields are neither checked nor sent: a saved film keeps its own ISO and format.
+  form.elements.film_iso.disabled = format.disabled = !fresh;
+}
+document.addEventListener('input', (e) => {
+  if (e.target.name === 'film' && e.target.form?.elements.film_format) syncFilm(e.target.form);
+});
+// The label a film will have, for contact sheet titles drawn before it is saved.
+function filmLabel(form) {
+  const { film, film_iso: iso, film_format: format } = form.elements;
+  if (iso.disabled) return film.value.trim();
+  return [film.value.trim(), iso.value && 'ISO ' + iso.value, format.value].filter(Boolean).join(' · ');
 }
 
 function nextStep(roll) {
@@ -365,6 +389,8 @@ function showRoll(roll) {
       <label>Roll name<input name="name" maxlength="512" placeholder="${esc(roll.name)}"></label>
       <label>Date loaded<input name="loaded_at" type="date" required></label>
       <label>Film stock<input name="film" list="films" required maxlength="512"></label>
+      <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled></label>
+      <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
       <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
       <label>Note<input name="comment" maxlength="512"></label>
       <label>Tags<input name="keywords" placeholder="Separate with commas"></label>
@@ -412,6 +438,7 @@ function showRoll(roll) {
   const change = (button, path, data) =>
     run(button, async () => {
       keep(await api(`rolls/${roll.id}${path}`, data));
+      if (data.film_iso) await loadShelf(); // the new film joins the suggestions
       showRoll(rolls.find((r) => r.id === roll.id));
     });
   for (const button of detail.querySelectorAll('[data-status]'))
@@ -472,6 +499,7 @@ function showRoll(roll) {
   // Tag changes made beside the open form update roll.keywords; the form keeps what it showed.
   const shown = { keywords: [...roll.keywords], features: [...roll.features] };
   for (const [name, value] of Object.entries(initial)) editForm.elements[name].value = value;
+  syncFilm(editForm);
   $('#detail [data-act="edit"]').onclick = () => (editForm.hidden = !editForm.hidden);
   editForm.onsubmit = (e) => {
     e.preventDefault();
@@ -483,6 +511,10 @@ function showRoll(roll) {
         changes[name] = current.split(',').filter((v) => v.trim());
         changes[name + '_seen'] = shown[name];
       } else changes[name] = current;
+    }
+    if (changes.film && !editForm.elements.film_iso.disabled) {
+      changes.film_iso = editForm.elements.film_iso.value;
+      changes.film_format = editForm.elements.film_format.value;
     }
     change(editForm.querySelector('.primary'), '', changes);
   };
@@ -552,6 +584,7 @@ $('#stock-add').onsubmit = (e) => {
     const data = Object.fromEntries(new FormData(form));
     await loadShelf(await api('stock', { ...data, quantity: Number(data.quantity) }));
     form.reset();
+    syncFilm(form);
     form.hidden = true;
     $('#add-film').setAttribute('aria-expanded', 'false');
   });
@@ -562,6 +595,8 @@ $('#manual').onsubmit = (e) => {
   run(form.querySelector('button'), async () => {
     const roll = keep(await api('rolls', Object.fromEntries(new FormData(form))));
     form.reset();
+    syncFilm(form);
+    loadShelf().catch(() => {}); // the new film joins the suggestions
     location.hash = roll.id;
   });
 };
@@ -594,6 +629,7 @@ source.onsubmit = (e) => {
       input.value = data[field];
       input.readOnly = data.existing.includes(field);
     }
+    syncFilm(confirmForm);
     confirmForm.hidden = false;
   });
 };
@@ -608,7 +644,7 @@ async function readSelection(fileList, status) {
   return { thumbs, folder: (files[0].webkitRelativePath || '').split('/')[0] };
 }
 const importTitle = () =>
-  sheetTitle(confirmForm.elements.loaded_at.value, confirmForm.elements.film.value, confirmForm.elements.camera.value);
+  sheetTitle(confirmForm.elements.loaded_at.value, filmLabel(confirmForm), confirmForm.elements.camera.value);
 let previewQueued = false;
 function previewSheet() {
   previewQueued = false;
@@ -623,6 +659,7 @@ $('#files').onchange = (e) => {
       confirmForm.reset();
       for (const input of confirmForm.elements) input.readOnly = false;
       confirmForm.elements.name.value = selection.folder;
+      syncFilm(confirmForm);
       previewSheet();
       confirmForm.hidden = false;
     })
@@ -641,6 +678,7 @@ confirmForm.onsubmit = (e) => {
     );
     rolls.unshift(roll);
     rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));
+    loadShelf().catch(() => {}); // a new film joins the suggestions
     query.value = '';
     filters.replaceChildren();
     setupFilters();
@@ -653,6 +691,8 @@ query.oninput = () => {
 };
 filters.onchange = group.onchange = browse;
 window.onhashchange = route;
+// Every film form tells saved films from new ones by this list, so load it on any page.
+loadShelf().catch((error) => notify(error.message));
 api('rolls')
   .then((data) => {
     ({ rolls, root, warnings, remote } = data);

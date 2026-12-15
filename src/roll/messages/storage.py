@@ -7,6 +7,31 @@ class Storage:
         "База архива не найдена: {path}",
         "Archive database not found: {path}",
     )
+    FILM_NAME_INVALID = Message(
+        "storage.film_name_invalid",
+        "Название плёнки не может содержать «·».",
+        "A film name cannot contain “·”.",
+    )
+    FILM_ISO_INVALID = Message(
+        "storage.film_iso_invalid",
+        "ISO должно быть целым положительным числом.",
+        "ISO must be a whole number above zero.",
+    )
+    FILM_FORMAT_INVALID = Message(
+        "storage.film_format_invalid",
+        "Формат должен быть одним из: {formats}.",
+        "Format must be one of: {formats}.",
+    )
+    FILM_DETAILS_REQUIRED = Message(
+        "storage.film_details_required",
+        "«{film}» — новая плёнка. Укажите её ISO и формат.",
+        "“{film}” is a new film. Give its ISO and format.",
+    )
+    DB_UPGRADED = Message(
+        "storage.db_upgraded",
+        "База архива обновлена с версии {old} до {new}. Копия до обновления: {backup}",
+        "Archive database upgraded from version {old} to {new}. Copy before the upgrade: {backup}",
+    )
     DB_VERSION = Message(
         "storage.db_version",
         "Версия базы архива {version} не поддерживается. Обновите roll.",

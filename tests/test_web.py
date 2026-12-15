@@ -52,6 +52,8 @@ class WebCase(unittest.TestCase):
             name='Kyoto "25"',
             loaded_at="2025-06-02",
             film="Gold",
+            film_iso=200,
+            film_format="35mm",
             camera="F3",
             tags="city, CITY",
         )
@@ -99,7 +101,7 @@ class WebTests(WebCase):
         self.assertEqual(result.status_code, 200, result.text)
         roll = result.json()
         self.assertEqual(rolls.get(self.conn, roll["id"]).id, roll["id"])  # a UUID
-        self.assertEqual(roll["film"], "Gold")
+        self.assertEqual(roll["film"], "Gold · ISO 200 · 35mm")
         self.assertEqual(roll["keywords"], ["CITY"])
         self.assertEqual(self.confirm(preview["ticket"]).status_code, 400)
         self.assertEqual(self.preview().status_code, 400)  # same scans already linked
@@ -240,7 +242,12 @@ class LifecycleWebTests(WebCase):
         )
         self.assertEqual(self.post("cameras", name=" ").status_code, 400)
         roll = self.post(
-            "rolls", film="HP5", camera="pentax km", loaded_at="2025-06-02"
+            "rolls",
+            film="HP5",
+            film_iso=400,
+            film_format="35mm",
+            camera="pentax km",
+            loaded_at="2025-06-02",
         )
         self.assertEqual(roll.json()["camera"], "Pentax KM")
         self.assertEqual(self.client.get("/api/stock").json()["cameras"], ["Pentax KM"])
@@ -297,7 +304,14 @@ class LifecycleWebTests(WebCase):
         self.assertEqual(bad.status_code, 400)
         self.assertEqual([i["quantity"] for i in self.shelf()], [1])
 
-        manual = self.post("rolls", film="HP5", camera="M6", loaded_at="2024-12-24")
+        manual = self.post(
+            "rolls",
+            film="HP5",
+            film_iso=400,
+            film_format="35mm",
+            camera="M6",
+            loaded_at="2024-12-24",
+        )
         self.assertEqual(manual.json()["status"], "loaded")
         self.assertEqual([i["quantity"] for i in self.shelf()], [1])
         self.assertEqual(
@@ -306,11 +320,17 @@ class LifecycleWebTests(WebCase):
             ).status_code,
             400,
         )
-        self.assertIn("HP5", self.client.get("/api/stock").json()["films"])
+        films = self.client.get("/api/stock").json()["films"]
+        self.assertIn("HP5 · ISO 400 · 35mm", [film["label"] for film in films])
 
     def test_edit_status_scans_and_sheet(self):
         roll = self.post(
-            "rolls", film="Gold", camera="F3", loaded_at="2025-06-02"
+            "rolls",
+            film="Gold",
+            film_iso=200,
+            film_format="35mm",
+            camera="F3",
+            loaded_at="2025-06-02",
         ).json()
         self.assertEqual((roll["scans"], roll["sheet"]), (False, False))
         path = "rolls/" + roll["id"]
