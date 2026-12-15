@@ -6,6 +6,7 @@ class Doctor:
     OK = "OK"
     ERROR_PREFIX = "ERROR:"
     WARN_PREFIX = "WARN:"
+    INFO_PREFIX = "INFO:"
 
     # global config
     NO_ARCHIVES = "No archives."
@@ -16,35 +17,20 @@ class Doctor:
     GLOBAL_CONFIG_DUPLICATE_ARCHIVES = "Duplicate archives in global config:"
     ARCHIVE_NOT_DIRECTORY = "Archive is not a directory:"
 
-    # archive and workspace
+    # archive
     ARCHIVE_MISSING = "Archive not found:"
-    WORKSPACE_MISSING = "Missing .roll folder:"
-    WORKSPACE_CONFIG_MISSING = "Missing workspace config:"
-    WORKSPACE_CONFIG_INVALID = "Invalid workspace config:"
-    WORKSPACE_CONFIG_MISMATCH = "Workspace config does not match archive:"
-    WORKSPACE_CONFIG_ARCHIVE_MISSING = "Workspace config missing archive."
-    WORKSPACE_STOCK_MISSING = "Missing stock.toml:"
-    WORKSPACE_STOCK_INVALID = "Invalid stock.toml:"
+    DB_UNUSABLE = "Archive database cannot be read:"
 
-    # vocabulary
-    VOCAB_KEYWORDS_NOT_CANONICAL = "keywords.txt is not canonical:"
-    VOCAB_DIR_MISSING = "Missing vocabulary folder:"
-    VOCAB_FILE_MISSING = "Missing vocabulary file:"
-
-    # roll metadata
-    ROLL_MISSING = "Missing roll.toml:"
-    ROLL_UNREADABLE = "Invalid roll.toml:"
-    ROLL_LOADED_AT_MISMATCH = "loaded_at does not match folder name:"
-    REQUIRED_FIELD_MISSING = "Missing required field:"
-
-    # roll content
-    FILM_NOT_IN_VOCAB = "Film not in vocabulary:"
-    CAMERA_NOT_IN_VOCAB = "Camera not in vocabulary:"
-    FEATURE_NOT_IN_VOCAB = "Feature not in vocabulary:"
-    KEYWORD_NOT_IN_VOCAB = "Keyword not in vocabulary:"
-    KEYWORD_NOT_NORMALIZED = "Keyword not uppercase:"
+    # rolls and folders
+    MOVE_UNFINISHED = "Unfinished folder move, run rl doctor --fix:"
+    FOLDER_MISSING = "Linked scans folder is missing:"
+    FOLDER_UNLINKED = "Folder not linked to any roll:"
+    ROLL_LOADED_AT_MISMATCH = "Folder not named after loaded_at, run rl normalize:"
+    TEMP_LEFTOVER = "Temporary data of an interrupted operation:"
+    ROLLS_WITHOUT_FOLDER = "Rolls without scans folder:"
+    LEGACY_FILES = "Old roll.toml files, kept and no longer read:"
+    MOVE_UNRESOLVED = "Folder move needs a person:"
 
     # filesystem hygiene
-    UNINDEXED_FOLDERS = "Unindexed folders:"
     SUSPICIOUS_YEAR = "Suspicious year name:"
     SUSPICIOUS_ROLL = "Suspicious folder name:"

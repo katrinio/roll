@@ -1,0 +1,89 @@
+# AGENTS.md
+
+Shared instructions for AI coding agents. `roll` is a small Python CLI (`rl`) and local web viewer for a film photography archive. Humans start with [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/_index.md](docs/_index.md); this file does not repeat them.
+
+## Engineering principles
+
+- KISS, YAGNI, DRY. Prefer simple, explicit, readable code.
+- No premature abstractions, speculative features or configuration nobody asked for.
+- Prefer the standard library and existing dependencies. Ask before adding a dependency.
+- Follow the existing architecture and style. Match the surrounding code.
+- Delete dead code instead of keeping it. Do not add compatibility layers unless existing archives need them.
+- Comment only the non-obvious why. No docstrings that restate the code.
+
+## Project layout
+
+- `src/roll/cli.py` only wires Typer commands. Put logic in `app/workspace/` (stores), `app/flows/` (interactive flows), `app/archive/` (archive-wide commands, sheets, web imports) or `app/diagnostics/`.
+- User-facing CLI strings live in `src/roll/messages/`, not inline.
+- `src/roll/web/` is the local viewer: FastAPI plus vanilla JS in `static/`. No frontend build step, no external assets.
+- Tests are in `tests/`, written with `unittest`.
+- Architecture, file formats and exact rules: [docs/architecture.md](docs/architecture.md), [docs/reference.md](docs/reference.md).
+
+## Design first
+
+For changes to architecture, data models or storage, migrations or integrations, use the `roll-architect` skill (`.agents/skills/roll-architect/`, shared with Claude Code through `.claude/skills/`). Agree on the design with the user before implementing. Skip it for small changes.
+
+## Quality gates
+
+Python 3.12 or newer. Set up with `pip install -e '.[dev]'` (see [docs/development.md](docs/development.md)).
+
+| Check | Command | Where |
+|---|---|---|
+| Lint | `ruff check .` | CI, pre-commit |
+| Format | `ruff format .` | pre-commit (not CI) |
+| Tests | `python -m unittest discover -s tests` | CI |
+| Hooks | `pre-commit run --all-files` | local |
+
+- During development run the relevant test module, for example `python -m unittest tests.test_web`.
+- Before finishing run lint, format check and the full test suite. CI runs lint and tests on every PR.
+- Report only checks you actually ran. If one cannot run, say so and why.
+- Do not install tools or change CI without asking.
+- The Ponytail plugin is a Claude Code plugin (`ponytail@ponytail`), not a shell command. If it is available, run its review (`/ponytail-review`) on the final diff to find simplifications and extra code. If it is not available, do that review by hand.
+
+## Minimal diff
+
+- Do only the requested task. No drive-by refactoring.
+- Do not reformat or touch unrelated files. If the pre-commit hook reformats one, check why before including it.
+- Do not rewrite working code without a stated reason.
+- Review the full `git diff` before finishing and remove unneeded changes.
+- Prefer removing complexity to adding code.
+
+## Testing
+
+- Test public behavior, not implementation details.
+- Skip trivial, redundant or duplicate tests.
+- Use `subTest` when it makes cases easier to read.
+- Add a regression test for every fixed defect. Confirm it fails without the fix.
+- Use real temporary directories and files. Mock only system boundaries such as a folder picker or a failing disk.
+- Never edit a test only to turn CI green. Fix the code or explain why the expectation was wrong.
+- Tests must not touch real user data, `~/.config/roll` or a real archive. Build a temporary archive instead.
+
+## Data integrity
+
+- The archive is the user's data. Never delete or overwrite original photos without explicit permission.
+- Destructive or bulk operations build a plan first and ask for confirmation.
+- Write files atomically (temporary file, then replace). Keep file permissions.
+- Metadata lives only in `.roll/roll.db`; never read or write `roll.toml` outside `app/workspace/legacy.py` (migration and export). Keep unknown fields in `extra` with their TOML types.
+- Changing the on-disk format needs a migration path for existing archives and an update to the docs.
+
+## Documentation
+
+- Update docs in the same change when CLI behavior, the database schema or the export format changes: [docs/architecture.md](docs/architecture.md), [docs/reference.md](docs/reference.md) and [docs/storage.md](docs/storage.md). Update the README when user-visible behavior changes.
+- Link to existing docs instead of copying them.
+- Keep the existing style: short, scannable, English.
+
+## Git workflow
+
+- Branch from the up-to-date `next`. Open PRs against `next`.
+- Use small, logically complete commits with Conventional Commits messages (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`). Releases are generated from them.
+- Never merge a PR yourself. Never force push.
+- Do not touch uncommitted changes you did not make. Check `git status` first.
+- Open a PR only when asked.
+
+## Definition of Done
+
+1. The change matches the task, nothing more.
+2. You reviewed the full diff and removed extra code and unrelated edits.
+3. Lint, format and tests passed, and you ran them.
+4. Docs are current.
+5. The final report states what changed, which checks ran, and what remains unverified or limited.

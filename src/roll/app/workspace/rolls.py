@@ -1,0 +1,251 @@
+"""Rolls: one exposed film each, identified by a UUID."""
+
+import sqlite3
+import tomllib
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass, fields
+from datetime import date
+
+from roll.app.workspace import dictionaries, stock
+from roll.app.workspace.db import now, transaction
+from roll.app.workspace.statuses import VALID_STATUSES
+from roll.messages import Storage
+
+# Back to loaded is an explicit correction: scans, sheet and stock stay as they are.
+TRANSITIONS = {
+    "loaded": {"processed", "failed"},
+    "processed": {"loaded"},
+    "failed": {"loaded"},
+}
+OPTIONAL = ("name", "comment")
+DEFAULT_UNKNOWN = ("original_source", "digital_copy", "original_status")
+TERMS = {kind: dictionaries.REFERENCES[kind][0] for kind in ("keywords", "features")}
+
+
+@dataclass(frozen=True)
+class Roll:
+    id: str
+    name: str | None
+    status: str
+    film: str
+    camera: str
+    loaded_at: str
+    comment: str | None
+    scans_dir: str | None
+    original_source: str
+    digital_copy: str
+    original_status: str
+    extra: str
+    created_at: str
+    updated_at: str
+    keywords: list[str]
+    features: list[str]
+
+
+SELECT = (
+    "SELECT r.id, r.name, r.status, f.name, c.name, r.loaded_at, r.comment, r.scans_dir, "
+    "r.original_source, r.digital_copy, r.original_status, r.extra, r.created_at, r.updated_at "
+    "FROM rolls r JOIN films f ON f.id = r.film_id JOIN cameras c ON c.id = r.camera_id"
+)
+KNOWN_FIELDS = {field.name for field in fields(Roll)} | {"film", "camera"}
+
+
+def create(
+    conn: sqlite3.Connection,
+    *,
+    film: str,
+    camera: str,
+    loaded_at: str,
+    status: str = "loaded",
+    keywords=(),
+    features=(),
+    scans_dir: str | None = None,
+    extra: str = "",
+    roll_id: str | None = None,
+    created_at: str | None = None,
+    updated_at: str | None = None,
+    **text: str | None,
+) -> Roll:
+    """Insert a roll. Migration and import pass roll_id, timestamps and extra."""
+    if status not in VALID_STATUSES:
+        raise ValueError(str(Storage.STATUS_INVALID).format(status=status))
+    texts = [
+        _text(field, text.pop(field, None)) for field in OPTIONAL + DEFAULT_UNKNOWN
+    ]
+    if text:
+        raise TypeError(f"Unknown roll fields: {', '.join(text)}")
+    roll_id = roll_id or str(uuid.uuid4())
+    created_at = created_at or now()
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO rolls (id, status, film_id, camera_id, loaded_at, scans_dir, extra, "
+            "created_at, updated_at, name, comment, original_source, digital_copy, "
+            "original_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                roll_id,
+                status,
+                dictionaries.ensure(conn, "films", film),
+                dictionaries.ensure(conn, "cameras", camera),
+                _date(loaded_at),
+                scans_dir,
+                _extra(extra),
+                created_at,
+                updated_at or created_at,
+                *texts,
+            ),
+        )
+        _link(conn, roll_id, "keywords", keywords)
+        _link(conn, roll_id, "features", features)
+        return get(conn, roll_id)
+
+
+def load_from_stock(
+    conn: sqlite3.Connection,
+    item_id: int,
+    *,
+    camera: str,
+    loaded_at: str,
+    comment: str | None = None,
+    **values,
+) -> Roll:
+    """Take one film from a stock position and create a loaded roll in one transaction."""
+    with transaction(conn):
+        item = stock.take(conn, item_id)
+        return create(
+            conn,
+            film=item.film,
+            camera=camera,
+            loaded_at=loaded_at,
+            comment=item.comment if comment is None else comment,
+            **values,
+        )
+
+
+def get(conn: sqlite3.Connection, roll_id: str) -> Roll:
+    found = _select(conn, " WHERE r.id = ?", (roll_id,))
+    if not found:
+        raise LookupError(str(Storage.ROLL_NOT_FOUND))
+    return found[0]
+
+
+def list_all(conn: sqlite3.Connection) -> list[Roll]:
+    return _select(conn)
+
+
+def by_folder(conn: sqlite3.Connection, scans_dir: str) -> Roll | None:
+    found = _select(conn, " WHERE r.scans_dir = ?", (scans_dir,))
+    return found[0] if found else None
+
+
+def label(roll: Roll) -> str:
+    """How a roll is shown in lists: its name, else its folder, else date, film and camera."""
+    return (
+        roll.name or roll.scans_dir or f"{roll.loaded_at} · {roll.film} · {roll.camera}"
+    )
+
+
+def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Roll:
+    """Change film, camera, loaded_at, name, comment or the original_* fields."""
+    with transaction(conn):
+        get(conn, roll_id)
+        values = {}
+        for field, value in changes.items():
+            if field in ("film", "camera"):
+                values[f"{field}_id"] = dictionaries.ensure(conn, f"{field}s", value)
+            elif field == "loaded_at":
+                values[field] = _date(value)
+            elif field in OPTIONAL + DEFAULT_UNKNOWN:
+                values[field] = _text(field, value)
+            else:
+                raise TypeError(f"Unknown roll field: {field}")
+        _touch(conn, roll_id, values)
+        return get(conn, roll_id)
+
+
+def set_status(conn: sqlite3.Connection, roll_id: str, status: str) -> Roll:
+    with transaction(conn):
+        old = get(conn, roll_id).status
+        if status not in TRANSITIONS.get(old, ()):
+            raise ValueError(str(Storage.STATUS_CHANGE).format(old=old, new=status))
+        _touch(conn, roll_id, {"status": status})
+        return get(conn, roll_id)
+
+
+def add_terms(conn: sqlite3.Connection, roll_id: str, kind: str, values) -> Roll:
+    with transaction(conn):
+        get(conn, roll_id)
+        _link(conn, roll_id, kind, values)
+        _touch(conn, roll_id, {})
+        return get(conn, roll_id)
+
+
+def remove_terms(conn: sqlite3.Connection, roll_id: str, kind: str, values) -> Roll:
+    table, column = TERMS[kind]
+    with transaction(conn):
+        get(conn, roll_id)
+        for value in values:
+            term = dictionaries.find(conn, kind, value)
+            conn.execute(
+                f"DELETE FROM {table} WHERE roll_id = ? AND {column} = ?",
+                (roll_id, term),
+            )
+        _touch(conn, roll_id, {})
+        return get(conn, roll_id)
+
+
+def _select(conn, where="", params=()):
+    rows = conn.execute(
+        SELECT + where + " ORDER BY r.loaded_at DESC, r.created_at DESC", params
+    ).fetchall()
+    terms = defaultdict(lambda: {kind: [] for kind in TERMS})
+    for kind, (table, column) in TERMS.items():
+        query = (
+            f"SELECT l.roll_id, t.name FROM {table} l JOIN {kind} t ON t.id = l.{column}"
+            + (" WHERE l.roll_id = ?" if where else "")
+            + " ORDER BY t.key"
+        )
+        for roll_id, name in conn.execute(query, params):
+            terms[roll_id][kind].append(name)
+    return [Roll(*row, **terms[row[0]]) for row in rows]
+
+
+def _link(conn, roll_id, kind, values):
+    table, column = TERMS[kind]
+    for value in values:
+        conn.execute(
+            f"INSERT OR IGNORE INTO {table} (roll_id, {column}) VALUES (?, ?)",
+            (roll_id, dictionaries.ensure(conn, kind, value)),
+        )
+
+
+def _touch(conn, roll_id, values):
+    values = {**values, "updated_at": now()}
+    conn.execute(
+        f"UPDATE rolls SET {', '.join(f'{name} = ?' for name in values)} WHERE id = ?",
+        (*values.values(), roll_id),
+    )
+
+
+def _date(value):
+    try:
+        if date.fromisoformat(value).isoformat() == value:
+            return value
+    except (TypeError, ValueError):
+        pass
+    raise ValueError(str(Storage.DATE_INVALID))
+
+
+def _text(field, value):
+    value = (value or "").strip()
+    if field in OPTIONAL:
+        return value or None
+    return value or "unknown"
+
+
+def _extra(text):
+    # Unknown TOML keys, kept as TOML so dates and floats keep their types.
+    for name in tomllib.loads(text):
+        if name in KNOWN_FIELDS:
+            raise ValueError(str(Storage.EXTRA_FIELD).format(field=name))
+    return text

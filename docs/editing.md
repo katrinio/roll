@@ -14,7 +14,7 @@ Use `rl search` to preview a set before `rl batch`.
 | `rl tags add` / `rl features add` | one roll | add or correct roll metadata |
 | `rl batch` | many rolls | repeated update across a filtered set |
 | `rl search` | many rolls | structured lookup, optionally with free text |
-| `rl normalize` | archive structure | folder shape, keywords normalization, photo import |
+| `rl normalize` | archive structure | folder names from `loaded_at`, photo import |
 | `rl doctor` | integrity | report problems, safe fixes only |
 
 ---
@@ -27,14 +27,14 @@ What they do:
 
 - selects a single roll;
 - updates either `keywords` or `features`;
-- writes new values to the roll and the matching vocabulary;
+- saves the roll and adds new values to the matching dictionary in one database transaction;
 - skips duplicates.
 
 Best for:
 
 - correcting one record;
 - refining features or keywords on a single roll;
-- adding new vocabulary values during normal use.
+- adding new dictionary values during normal use.
 
 Not for:
 

@@ -33,10 +33,11 @@ def select_rolls(
     films: list[str] | None = None,
     cameras: list[str] | None = None,
     statuses: list[str] | None = None,
-) -> list[Any]:
+) -> list[tuple[Path, Any]]:
+    """Matching rolls of every archive, each with its archive."""
     from roll.app.archive.search import find_rolls
 
-    selected: list[Any] = []
+    selected: list[tuple[Path, Any]] = []
     film_set = normalize_set(films)
     camera_set = normalize_set(cameras)
     status_set = normalize_set(statuses)
@@ -51,10 +52,6 @@ def select_rolls(
                 continue
             if not matches_any(roll.status, status_set):
                 continue
-            selected.append(roll)
+            selected.append((archive, roll))
 
     return selected
-
-
-def roll_choice_label(path: Path, status: str) -> str:
-    return f"{str(path.relative_to(path.parents[1]))} ({status})"

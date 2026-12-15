@@ -1,0 +1,668 @@
+const $ = (selector) => document.querySelector(selector);
+const archive = $('#archive'),
+  detail = $('#detail'),
+  importer = $('#importer'),
+  shelfView = $('#shelf'),
+  camerasView = $('#camera-view'),
+  newRoll = $('#new-roll');
+const query = $('#query'),
+  group = $('#group'),
+  filters = $('#filters');
+const source = $('#source'),
+  confirmForm = $('#confirm');
+let rolls = [],
+  remote = false, // rl serve: contact sheets are made in the browser, scans stay local
+  scanSet,
+  ticket,
+  root,
+  warnings = [],
+  shelf = { stock: [], films: [], cameras: [] };
+const fields = { loaded_at: 'Date', film: 'Film stock', camera: 'Camera', keywords: 'Tags' };
+const esc = (value) =>
+  String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+const notify = (message) => {
+  $('#notice').textContent = message;
+};
+
+async function api(path, data) {
+  const response = await fetch(
+    '/api/' + path,
+    data === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Roll': '1' },
+          body: JSON.stringify(data),
+        },
+  );
+  const result = await response.json();
+  if (!response.ok) {
+    const error = Error(typeof result.detail === 'string' ? result.detail : 'Check the submitted fields.');
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+async function run(button, action) {
+  notify('');
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = 'Working…';
+  try {
+    await action();
+  } catch (error) {
+    notify(error.message);
+    window.scrollTo(0, 0);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function values(roll, key) {
+  if (key === 'keywords') return roll.keywords;
+  if (key === 'loaded_at') return [roll.loaded_at.slice(0, 4)];
+  return [roll[key]];
+}
+
+// The archive shows finished rolls only; the shelf lists every roll.
+const archived = () => rolls.filter((r) => r.sheet);
+
+function setupFilters() {
+  const previous = Object.fromEntries([...filters.children].map((s) => [s.name, s.value]));
+  filters.replaceChildren();
+  for (const [key, label] of Object.entries(fields)) {
+    const select = document.createElement('select');
+    select.name = key;
+    select.setAttribute('aria-label', label);
+    select.add(new Option(label, ''));
+    const choices = [...new Set(archived().flatMap((r) => values(r, key)))].sort();
+    if (key === 'loaded_at') choices.reverse();
+    for (const value of choices) select.add(new Option(value, value, false, value === previous[key]));
+    filters.append(select);
+  }
+}
+
+function sheet(roll) {
+  if (roll.sheet)
+    return `<img loading="lazy" src="/api/sheet/${roll.id}" alt="Contact sheet — ${esc(roll.name)}">`;
+  const reason = remote
+    ? 'No contact sheet yet.'
+    : !roll.scans
+      ? 'No scans yet.'
+    : roll.status === 'processed'
+      ? 'No contact sheet yet. Build it from the roll page or run rl sheet.'
+      : 'Contact sheets are built for processed rolls.';
+  return `<div class="missing">${reason}</div>`;
+}
+
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+function keep(roll) {
+  const index = rolls.findIndex((r) => r.id === roll.id);
+  if (index < 0) rolls.push(roll);
+  else rolls[index] = roll;
+  rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));
+  setupFilters();
+  return roll;
+}
+
+async function loadShelf(data) {
+  shelf = data || (await api('stock'));
+  for (const kind of ['films', 'cameras'])
+    $('#' + kind).replaceChildren(...shelf[kind].map((value) => new Option(value)));
+  renderShelf();
+}
+
+function nextStep(roll) {
+  if (roll.sheet) return 'In the archive';
+  if (roll.status === 'loaded') return 'In the camera';
+  if (roll.status === 'failed') return 'Failed';
+  if (remote) return 'Add a contact sheet';
+  return roll.scans ? 'Build the contact sheet' : 'Add scans';
+}
+
+// Rolls without a contact sheet come first: they still need something.
+function renderRolls() {
+  const list = $('#registered');
+  const items = rolls.toSorted((a, b) => a.sheet - b.sheet);
+  $('#rolls-count').textContent = items.length ? String(items.length).padStart(2, '0') : '';
+  list.innerHTML = items.length
+    ? items
+        .map(
+          (roll) => `<li${roll.sheet ? '' : ' class="pending"'}><a href="#${roll.id}">
+      <div class="card-head"><h2>${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
+      <p class="technical">${esc(roll.camera)}<b>/</b>${esc(roll.film)}</p>
+      <p class="step">${nextStep(roll)}</p></a></li>`,
+        )
+        .join('')
+    : '<li class="empty">No rolls yet. Load a film into a camera to start one.</li>';
+}
+
+// A 409 means the shelf changed meanwhile: show it as it is now and let the user choose again.
+function shelfAction(button, action) {
+  return run(button, async () => {
+    try {
+      await action();
+    } catch (error) {
+      if (error.status === 409) {
+        await loadShelf();
+        error.message += ' The shelf is up to date now.';
+      }
+      throw error;
+    }
+  });
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// Counts cover every roll; the archive link shows only rolls with a contact sheet, as the archive does.
+function renderCameras() {
+  const list = $('#camera-list');
+  $('#cameras-count').textContent = shelf.cameras.length ? String(shelf.cameras.length).padStart(2, '0') : '';
+  list.innerHTML = shelf.cameras.length
+    ? shelf.cameras
+        .map((name) => {
+          const own = rolls.filter((r) => r.camera === name);
+          const last = own[0];
+          const archivedCount = own.filter((r) => r.sheet).length;
+          return `<li><div class="card-head"><h2>${esc(name)}</h2>
+        <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>
+      <p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at.slice(0, 10)) ? '' : ' · ' + esc(last.loaded_at.slice(0, 10))}` : 'No rolls yet'}</p>
+      <p class="step">${
+        archivedCount
+          ? `<a href="#" data-camera="${esc(name)}">${plural(archivedCount, 'roll')} in the archive</a>`
+          : own.length
+            ? 'Not in the archive yet. Find its rolls on the <a href="#shelf">Shelf</a>.'
+            : 'Load a film into it from the <a href="#shelf">Shelf</a>.'
+      }</p></li>`;
+        })
+        .join('')
+    : '<li class="empty">No cameras yet. Choose ＋ Add camera to add one.</li>';
+  // Opens the archive filtered by this camera; the click runs before the hash changes.
+  for (const link of list.querySelectorAll('[data-camera]'))
+    link.onclick = () => {
+      query.value = '';
+      for (const select of filters.children) select.value = select.name === 'camera' ? link.dataset.camera : '';
+    };
+}
+
+function renderShelf() {
+  const list = $('#positions');
+  list.replaceChildren();
+  const count = shelf.stock.reduce((sum, item) => sum + item.quantity, 0);
+  $('#shelf-count').textContent = count ? String(count).padStart(2, '0') : '';
+  if (!shelf.stock.length) {
+    list.innerHTML = '<li class="empty">No film in stock. Choose ＋ Add film to stock it.</li>';
+    return;
+  }
+  for (const item of shelf.stock) {
+    const li = document.createElement('li');
+    li.innerHTML = `<div class="card-head"><h2>${esc(item.film)}</h2>
+      <span class="count" aria-label="${item.quantity} in stock">×${item.quantity}</span></div>
+      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}
+      <div class="card-actions"><button class="primary" data-act="load">Load into camera</button>
+        <button data-act="restock" aria-label="Add one ${esc(item.film)}">+1</button>
+        <details class="menu"><summary aria-label="More for ${esc(item.film)}">•••</summary>
+          <div><button data-act="edit">Edit quantity or note</button></div></details></div>
+      <form class="load" hidden>
+        <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
+        <label>Date loaded<input name="loaded_at" type="date" required value="${today()}"></label>
+        ${item.comment ? `<label class="check"><input name="keep_comment" type="checkbox" checked>Keep the note</label>` : ''}
+        <button class="primary">Load</button></form>
+      <form class="edit" hidden>
+        <label>Quantity<input name="quantity" type="number" min="1" required value="${item.quantity}"></label>
+        <label>Note<input name="comment" maxlength="512" value="${esc(item.comment || '')}"></label>
+        <button class="primary">Save</button></form>`;
+    const [loadForm, editForm] = li.querySelectorAll('form');
+    // Only the chosen position shows a form.
+    const open = (form) => {
+      const show = form.hidden;
+      for (const other of list.querySelectorAll('li')) {
+        other.classList.remove('open');
+        other.querySelectorAll('form').forEach((f) => (f.hidden = true));
+      }
+      form.hidden = !show;
+      li.classList.toggle('open', show);
+      li.querySelector('details').open = false;
+      if (show) form.querySelector('input').focus();
+    };
+    li.querySelector('[data-act="load"]').onclick = () => open(loadForm);
+    li.querySelector('[data-act="edit"]').onclick = () => open(editForm);
+    li.querySelector('[data-act="restock"]').onclick = (e) =>
+      shelfAction(e.target, async () => loadShelf(await api('stock/' + item.id, { restock: 1 })));
+    loadForm.onsubmit = (e) => {
+      e.preventDefault();
+      shelfAction(loadForm.querySelector('button'), async () => {
+        const keepNote = loadForm.elements.keep_comment;
+        const roll = await api(`stock/${item.id}/load`, {
+          camera: loadForm.elements.camera.value,
+          loaded_at: loadForm.elements.loaded_at.value,
+          keep_comment: keepNote ? keepNote.checked : true,
+        });
+        keep(roll);
+        await loadShelf();
+        location.hash = roll.id;
+      });
+    };
+    editForm.onsubmit = (e) => {
+      e.preventDefault();
+      shelfAction(editForm.querySelector('button'), async () => {
+        const changes = {};
+        const quantity = Number(editForm.elements.quantity.value);
+        if (quantity !== item.quantity) Object.assign(changes, { quantity, expected: item.quantity });
+        if (editForm.elements.comment.value.trim() !== (item.comment || '')) changes.comment = editForm.elements.comment.value;
+        await loadShelf(await api('stock/' + item.id, changes));
+      });
+    };
+    list.append(li);
+  }
+}
+
+// Menus close on a click elsewhere, like the native ones.
+document.addEventListener('click', (event) => {
+  for (const menu of document.querySelectorAll('details.menu[open]'))
+    if (!menu.contains(event.target)) menu.open = false;
+});
+
+document.addEventListener(
+  'error',
+  (event) => {
+    if (event.target.matches?.('img')) {
+      const note = document.createElement('div');
+      note.className = 'missing';
+      note.textContent = 'Unable to read contact sheet.';
+      event.target.replaceWith(note);
+    }
+  },
+  true,
+);
+
+function entry(roll) {
+  return `<a class="entry" href="#${roll.id}">${sheet(roll)}
+    <div class="line"><h2>${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
+    <p class="technical">${esc(roll.camera)}<b>/</b>${esc(roll.film)}</p>
+    <div class="tags">${roll.keywords.map((t) => `<span>${esc(t)}</span>`).join('')}</div></a>`;
+}
+
+function browse() {
+  const selects = [...filters.children];
+  selects.forEach((s) => s.classList.toggle('active', Boolean(s.value)));
+  const found = archived().filter(
+    (r) =>
+      [r.name, r.camera, r.film, r.loaded_at, ...r.keywords, ...r.features]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.value.trim().toLowerCase()) &&
+      selects.every((s) => !s.value || values(r, s.name).includes(s.value)),
+  );
+  $('#count').textContent = String(found.length).padStart(2, '0');
+  const groups = new Map();
+  for (const roll of found) {
+    const keys = group.value ? values(roll, group.value) : [''];
+    for (const key of keys.length ? keys : ['Untagged']) {
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(roll);
+    }
+  }
+  $('#results').innerHTML =
+    [...groups]
+      .map(
+        ([name, items]) =>
+          (name ? `<h3>${esc(name)}</h3>` : '') + `<div class="grid">${items.map(entry).join('')}</div>`,
+      )
+      .join('') ||
+    `<p class="empty">${archived().length ? 'No matching rolls. Try another search or filter.' : rolls.length ? 'No contact sheets yet. Rolls without one are on the <a href="#shelf">Shelf</a>.' : 'Your archive is empty. Add a roll to begin.'}</p>`;
+}
+
+function showRoll(roll) {
+  const metadata = {
+    Date: roll.loaded_at,
+    Camera: roll.camera,
+    'Film stock': roll.film,
+    Status: roll.status,
+    Note: roll.comment,
+    Features: roll.features.join(', '),
+    Original: roll.original_source,
+    'Original status': roll.original_status,
+    'Digital copy': roll.digital_copy,
+  };
+  detail.innerHTML = `${roll.sheet ? '<a class="back" href="#">← Archive</a>' : '<a class="back" href="#shelf">← Shelf</a>'}
+    <div class="line"><h1>${esc(roll.name)}</h1>
+    ${roll.sheet ? '<div class="zoom"><button aria-label="Zoom out">−</button><span>100%</span><button aria-label="Zoom in">+</button></div>' : ''}</div>
+    <div class="viewer" tabindex="0">${sheet(roll)}</div>
+    <div class="info"><dl>${Object.entries(metadata)
+      .filter(([, v]) => v && v !== 'unknown')
+      .map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`)
+      .join('')}</dl>
+    <div><div class="tags"></div><form class="tag-form"><input aria-label="New tag" placeholder="Add a tag" required maxlength="512"><button>Add tag</button></form>
+    <div class="actions">${
+      roll.status === 'loaded'
+        ? '<button data-status="processed">Mark processed</button><button data-status="failed">Mark failed</button>'
+        : '<button data-status="loaded">Return to loaded</button>'
+    }${
+      remote
+        ? `<button data-act="attach">${roll.sheet ? 'Replace' : 'Add'} contact sheet</button>`
+        : !roll.scans
+          ? '<button data-act="scans">Add scans</button>'
+        : roll.status === 'processed' && !roll.sheet
+          ? '<button data-act="sheet">Build contact sheet</button>'
+          : ''
+    }<button data-act="edit">Edit roll</button></div>
+    <form class="scans" hidden><label>Scan folder<input name="path" placeholder="/path/to/scans" required></label>
+      <button type="button" class="pick">Choose folder…</button><button class="primary">Add scans</button></form>
+    <form class="attach" hidden>
+      <label>Scan folder<input type="file" webkitdirectory multiple></label>
+      <label>Or JPEG files<input type="file" multiple accept=".jpg,.jpeg,image/jpeg"></label>
+      <p class="technical"></p><img class="attach-preview" alt="Contact sheet preview" hidden>
+      <button class="primary" disabled>Save contact sheet</button></form>
+    <form class="edit fields" hidden>
+      <label>Roll name<input name="name" maxlength="512" placeholder="${esc(roll.name)}"></label>
+      <label>Date loaded<input name="loaded_at" type="date" required></label>
+      <label>Film stock<input name="film" list="films" required maxlength="512"></label>
+      <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
+      <label>Note<input name="comment" maxlength="512"></label>
+      <label>Tags<input name="keywords" placeholder="Separate with commas"></label>
+      <label>Features<input name="features" placeholder="Separate with commas"></label>
+      <label>Original<input name="original_source" maxlength="512"></label>
+      <label>Original status<input name="original_status" maxlength="512"></label>
+      <label>Digital copy<input name="digital_copy" maxlength="512"></label>
+      <button class="primary">Save roll</button></form></div></div>`;
+  const img = $('.viewer img');
+  if (img) {
+    function zoom() {
+      const large = img.classList.toggle('large');
+      $('.zoom span').textContent = large ? '200%' : '100%';
+      $('.zoom button').disabled = !large;
+      $('.zoom button:last-child').disabled = large;
+    }
+    $('.zoom button').disabled = true;
+    $('.zoom button:last-child').onclick = $('.zoom button').onclick = img.onclick = zoom;
+  }
+  const form = $('#detail .tag-form');
+  function update(button, value, remove) {
+    run(button, async () => {
+      Object.assign(roll, await api('tags/' + roll.id, { value, remove }));
+      form.reset();
+      tags();
+      setupFilters();
+    });
+  }
+  function tags() {
+    const list = $('#detail .tags');
+    list.replaceChildren();
+    for (const value of roll.keywords) {
+      const button = document.createElement('button');
+      button.textContent = value + ' ×';
+      button.setAttribute('aria-label', 'Remove ' + value);
+      button.onclick = () => update(button, value, true);
+      list.append(button);
+    }
+  }
+  tags();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    update(form.querySelector('button'), form.querySelector('input').value, false);
+  };
+  const change = (button, path, data) =>
+    run(button, async () => {
+      keep(await api(`rolls/${roll.id}${path}`, data));
+      showRoll(rolls.find((r) => r.id === roll.id));
+    });
+  for (const button of detail.querySelectorAll('[data-status]'))
+    button.onclick = () => {
+      const status = button.dataset.status;
+      if (status !== 'loaded' || confirm('Return this roll to loaded? Its scans and the shelf stay as they are.'))
+        change(button, '/status', { status });
+    };
+  const scansForm = $('#detail .scans'),
+    editForm = $('#detail .edit');
+  const attachForm = $('#detail .attach'),
+    attachButton = $('#detail [data-act="attach"]');
+  let attachCanvas;
+  if (attachButton) attachButton.onclick = () => (attachForm.hidden = !attachForm.hidden);
+  attachForm.onchange = (e) =>
+    run(attachForm.querySelector('.primary'), async () => {
+      const { thumbs } = await readSelection(e.target.files, attachForm.querySelector('.technical'));
+      // The sheet shows the roll as it is now; later edits keep this title until it is replaced.
+      attachCanvas = drawSheet(thumbs, sheetTitle(roll.loaded_at, roll.film, roll.camera));
+      const preview = attachForm.querySelector('img');
+      preview.src = attachCanvas.toDataURL('image/jpeg', 0.7);
+      preview.hidden = false;
+      if (roll.status === 'loaded') attachForm.querySelector('.technical').textContent += ' · Saving marks the roll processed';
+    }).then(() => (attachForm.querySelector('.primary').disabled = !attachCanvas));
+  attachForm.onsubmit = (e) => {
+    e.preventDefault();
+    const button = attachForm.querySelector('.primary');
+    run(button, async () => {
+      keep(await api(`rolls/${roll.id}/sheet`, { image: await sheetData(attachCanvas) }));
+      showRoll(rolls.find((r) => r.id === roll.id));
+    });
+  };
+  const sheetButton = $('#detail [data-act="sheet"]');
+  if (sheetButton) sheetButton.onclick = () => change(sheetButton, '/sheet', {});
+  const scansButton = $('#detail [data-act="scans"]');
+  if (scansButton) scansButton.onclick = () => (scansForm.hidden = !scansForm.hidden);
+  scansForm.querySelector('.pick').onclick = (e) =>
+    run(e.target, async () => {
+      scansForm.elements.path.value = await api('pick', {});
+    });
+  scansForm.onsubmit = (e) => {
+    e.preventDefault();
+    change(scansForm.querySelector('.primary'), '/scans', { path: scansForm.elements.path.value });
+  };
+  // Only changed fields are sent, so edits made meanwhile in the CLI stay.
+  const initial = {
+    name: roll.custom_name,
+    loaded_at: roll.loaded_at,
+    film: roll.film,
+    camera: roll.camera,
+    comment: roll.comment,
+    keywords: roll.keywords.join(', '),
+    features: roll.features.join(', '),
+    original_source: roll.original_source,
+    original_status: roll.original_status,
+    digital_copy: roll.digital_copy,
+  };
+  // Tag changes made beside the open form update roll.keywords; the form keeps what it showed.
+  const shown = { keywords: [...roll.keywords], features: [...roll.features] };
+  for (const [name, value] of Object.entries(initial)) editForm.elements[name].value = value;
+  $('#detail [data-act="edit"]').onclick = () => (editForm.hidden = !editForm.hidden);
+  editForm.onsubmit = (e) => {
+    e.preventDefault();
+    const changes = {};
+    for (const [name, value] of Object.entries(initial)) {
+      const current = editForm.elements[name].value.trim();
+      if (current === value) continue;
+      if (name === 'keywords' || name === 'features') {
+        changes[name] = current.split(',').filter((v) => v.trim());
+        changes[name + '_seen'] = shown[name];
+      } else changes[name] = current;
+    }
+    change(editForm.querySelector('.primary'), '', changes);
+  };
+}
+
+function route() {
+  const id = location.hash.slice(1);
+  const roll = rolls.find((r) => r.id === id);
+  importer.hidden = id !== 'add';
+  shelfView.hidden = id !== 'shelf';
+  newRoll.hidden = id !== 'new';
+  camerasView.hidden = id !== 'cameras';
+  detail.hidden = !roll;
+  archive.hidden = !!roll || !importer.hidden || !shelfView.hidden || !newRoll.hidden || !camerasView.hidden;
+  $('#add-menu').open = false;
+  notify(archive.hidden ? '' : warnings.join(' '));
+  if (roll) showRoll(roll);
+  else if (!shelfView.hidden) {
+    renderRolls();
+    loadShelf().catch((error) => notify(error.message));
+  }
+  else if (!camerasView.hidden) {
+    renderCameras();
+    loadShelf()
+      .then(renderCameras)
+      .catch((error) => notify(error.message));
+  } else if (!newRoll.hidden) $('#manual').elements.loaded_at.value ||= today();
+  else if (!archive.hidden) browse();
+  else if (!importer.hidden) {
+    source.reset();
+    $('#files').reset();
+    confirmForm.hidden = true;
+    $('#destination').textContent = remote
+      ? 'The contact sheet is made in this browser. Scans stay on this computer.'
+      : 'Archive · ' + root;
+  }
+  window.scrollTo(0, 0);
+}
+
+$('#add-film').onclick = (e) => {
+  const form = $('#stock-add');
+  form.hidden = !form.hidden;
+  e.target.setAttribute('aria-expanded', String(!form.hidden));
+  if (!form.hidden) form.elements.film.focus();
+};
+$('#add-camera').onclick = (e) => {
+  const form = $('#camera-add');
+  form.hidden = !form.hidden;
+  e.target.setAttribute('aria-expanded', String(!form.hidden));
+  if (!form.hidden) form.elements.name.focus();
+};
+$('#camera-add').onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target;
+  run(form.querySelector('button'), async () => {
+    await loadShelf(await api('cameras', { name: form.elements.name.value }));
+    renderCameras();
+    form.reset();
+    form.hidden = true;
+    $('#add-camera').setAttribute('aria-expanded', 'false');
+  });
+};
+$('#stock-add').onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target;
+  shelfAction(form.querySelector('button'), async () => {
+    const data = Object.fromEntries(new FormData(form));
+    await loadShelf(await api('stock', { ...data, quantity: Number(data.quantity) }));
+    form.reset();
+    form.hidden = true;
+    $('#add-film').setAttribute('aria-expanded', 'false');
+  });
+};
+$('#manual').onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target;
+  run(form.querySelector('button'), async () => {
+    const roll = keep(await api('rolls', Object.fromEntries(new FormData(form))));
+    form.reset();
+    location.hash = roll.id;
+  });
+};
+$('#pick').onclick = (e) =>
+  run(e.target, async () => {
+    source.elements.path.value = await api('pick', {});
+    source.requestSubmit();
+  });
+source.oninput = () => {
+  confirmForm.hidden = true;
+};
+source.onsubmit = (e) => {
+  e.preventDefault();
+  confirmForm.hidden = true;
+  run($('#source .primary'), async () => {
+    const path = source.elements.path.value;
+    const data = await api('preview', { path });
+    if (path !== source.elements.path.value) return;
+    ticket = data.ticket;
+    $('#sample').src = 'data:image/jpeg;base64,' + data.image;
+    $('#summary').textContent =
+      data.count +
+      ' scans · ' +
+      (data.in_place ? 'Index in place' : 'Copy scans to archive') +
+      (data.skipped.length ? ' · Unreadable: ' + data.skipped.join(', ') : '') +
+      (data.keywords.length ? ' · Existing tags: ' + data.keywords.join(', ') : '');
+    confirmForm.reset();
+    for (const field of ['name', 'film', 'camera', 'loaded_at']) {
+      const input = confirmForm.elements[field];
+      input.value = data[field];
+      input.readOnly = data.existing.includes(field);
+    }
+    confirmForm.hidden = false;
+  });
+};
+// Reads the scans of a selection into thumbnails and says how it went.
+async function readSelection(fileList, status) {
+  const files = sheetScans(fileList);
+  if (!files.length) throw Error('No JPEG scans in this selection. TIFF is not supported yet.');
+  const { thumbs, skipped } = await sheetThumbs(files, (i, n) => (status.textContent = `Reading scan ${i + 1} of ${n}…`));
+  if (!thumbs.length) throw Error('No readable JPEG scans. Check the files.');
+  status.textContent =
+    `${thumbs.length} scans · They stay on this computer` + (skipped.length ? ' · Unreadable: ' + skipped.join(', ') : '');
+  return { thumbs, folder: (files[0].webkitRelativePath || '').split('/')[0] };
+}
+const importTitle = () =>
+  sheetTitle(confirmForm.elements.loaded_at.value, confirmForm.elements.film.value, confirmForm.elements.camera.value);
+let previewQueued = false;
+function previewSheet() {
+  previewQueued = false;
+  $('#sample').src = drawSheet(scanSet.thumbs, importTitle()).toDataURL('image/jpeg', 0.7);
+}
+$('#files').onchange = (e) => {
+  notify('');
+  confirmForm.hidden = true;
+  readSelection(e.target.files, $('#summary'))
+    .then((selection) => {
+      scanSet = selection;
+      confirmForm.reset();
+      for (const input of confirmForm.elements) input.readOnly = false;
+      confirmForm.elements.name.value = selection.folder;
+      previewSheet();
+      confirmForm.hidden = false;
+    })
+    .catch((error) => notify(error.message));
+};
+confirmForm.oninput = () => {
+  if (remote && scanSet && !previewQueued) previewQueued = requestAnimationFrame(previewSheet);
+};
+confirmForm.onsubmit = (e) => {
+  e.preventDefault();
+  run($('#confirm button'), async () => {
+    const values = Object.fromEntries(new FormData(confirmForm));
+    const roll = await api(
+      'import',
+      remote ? { ...values, image: await sheetData(drawSheet(scanSet.thumbs, importTitle())) } : { ticket, ...values },
+    );
+    rolls.unshift(roll);
+    rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));
+    query.value = '';
+    filters.replaceChildren();
+    setupFilters();
+    location.replace('#' + roll.id);
+  });
+};
+query.oninput = () => {
+  if (archive.hidden) location.hash = '';
+  else browse();
+};
+filters.onchange = group.onchange = browse;
+window.onhashchange = route;
+api('rolls')
+  .then((data) => {
+    ({ rolls, root, warnings, remote } = data);
+    source.hidden = remote;
+    $('#files').hidden = !remote;
+    setupFilters();
+    route();
+    if (shelfView.hidden) loadShelf().catch(() => {}); // fills the film and camera suggestions
+  })
+  .catch((error) => {
+    notify(error.message);
+    $('#results').replaceChildren();
+  });

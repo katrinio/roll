@@ -6,31 +6,31 @@ Project concepts and exact rules. File structure, command effects, and flows —
 
 ## Archive
 
-A folder with a film archive: years of rolls plus `.roll/` (workspace). `roll` does not store archive data in code — it only knows where the archive is.
+A folder with a film archive: year folders with roll scans plus `.roll/` (workspace). `roll` does not store archive data in code — it only knows where the archive is.
 
 ---
 
 ## Workspace
 
-`.roll/` inside the archive. It stores workspace config, stock, and vocabularies. Keep it together with the archive.
+`.roll/` inside the archive. It holds `roll.db` (rolls, stock, dictionaries), the archive lock, temporary copies and backups. Keep it together with the archive. See [docs/storage.md](storage.md).
 
 ---
 
 ## Stock
 
-Film that has not been loaded into a camera yet. It lives in `stock.toml`. It is not a roll yet and does not create an archive folder.
+Film that has not been loaded into a camera yet. Stock is a list of positions: the same film can have several positions with different comments, for example an expired batch. Stock is not a roll yet and does not create an archive folder.
 
 ---
 
 ## Roll
 
-One exposed roll of film. Fields and their requirements — see [docs/architecture.md](architecture.md#lifecycle). `features` and `keywords` start empty and are filled in later.
+One exposed roll of film, identified by a UUID. Fields and their requirements — see [docs/architecture.md](architecture.md#lifecycle). `features` and `keywords` start empty and are filled in later. A roll has no folder until `rl scans` creates one.
 
 ---
 
 ## Status
 
-`loaded → processed | failed`. The transition is manual and one-way, never back. See [docs/architecture.md](architecture.md#lifecycle).
+`loaded → processed | failed`. Transitions are manual. Going back to `loaded` is an explicit correction: scans, the sheet and stock stay as they are. See [docs/architecture.md](architecture.md#lifecycle).
 
 ---
 
@@ -42,7 +42,7 @@ The camera a film was loaded into.
 
 ## Film
 
-The film stock type. Lives in the `vocabulary/films.txt` dictionary — used for autocomplete, grows with new values after confirmation.
+The film stock type. Lives in the films dictionary — used for autocomplete, grows with new values after confirmation. Values that differ only in case or spaces are the same film.
 
 Examples:
 - Kodak Gold 200
@@ -76,9 +76,15 @@ This is the base date that the folder name and part of normalization are built f
 
 ---
 
+## Scans folder
+
+The folder of one roll: `YYYY/MM-DD` from `loaded_at`, or `MM-DD-2`, `MM-DD-3` when the name is taken. `rl scans` creates it; `rl scans PATH` creates it if needed and adds the scans directly in `PATH`. Nothing is overwritten or deleted. Rules — see [docs/storage.md](storage.md#scans-folders).
+
+---
+
 ## Normalize
 
-Brings folder names to a consistent shape: builds a plan, asks for confirmation, and does not touch `roll.toml`. With `--tags` it brings `keywords` to uppercase in both `roll.toml` and the vocabulary.
+Moves roll folders that are not named after `loaded_at` to `YYYY/MM-DD` (or the next free `MM-DD-N`): builds a plan from the database, asks for confirmation, and updates each roll's folder link with the move. `--photos` sorts unlinked photo folders by photo date and never moves a folder that holds a roll. `--tags` does nothing: keywords are always stored in uppercase. It prints a warning and will be removed in the next minor release.
 
 ---
 
@@ -92,7 +98,7 @@ See [docs/editing.md](editing.md) for the shared editing model and the boundary 
 
 ## Doctor
 
-Integrity check: global config, workspaces, stock, roll metadata, vocabularies, suspicious and unindexed folders. Diagnostics stay in English. `--fix` applies safe fixes and prints them in a separate block; `-v` shows the full list of fixes.
+Integrity check: global config, the archive database, unfinished folder moves, missing and unlinked folders, folders not named after `loaded_at`, temporary data, suspicious folder names and rolls without a folder. Diagnostics stay in English. `--fix` finishes interrupted moves, deletes temporary data no move needs, and fixes an invalid language setting; it prints them in a separate block. `-v` shows the full list of fixes. The report levels — see [docs/storage.md](storage.md#interrupted-imports-and-moves).
 
 ---
 
@@ -105,3 +111,35 @@ The user only enters what can't be figured out automatically. Everything else co
 UI language stored in the global config. Use `rl config lang` to inspect it and `rl config lang EN` / `rl config lang RU` to change it. Missing or invalid values fall back to `EN`.
 
 Code, tests, and CI — see [docs/development.md](development.md).
+
+
+## Contact sheets
+
+`rl sheet` checks every migrated archive in the config. Pass a roll folder path to limit the command to one processed roll linked to that folder. `--force` rebuilds existing Roll sheets on the initial pass. `--watch` keeps checking until Ctrl+C. It installs no service.
+
+- JPEG, PNG and TIFF scans in the roll folder and its subfolders are sorted by relative path in natural order. Extensions are case-insensitive. Hidden entries, symlinks, tilde-prefixed files and `contact-sheet.jpg` are skipped.
+- The title uses `loaded_at`, film and camera from the database. Changing tags or features leaves the sheet alone. EXIF orientation is applied to the preview.
+- At startup, archive commands wait at most one second for scans to settle across all rolls. Rendering stable rolls still takes time. Busy rolls are deferred until the next check. An explicit `rl sheet` waits for stability and retries if files change during rendering.
+- The watcher checks every half second and waits for one second of stability per roll. A longer pause during copying can produce an intermediate sheet. The next change starts a new check.
+- Empty rolls get no sheet. Removing the last scan removes only a sheet marked by Roll. A conflicting unmarked file is preserved even with `--force`.
+- Roll reports unreadable scans on stderr, including at startup. It keeps an existing sheet. If there is no sheet yet, Roll can save a preview of the readable frames marked incomplete in the JPEG comment. A new run retries without `--force`. The watcher waits for a change before retrying. Explicit runs report errors and exit with status 1 after checking the remaining rolls.
+- Generation requires a filesystem supporting POSIX directory locks. The watcher scans the directory tree on every pass, so large network archives may be slow.
+
+## Local web interface
+
+On a server, `rl serve` runs the same interface without access to server paths: the browser draws the contact sheet from a folder of JPEG scans and sends only that image. See [deployment.md](deployment.md#server-mode).
+
+Run `rl web` from inside a configured archive to open it, or from elsewhere to use the first configured archive. Use the printed address if the browser does not open. The server is available only on the same computer. Stop it with Ctrl+C. Reload the page to see external edits.
+
+- **Browse.** The archive lists rolls that have a contact sheet; search, filters, grouping and the count work on them only. Rolls without a sheet are on the Shelf. Search names, dates, film stocks, cameras, features and tags. Date filters use the year loaded. Grouping by tag lists a roll under each of its tags. A roll's name falls back to its folder name.
+- **View.** Click a sheet to switch between fit width and double size. Scroll to inspect a zoomed sheet. Add comma-separated tags or click a tag to remove it from the whole roll. Changes are saved to the database immediately.
+- **Shelf.** **Available film** lists the stock and **Rolls** lists every roll in the database, rolls without a contact sheet first, each with its next step: in the camera, add scans, build the contact sheet, failed or in the archive. A roll opens the same page from the Shelf and from the Archive; once its sheet is built it appears in the Archive too. Each stock position shows a film, its quantity and an optional note, for example `Color 92 ×2` and `Color 92 ×1 · Expired 2022`. Each position is a card; positions of one film with different notes are separate cards. **＋ Add film** next to the title opens the form: the same film and note add to that position, a new note opens a new one. **+1** adds one film. **Edit quantity or note** is in the card's ••• menu. A quantity is saved only if nobody changed it since the page showed it, and a note cannot repeat another position of the same film. Only the chosen card shows a form.
+- **Cameras.** Every camera in the dictionary is a card with its number of rolls and a link to the latest roll. A link opens the archive filtered by that camera; like the archive, it shows only rolls with a contact sheet, and the rest stay on the Shelf. **＋ Add camera** adds a camera to the dictionary, so it is offered at once when you load a film or create a roll without stock. Lenses, serial numbers and ownership are not tracked.
+- **＋ Add roll.** The header menu offers **Roll without stock**, which creates a loaded roll and leaves the shelf alone, and **Import scans**, described below.
+- **Load into camera.** Choose a camera and date, and keep or drop the position's note. One transaction takes one film and creates a loaded roll. If the position was used up meanwhile, nothing is taken: the page shows the current shelf and you choose again.
+- **Edit a roll.** **Edit roll** saves only the fields you changed: name, date, film, camera, note, tags, features and the original fields. For tags and features only the difference from what the form showed is saved: values added elsewhere meanwhile are kept, and values removed meanwhile do not come back. Unknown fields kept from the migration stay as they are. A new date, film or camera retitles the contact sheet of a processed roll; a loaded or failed roll keeps the old title until it is processed again. The folder keeps its name until `rl normalize`. **Mark processed**, **Mark failed** and **Return to loaded** change the status. Going back to loaded keeps the scans and the sheet and does not change stock.
+- **Scans.** **Add scans** appears while a roll has none. It uses the same rules as `rl scans PATH`. **Build contact sheet** appears for a processed roll with scans and no sheet.
+- **Add.** Select a local folder with the macOS picker or Zenity on Linux, or type its full path. Only scans directly in that folder are imported. The preview shows unreadable files. At least one scan must be readable. The latest preview replaces any previous one.
+- **Confirm.** Enter the name, date, film and camera; a `roll.toml` next to the scans is not read. The roll is added as processed. External scans are copied into a dated folder. An unlinked flat scan folder under `YYYY/` is linked in place if it has no existing sheet. Folders that already belong to a roll and identical sets of scans in natural file order are rejected. If scans change, preview again. An import interrupted by a crash is finished by `rl doctor --fix`.
+
+The [archive](images/web-archive.jpg), [detail](images/web-detail.jpg) and [narrow layout](images/web-mobile.jpg) screenshots use a temporary demonstration archive with sample photographs from [Unsplash](https://unsplash.com/license).

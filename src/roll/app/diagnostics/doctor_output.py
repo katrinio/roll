@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections.abc import Callable
+from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 
 from typer import echo
@@ -12,15 +13,9 @@ from roll.app.diagnostics.diagnostics import (
     DoctorReport,
     run_doctor,
 )
+from roll.app.workspace import db, scans
 from roll.app.workspace.config import Config, load_config, set_lang
-from roll.app.archive.normalization import (
-    apply_keyword_vocab_fixes,
-    apply_normalization_plans,
-    build_safe_rename_plan,
-    collect_keyword_vocab_fixes,
-    normalize_keywords_in_archive,
-    print_normalization_plan,
-)
+from roll.app.workspace.lock import ArchiveBusy
 from roll.helpers.formatting import highlight_cli_names
 from roll.helpers.output import echo_lines
 from roll.messages import Msg
@@ -28,24 +23,18 @@ from roll.messages import Msg
 
 DOCTOR_MESSAGE_PREFIXES = (
     Doctor.ARCHIVE_MISSING,
-    Doctor.WORKSPACE_CONFIG_MISSING,
-    Doctor.WORKSPACE_CONFIG_MISMATCH,
-    Doctor.WORKSPACE_STOCK_MISSING,
-    Doctor.WORKSPACE_STOCK_INVALID,
-    Doctor.WORKSPACE_MISSING,
-    Doctor.VOCAB_DIR_MISSING,
-    Doctor.VOCAB_FILE_MISSING,
-    Doctor.ROLL_UNREADABLE,
+    Doctor.DB_UNUSABLE,
+    Doctor.MOVE_UNFINISHED,
+    Doctor.FOLDER_MISSING,
+    Doctor.FOLDER_UNLINKED,
     Doctor.ROLL_LOADED_AT_MISMATCH,
-    Doctor.REQUIRED_FIELD_MISSING,
-    Doctor.FILM_NOT_IN_VOCAB,
-    Doctor.CAMERA_NOT_IN_VOCAB,
-    Doctor.FEATURE_NOT_IN_VOCAB,
-    Doctor.KEYWORD_NOT_IN_VOCAB,
-    Doctor.KEYWORD_NOT_NORMALIZED,
+    Doctor.TEMP_LEFTOVER,
+    Doctor.ROLLS_WITHOUT_FOLDER,
+    Doctor.LEGACY_FILES,
     Doctor.SUSPICIOUS_YEAR,
     Doctor.SUSPICIOUS_ROLL,
 )
+RECOVERY = (Doctor.MOVE_UNFINISHED, Doctor.TEMP_LEFTOVER)
 
 
 @dataclass(frozen=True)
@@ -58,11 +47,10 @@ def render_doctor(fix: bool = False, verbose: bool = False) -> int:
     try:
         config = load_config()
     except FileNotFoundError:
-        report = run_doctor(Config(archives=[]))
-    else:
-        report = run_doctor(config)
+        config = Config(archives=[])
+    report = run_doctor(config)
 
-    if not report.issues and not report.missing_rolls:
+    if not report.issues:
         echo(str(Doctor.OK))
         return 0
 
@@ -75,47 +63,31 @@ def render_doctor(fix: bool = False, verbose: bool = False) -> int:
     sections.extend(_workspace_sections(workspace_issues))
 
     _render_sections(sections)
-
-    if report.missing_rolls:
-        if sections:
-            echo_lines([""])
-        _echo_block(
-            Doctor.ERROR_PREFIX,
-            [Doctor.ROLL_MISSING],
-            {Doctor.ROLL_MISSING: [str(path) for path in report.missing_rolls]},
-        )
-
-    _render_fix_summaries(report, config.archives, fix, verbose)
-
-    return (
-        1
-        if any(issue.level == "error" for issue in report.issues)
-        or report.missing_rolls
-        else 0
-    )
+    if _render_fix_summaries(report, fix, verbose):
+        report = run_doctor(config)  # the exit code reflects what is left
+    return 1 if report.has_errors else 0
 
 
 def _render_section(title: str, issues: list) -> None:
     echo(title)
 
-    error_groups: dict[str, list[str]] = {}
-    warning_groups: dict[str, list[str]] = {}
-    error_order: list[str] = []
-    warning_order: list[str] = []
-
-    for issue in issues:
-        group_title, item = _split_message(issue.message)
-        if issue.level == "error":
-            _append_group(error_groups, error_order, group_title, [item])
-        else:
-            _append_group(warning_groups, warning_order, group_title, [item])
-
-    if error_order:
-        _echo_block(Doctor.ERROR_PREFIX, error_order, error_groups)
-    if warning_order:
-        if error_order:
-            echo_lines([""])
-        _echo_block(Doctor.WARN_PREFIX, warning_order, warning_groups)
+    printed = False
+    for level, prefix in (
+        ("error", Doctor.ERROR_PREFIX),
+        ("warning", Doctor.WARN_PREFIX),
+        ("info", Doctor.INFO_PREFIX),
+    ):
+        groups: dict[str, list[str]] = {}
+        order: list[str] = []
+        for issue in issues:
+            if issue.level == level:
+                group_title, item = _split_message(issue.message)
+                _append_group(groups, order, group_title, [item])
+        if order:
+            if printed:
+                echo_lines([""])
+            _echo_block(prefix, order, groups)
+            printed = True
 
 
 def _workspace_sections(issues: list[DoctorIssue]) -> list[DoctorSection]:
@@ -139,25 +111,20 @@ def _render_sections(sections: list[DoctorSection]) -> None:
         _render_section(section.title, section.issues)
 
 
-def _render_fix_summaries(
-    report: DoctorReport, archives: list[Path], fix: bool, verbose: bool
-) -> None:
-    fixers: list[tuple[str, list[str], Callable[[list[Path], bool], None]]] = []
-    if report.fixable:
-        fixers.append((Msg.DOCTOR_CAN_FIX, report.fixable, _apply_normalization_fixes))
-    if report.keyword_vocab_fixes:
-        fixers.append(
-            (Msg.DOCTOR_CAN_ADD, report.keyword_vocab_fixes, _apply_keyword_fixes)
-        )
-    if report.keyword_vocab_normalize:
+def _render_fix_summaries(report: DoctorReport, fix: bool, verbose: bool) -> bool:
+    """Show what --fix can do and do it. True if anything was applied."""
+    fixers: list[tuple[str, list[str], Callable[[bool], None]]] = []
+    recovery = [
+        issue.message for issue in report.issues if issue.message.startswith(RECOVERY)
+    ]
+    if recovery:
         fixers.append(
             (
                 Msg.DOCTOR_CAN_FIX,
-                [str(path) for path in report.keyword_vocab_normalize],
-                _apply_keyword_normalization,
+                recovery,
+                lambda verbose: _apply_recovery(report.recoverable),
             )
         )
-
     if fix and any(
         issue.message.startswith(str(Doctor.LANGUAGE_INVALID))
         for issue in report.issues
@@ -171,59 +138,31 @@ def _render_fix_summaries(
         echo("Fixes")
 
     for title, items, fixer in fixers:
-        _render_fix_summary(title, items, verbose, fix, fixer, archives)
+        echo(highlight_cli_names(f"{title} {len(items)}"))
+        visible = items if verbose else items[:5]
+        echo_lines([f"  {item}" for item in visible])
+        if not verbose and len(items) > 5:
+            echo(f"  {Msg.STATS_MORE.format(count=len(items) - 5)}")
+        if fix:
+            fixer(verbose)
+    return fix and bool(fixers)
 
 
-def _render_fix_summary(
-    title: str,
-    items: list[str],
-    verbose: bool,
-    fix: bool,
-    fixer,
-    archives: list[Path],
-) -> None:
-    echo(highlight_cli_names(f"{title} {len(items)}"))
-    visible = items if verbose else items[:5]
-    echo_lines([f"  {item}" for item in visible])
-    if not verbose and len(items) > 5:
-        echo(f"  {Msg.STATS_MORE.format(count=len(items) - 5)}")
-    if fix:
-        fixer(archives, verbose)
-
-
-def _apply_language_fix(archives: list[Path], verbose: bool) -> None:
+def _apply_language_fix(verbose: bool) -> None:
     set_lang("EN")
 
 
-def _apply_normalization_fixes(archives: list[Path], verbose: bool) -> None:
-    plans = [build_safe_rename_plan(archive) for archive in archives]
-    apply_normalization_plans(plans)
-    echo("Fixes applied.")
-    if verbose:
-        for plan in plans:
-            if plan.rules:
-                echo_lines([""])
-                echo_lines(print_normalization_plan(plan))
-
-
-def _apply_keyword_fixes(archives: list[Path], verbose: bool) -> None:
+def _apply_recovery(archives: list[Path]) -> None:
+    # Moves that cannot be finished keep their row and temporary data for a retry.
     for archive in archives:
-        applied = apply_keyword_vocab_fixes(
-            archive, collect_keyword_vocab_fixes(archive)
-        )
-        if applied and verbose:
-            echo_lines([""])
-            echo(f"  {applied}")
-    echo("Keywords fixes applied.")
-
-
-def _apply_keyword_normalization(archives: list[Path], verbose: bool) -> None:
-    for archive in archives:
-        touched = normalize_keywords_in_archive(archive)
-        if verbose and touched:
-            echo_lines([""])
-            for path in touched:
-                echo(f"  {path}")
+        try:
+            with closing(db.connect(archive)) as conn:
+                unresolved = scans.recover(conn, archive)
+        except (ArchiveBusy, OSError) as exc:
+            echo(f"  {archive}: {exc}")
+            continue
+        for move in unresolved:
+            echo(f"  {Doctor.MOVE_UNRESOLVED} {move.src} -> {move.dst} ({move.reason})")
     echo("Fixes applied.")
 
 

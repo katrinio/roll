@@ -5,13 +5,14 @@ from roll.app.archive.search_output import render_search_results
 from roll.app.archive.stats_output import render_stats_report
 from roll.app.archive.status_output import render_status_report
 from roll.app.diagnostics.doctor_output import render_doctor
-from roll.app.workspace.vocabulary import archive_vocabulary
+from contextlib import closing
+
+from roll.app.workspace import db, dictionaries
 from roll.app.archive.selection import split_csv
 from roll.filesystem import (
     build_archive_tree,
     count_photo_files,
     find_roll_folders,
-    find_unindexed_folders,
 )
 from roll.helpers.output import echo_lines, echo_section
 from roll.messages import Msg
@@ -26,10 +27,13 @@ def scan() -> None:
         typer.echo(f"{Msg.ARCHIVE_MISSING} {archive}")
         raise typer.Exit(code=1)
 
+    from roll.app.archive.search import find_rolls
+
     echo_section(Msg.ARCHIVE_HEADER, [str(archive)])
     roll_folders = find_roll_folders(archive)
     tree = build_archive_tree(archive)
-    photo_count = sum(count_photo_files(folder) for folder in roll_folders)
+    linked = {roll.scans_dir for roll in find_rolls(archive) if roll.scans_dir}
+    photo_count = sum(count_photo_files(archive / folder) for folder in linked)
 
     if tree:
         typer.echo(str(Msg.TREE_HEADER))
@@ -47,11 +51,14 @@ def status() -> None:
     from roll.app.archive.stats import _count_statuses
 
     roll_folders = find_roll_folders(archive)
-    unindexed_folders = find_unindexed_folders(archive)
     rolls = find_rolls(archive)
-    status_counts = _count_statuses(rolls)
+    linked = {archive / roll.scans_dir for roll in rolls if roll.scans_dir}
+    unlinked = [folder for folder in roll_folders if folder not in linked]
+    without_folder = sum(1 for roll in rolls if not roll.scans_dir)
 
-    render_status_report(archive, roll_folders, unindexed_folders, status_counts)
+    render_status_report(
+        archive, roll_folders, unlinked, _count_statuses(rolls), without_folder
+    )
 
 
 def stats(year: str | None, verbose: bool) -> None:
@@ -61,15 +68,15 @@ def stats(year: str | None, verbose: bool) -> None:
 
 def vocab() -> None:
     archive = require_archive(require_config())
-    vocab = archive_vocabulary(archive)
-
-    for title, items in (
-        (Msg.VOCAB_FILMS, vocab["films"].read()),
-        (Msg.VOCAB_CAMERAS, vocab["cameras"].read()),
-        (Msg.VOCAB_FEATURES, vocab["features"].read()),
-        (Msg.VOCAB_KEYWORDS, vocab["keywords"].read()),
-    ):
-        echo_section(title, [f"- {item}" for item in items])
+    with closing(db.connect(archive)) as conn:
+        for title, kind in (
+            (Msg.VOCAB_FILMS, "films"),
+            (Msg.VOCAB_CAMERAS, "cameras"),
+            (Msg.VOCAB_FEATURES, "features"),
+            (Msg.VOCAB_KEYWORDS, "keywords"),
+        ):
+            items = dictionaries.values(conn, kind)
+            echo_section(title, [f"- {item}" for item in items])
 
 
 def search(

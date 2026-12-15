@@ -47,6 +47,30 @@ class Message(str):
 
 
 class Headers:
+    SHEET_ROLL = Message(
+        "cli.sheet_roll",
+        "Путь к папке проявленной катушки",
+        "Path to a processed roll folder",
+    )
+    SHEET_FORCE = Message(
+        "cli.sheet_force",
+        "Пересобрать контактные листы",
+        "Rebuild existing contact sheets",
+    )
+    SHEET_WATCH = Message(
+        "cli.sheet_watch",
+        "Наблюдение за архивом (Ctrl+C для выхода)",
+        "Watch for changes (Ctrl+C to stop)",
+    )
+    SHEET_UPDATED = Message(
+        "cli.sheet_updated", "Контактный лист обновлён", "Contact sheet updated"
+    )
+    SHEET_ERROR = Message("cli.sheet_error", "Пропущено", "Skipped")
+    SHEET_CONFLICT = Message(
+        "cli.sheet_conflict",
+        "Файл contact-sheet.jpg не принадлежит Roll",
+        "Existing contact-sheet.jpg is not owned by Roll",
+    )
     CONFIG_HEADER = Message("cli.config_header", "Конфигурация:", "Configuration:")
     ARCHIVE_HEADER = Message("cli.archive_header", "Архив:", "Archive:")
     ARCHIVE_MISSING = Message(
@@ -56,18 +80,16 @@ class Headers:
     STATUS_ARCHIVE_FOLDERS = Message(
         "cli.status_archive_folders", "Папок в архиве:", "Folders in archive:"
     )
-    STATUS_INDEXED = Message("cli.status_indexed", "Проиндексировано:", "Indexed:")
-    STATUS_UNINDEXED = Message(
-        "cli.status_unindexed", "Не проиндексировано:", "Not indexed:"
-    )
+    STATUS_INDEXED = Message("cli.status_indexed", "Привязано к роллам:", "Linked:")
+    STATUS_UNINDEXED = Message("cli.status_unindexed", "Не привязано:", "Unlinked:")
     STATUS_UNINDEXED_FOLDERS = Message(
         "cli.status_unindexed_folders",
-        "Не проиндексированные папки:",
-        "Unindexed folders:",
+        "Папки без ролла:",
+        "Unlinked folders:",
     )
     STATUS_ROLLS = Message("cli.status_rolls", "По статусам:", "By status:")
     STATUS_NO_ROLL_TOML = Message(
-        "cli.status_no_roll_toml", "без roll.toml:", "without roll.toml:"
+        "cli.status_no_roll_toml", "без папки сканов:", "without scans folder:"
     )
     TREE_HEADER = Message("cli.tree_header", "Дерево архива:", "Archive tree:")
     FILES = Message("cli.files", "Фото:", "Photos:")
@@ -76,6 +98,7 @@ class Headers:
     SEARCH_CAMERA = Message("cli.search_camera", "Камера:", "Camera:")
     SEARCH_FEATURES = Message("cli.search_features", "Особенности:", "Features:")
     SEARCH_TAGS = Message("cli.search_tags", "Теги:", "Tags:")
+    SEARCH_NOTE = Message("cli.search_note", "Заметка:", "Note:")
     SEARCH_FOLDER = Message("cli.search_folder", "Папка:", "Folder:")
     VOCAB_FILMS = Message("cli.vocab_films", "Пленки:", "Films:")
     VOCAB_CAMERAS = Message("cli.vocab_cameras", "Камеры:", "Cameras:")
@@ -115,11 +138,6 @@ class Msg(Headers):
     ROLL_EDIT_STATUS = Message("cli.roll_edit_status", "Статус", "Status")
     ROLL_EDIT_FEATURES = Message("cli.roll_edit_features", "Особенности", "Features")
     ROLL_EDIT_KEYWORDS = Message("cli.roll_edit_keywords", "Ключевые слова", "Keywords")
-    ROLL_EDIT_ROLL_LABEL = Message(
-        "cli.roll_edit_roll_label",
-        "{path} | {film} | {camera} | {status}",
-        "{path} | {film} | {camera} | {status}",
-    )
     ROLL_EDIT_ORIGINAL_SOURCE = Message(
         "cli.roll_edit_original_source", "Исходник", "Original source"
     )
@@ -139,6 +157,11 @@ class Msg(Headers):
     PROMPT_LOAD_DATE = Message("cli.prompt_load_date", "Дата загрузки", "Load date")
     PROMPT_MANUAL_FILM = Message("cli.prompt_manual_film", "Пленка: ", "Film: ")
     LOAD_SUCCESS = Message("cli.load_success", "Загружено:", "Loaded:")
+    LOAD_SCANS_HINT = Message(
+        "cli.load_scans_hint",
+        "Папка сканов появится по команде rl scans.",
+        "Run rl scans to create the scans folder.",
+    )
     PROCESS_SUCCESS = Message("cli.process_success", "Обработано:", "Processed:")
     FAILED_SUCCESS = Message(
         "cli.failed_success", "Помечено как failed:", "Marked as failed:"
@@ -148,9 +171,6 @@ class Msg(Headers):
         "cli.invalid_quantity",
         "Количество должно быть положительным.",
         "Quantity must be positive.",
-    )
-    ROLL_EXISTS = Message(
-        "cli.roll_exists", "Roll уже существует:", "Roll already exists:"
     )
     CHOOSE_STOCK = Message("cli.choose_stock", "Выберите пленку.", "Select film.")
     SEARCH_QUERY_REQUIRED = Message(
@@ -258,6 +278,9 @@ class Msg(Headers):
     STATS_BY_FILM = Message("cli.stats_by_film", "По пленкам", "By film")
     STATS_BY_TAG = Message("cli.stats_by_tag", "По тегам", "By tag")
     STATS_BY_CAMERA = Message("cli.stats_by_camera", "По камерам", "By camera")
+    STATS_VERBOSE = Message(
+        "cli.stats_verbose", "Показать все значения", "Show all values"
+    )
     STATS_MORE = Message("cli.stats_more", "... и еще {count}", "... and {count} more")
     DOCTOR_CAN_FIX = Message("cli.doctor_can_fix", "Можно исправить:", "Can fix:")
     DOCTOR_CAN_ADD = Message(
@@ -291,23 +314,20 @@ class Msg(Headers):
         "В запасе недостаточно пленки.",
         "Not enough film in stock.",
     )
-    STOCK_MISSING = Message(
-        "cli.stock_missing", "Такой пленки нет в запасе.", "No such film in stock."
+    STOCK_USED_UP = Message(
+        "cli.stock_used_up",
+        "Эта позиция запаса уже закончилась. Выберите пленку снова.",
+        "This stock position is used up. Choose a film again.",
     )
-    ROLL_READ_ERROR = Message(
-        "cli.roll_read_error",
-        "Не удалось прочитать roll.toml:",
-        "Could not read roll.toml:",
+    STOCK_CHANGED = Message(
+        "cli.stock_changed",
+        "Запас изменился: {film} ×{quantity}. Проверьте и повторите.",
+        "Stock changed meanwhile: {film} ×{quantity} now. Check and try again.",
     )
-    ROLL_STATUS_INVALID = Message(
-        "cli.roll_status_invalid",
-        "Неверный status в roll.toml:",
-        "Invalid status in roll.toml:",
-    )
-    ROLL_FORMAT_ERROR = Message(
-        "cli.roll_format_error",
-        "Неверный формат roll.toml:",
-        "Invalid roll.toml format:",
+    STOCK_DUPLICATE = Message(
+        "cli.stock_duplicate",
+        "Позиция с такой пленкой и заметкой уже есть.",
+        "A position with this film and note already exists.",
     )
     LANGUAGE = Message("cli.language", "Язык:", "Language:")
     LANGUAGE_SET_TO = Message("cli.language_set_to", "Язык:", "Language:")

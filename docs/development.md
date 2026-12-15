@@ -36,20 +36,24 @@ PYTHONPATH=src python -m unittest discover -s tests
 
 | Flow | Command | Reads | Writes | Auto-fix |
 |---|---|---|---|---|
-| Setup | `rl init /path/to/archive` | filesystem | global config, workspace | no |
+| Setup | `rl init /path/to/archive`, `rl migrate [--dry-run]` | filesystem, old TOML files | global config, database | no |
 | Config | `rl config`, `rl config lang`, `rl config lang EN`, `rl config lang RU` | global config | global config | yes, via `rl doctor --fix` |
-| Stock | `rl stock add`, `rl stock list` | config, vocab, stock | stock | no |
-| Roll creation | `rl load`, `rl load --manual` | stock, vocab | roll, stock | no |
-| Roll status | `rl stock process`, `rl stock failed`, `rl batch process` | roll | roll | no |
-| Metadata | `rl features add`, `rl tags add`, `rl batch` | roll, vocab | roll, vocab | no |
-| Read-only | `rl search`, `rl scan`, `rl status`, `rl stats`, `rl vocab` | global config, workspace, roll, vocab | no | no |
-| Integrity | `rl doctor`, `rl doctor --fix` | global config, workspace, stock, roll, vocab | no | yes |
-| Normalization | `rl normalize --tags` | workspace, roll, vocab | roll, vocab | yes |
+| Stock | `rl stock add`, `rl stock list` | database | stock | no |
+| Roll creation | `rl load`, `rl load --manual` | database | roll, stock | no |
+| Roll status | `rl stock process`, `rl stock failed`, `rl batch process` | database | roll | no |
+| Metadata | `rl features add`, `rl tags add`, `rl batch` | database | roll, dictionaries | no |
+| Scans | `rl scans [PATH]` | database, selected folder | roll folder, copied scans, derived JPEG | no |
+| Browser | `rl web` | database, selected folder | stock, roll, copied scans, derived JPEG | on confirmation |
+| Contact sheets | `rl sheet [ROLL] [--force] [--watch]` | config, database, scans | derived JPEG | yes |
+| Read-only | `rl search`, `rl scan`, `rl status`, `rl stats`, `rl vocab` | database, archive folders | no | no |
+| Integrity | `rl doctor`, `rl doctor --fix` | global config, database, archive folders | no | yes |
+| Normalization | `rl normalize`, `rl normalize --photos` | database, archive folders | roll folders | yes |
+| Copies | `rl backup`, `rl export [DIR]`, `rl import DIR` | database, export folder | backup file, export folder, empty database | no |
 
 `rl load --manual` creates a roll from the film dictionary without changing stock.
 For `rl features add` and `rl tags add` you can enter several values separated by commas. Autocomplete works per value, duplicates aren't written, `_` is allowed inside a value.
 `rl config lang` applies immediately in the current process because user-facing messages resolve the language at render time.
-`rl doctor` checks the global config, workspace config, stock, roll metadata, and vocabularies. Its diagnostics stay in English; only the user-facing UI is localized.
+`rl doctor` checks the global config, the archive database, roll folders and unfinished folder moves. Its diagnostics stay in English; only the user-facing UI is localized.
 Package version comes from git tags at build time. In a source checkout, `rl --version` falls back to the latest git tag if package metadata is not installed.
 `rl update` prints package manager update guidance. It does not reinstall the package.
 

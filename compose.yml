@@ -1,0 +1,42 @@
+services:
+  roll:
+    build:
+      context: .
+      args:
+        ROLL_VERSION: ${ROLL_VERSION:-0.0.0}
+    image: roll:${ROLL_TAG:-local}
+    container_name: roll
+
+    labels:
+      com.katrin.logs.app: "roll"
+      com.katrin.logs.environment: "production"
+
+    restart: unless-stopped
+    # The host user owns the data, so host backups can read the live database.
+    user: "1000:1000"
+
+    environment:
+      ROLL_PUBLIC_URL: ${ROLL_PUBLIC_URL:-https://roll.finpipe.net}
+
+    ports:
+      - "127.0.0.1:${ROLL_PORT:-8020}:8000"
+
+    volumes:
+      - ${ROLL_DATA:-/srv/data/roll}:/data
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.parse as p, urllib.request as r; r.urlopen(r.Request('http://127.0.0.1:8000/health', headers={'Host': p.urlsplit(os.environ['ROLL_PUBLIC_URL']).netloc}), timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -2,9 +2,8 @@ name: tests
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
+  # Pushes to main run the tests from release.yml, before a release.
+  workflow_call:
 
 jobs:
   test:

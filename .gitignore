@@ -218,3 +218,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 BACKLOG.md
+
+# rl serve deployment state on the VPS
+.roll-current
+.roll-previous

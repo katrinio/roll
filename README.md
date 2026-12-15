@@ -4,7 +4,7 @@
 [//]: # (  <img src="docs/images/roll.png" width="310"/>)
 [//]: # (</div>)
 
-A small CLI for managing a film photography archive.
+A small CLI and local web viewer for managing a film photography archive.
 
 `roll` follows a roll of film from the moment it is loaded into a camera until it becomes part of the archive.
 
@@ -34,7 +34,8 @@ Use `roll` to:
 - mark a roll as processed or failed;
 - add features and tags later, when the memory is still fresh;
 - search the archive by film, camera, status, year, or a short text query;
-- normalize archive metadata without moving the archive into a separate system.
+- create a scans folder for a roll and keep a contact sheet next to the scans;
+- normalize folder names without moving the archive into a separate system.
 
 It is a CLI for small, durable records around the archive, not for managing the photos themselves.
 
@@ -50,7 +51,7 @@ Some principles behind the project:
 
 - the archive belongs to the user;
 - data lives inside the archive;
-- everything is stored as plain text;
+- metadata lives in one SQLite file inside the archive and can be exported as plain text;
 - removing the application never removes your data;
 - the user only enters what cannot be detected automatically.
 
@@ -71,11 +72,14 @@ Tap details: [docs/homebrew.md](docs/homebrew.md).
 | Status | Command | Description |
 |--------|----------|-------------|
 | — | `rl init` | Initialize an archive |
+| — | `rl migrate` | Move an archive from an earlier version to SQLite |
 | `stock` | `rl stock add` | Add film to stock |
-| `stock → loaded` | `rl load` | Load a film into a camera |
+| `stock → loaded` | `rl load` | Load a film into a camera; no folder is created yet |
 | `loaded → processed` | `rl stock process` | Mark the roll as finished |
 | `loaded → failed` | `rl stock failed` | Mark the roll as failed |
+| any | `rl scans [PATH]` | Create the roll's scans folder or add scans to it |
 | `processed` | `rl tags add` | Add keywords and features |
+| `processed` | `rl sheet` | Build contact sheets from scans |
 | `processed` | `rl search` | Search the archive |
 | `processed` | `rl normalize` | Normalize folder names |
 
@@ -86,8 +90,11 @@ rl init ~/Pictures/plenka
 rl stock add
 rl load
 rl stock process
+rl scans ~/Desktop/card
 rl search balcony
 ```
+
+Upgrading from a version that stored `roll.toml` files: run `rl migrate --dry-run`, then `rl migrate`. See [docs/storage.md](docs/storage.md).
 
 ---
 
@@ -96,29 +103,59 @@ rl search balcony
 ```text
 <archive>
 ├── .roll
-│   ├── stock.toml
-│   └── vocabulary/
-│       ├── films.txt
-│       ├── cameras.txt
-│       ├── features.txt
-│       └── keywords.txt
+│   ├── roll.db
+│   └── backups/
 └── 2026/
-    └── 05-12-e02775/
-        └── roll.toml
+    └── 05-12/
+        ├── 001.jpg
+        ├── 002.jpg
+        └── contact-sheet.jpg
 ```
 
-- `stock.toml` — film stock
-- `vocabulary/` — autocomplete dictionaries
-- `roll.toml` — metadata for a single roll
+- `roll.db` — rolls, stock and autocomplete dictionaries (SQLite)
+- `backups/` — copies made by `rl backup`
+- `2026/05-12/` — the scans folder of one roll, created by `rl scans`
 
-Everything lives inside the archive. The application can be removed or reinstalled without affecting your data.
+Everything lives inside the archive. The application can be removed or reinstalled without affecting your data. `rl backup` copies the database, `rl export` writes the metadata as TOML text. Neither copies scans: back up the whole archive folder for that. Details: [docs/storage.md](docs/storage.md).
 
 ---
 
+## Local archive
+
+Run `rl web` after initializing an archive. Roll opens the default browser on this computer. The archive lists rolls with a contact sheet: search by camera, film or tags, group rolls by year and zoom into a sheet. Tag changes are saved to the archive database at once, and edits made with the CLI show up after a reload.
+
+Choose **Shelf** to keep film stock, load a position into a camera and find every roll, those without a contact sheet first. **Cameras** lists your cameras with their rolls and adds new ones. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
+
+Choose **Add roll → Import scans** to preview one folder of scans. Fill in the metadata and check the preview before confirming. External scans are copied. Original files stay where they are.
+
+[Archive preview](docs/images/web-archive.jpg) · [Roll detail](docs/images/web-detail.jpg) · [Mobile layout](docs/images/web-mobile.jpg) · [Import rules](docs/reference.md#local-web-interface)
+
+Stop the server with Ctrl+C. No internet connection or frontend build is needed.
+
+## Web catalog on a server
+
+`rl serve` runs the catalog on a server behind nginx with Basic auth. The server keeps the database and contact sheets only: the browser reads your JPEG scans, draws the contact sheet and sends that image. `rl publish` moves an existing catalog there with its UUIDs, stock, cameras and sheets. [Deployment](docs/deployment.md)
+
+## Contact sheets
+
+Add scans to a processed roll with `rl scans PATH`, or copy them into its folder. Archive commands check for missing or outdated sheets on startup. To see updates as you copy files, leave the watcher running in a terminal.
+
+```bash
+rl sheet
+rl sheet ~/Pictures/plenka/2026/05-12
+rl sheet --force
+rl sheet --watch
+```
+
+Each roll gets a single `contact-sheet.jpg` next to its scans. You can open it in any image viewer or delete it and let Roll rebuild it. The scans stay untouched.
+
+[Example with synthetic frames](docs/images/contact-sheet.jpg) · [Formats and update rules](docs/reference.md#contact-sheets)
+
 ## Documentation
 
-- `docs/index.md` — start here
+- `docs/_index.md` — start here
 - `docs/getting-started.md` — project scope and first flows
+- `docs/storage.md` — migration, scans folders, recovery and backups
 - `docs/architecture.md` — file map and command effects
 - `docs/reference.md` — terminology and exact rules
 - `docs/development.md` — setup and checks

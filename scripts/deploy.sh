@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Deploys a release tag or commit of Roll on the VPS: build, snapshot, restart, healthcheck.
+# If the new version is not healthy, the version that ran before is started again.
+# Usage:    scripts/deploy.sh <tag or commit>
+# Rollback: scripts/deploy.sh "$(cat .roll-previous)"
+# The GitHub Actions deploy key runs this script as its forced command, so the version
+# then comes from SSH_ORIGINAL_COMMAND.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() {
+  echo "::error::$1" >&2
+  exit 1
+}
+
+# Checks out and builds one version. The data folder is a volume and is never touched here.
+# Chained with &&: the callers run it inside if, where set -e does not apply.
+start() {
+  git checkout --quiet --detach "$1" &&
+    ROLL_VERSION="$(git describe --tags --abbrev=0 | sed 's/^v//')" &&
+    ROLL_TAG="$(git rev-parse --short=12 HEAD)" &&
+    export ROLL_VERSION ROLL_TAG &&
+    docker compose config --quiet &&
+    # Building is safe while the current container is still serving.
+    docker compose build roll
+}
+
+# The first deployment starts an empty catalog; later ones take a snapshot first.
+prepare_data() {
+  if [[ -e "$data" ]]; then
+    scripts/backup.sh
+  elif [[ -n "$previous" ]]; then
+    # A catalog that vanished after a deployment is restored from a snapshot, not replaced.
+    echo "::error::${data} is missing. Restore it with scripts/restore.sh." >&2
+    return 1
+  else
+    echo "No catalog at ${data}: creating an empty one."
+    mkdir -p "$data" && docker compose run --rm --no-deps roll rl init /data
+  fi
+}
+
+# git checkout replaces this file; bash has read the whole function by then.
+main() {
+  ref="${1:-${SSH_ORIGINAL_COMMAND:-}}"
+  # A fixed version only: a release tag or a commit, never a branch or an option.
+  [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$ref" =~ ^[0-9a-f]{7,40}$ ]] \
+    || fail "Give a release tag (v1.2.3) or a commit SHA, not '${ref}'."
+  previous="$(cat .roll-current 2>/dev/null || true)"
+  data="${ROLL_DATA:-/srv/data/roll}"
+
+  git fetch --tags --quiet origin
+  # The deploy key runs scripts/deploy.sh from this checkout, so it must stay in every version.
+  git cat-file -e "${ref}^{commit}:scripts/deploy.sh" 2>/dev/null \
+    || fail "${ref} is not a commit with scripts/deploy.sh, so it cannot be deployed here."
+  if ! { start "$ref" && echo "Deploying Roll ${ROLL_VERSION} (${ROLL_TAG}), running now: ${previous:-none}" \
+    && prepare_data; }; then
+    [[ -z "$previous" ]] || git checkout --quiet --detach "$previous"
+    fail "Roll ${ref} could not be built, or the snapshot or the new catalog failed. The running version was not changed."
+  fi
+
+  if ! { docker compose up -d roll && scripts/healthcheck.sh; }; then
+    failed="$ROLL_TAG"
+    if [[ -z "$previous" || "$previous" == "$failed" ]]; then
+      fail "Roll ${failed} is not healthy and there is no previous version to start."
+    fi
+    echo "Roll ${failed} is not healthy. Starting ${previous} again." >&2
+    { start "$previous" && docker compose up -d roll && scripts/healthcheck.sh; } \
+      || fail "Roll ${failed} failed, and ${previous} did not start again either."
+    fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous}; no data was changed by the rollback."
+  fi
+  if [[ -n "$previous" && "$previous" != "$ROLL_TAG" ]]; then
+    echo "$previous" > .roll-previous
+  fi
+  echo "$ROLL_TAG" > .roll-current
+  docker compose ps
+  echo "Roll ${ROLL_VERSION} (${ROLL_TAG}) deployed: OK"
+}
+
+main "$@"
+exit

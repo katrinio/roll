@@ -1,57 +1,13 @@
-import tomllib
-from dataclasses import dataclass
+from contextlib import closing
 from pathlib import Path
 
 from roll.app.archive.selection import normalize_text, select_rolls
-from roll.filesystem import find_roll_folders, get_index_file
+from roll.app.workspace import db, rolls
 
 
-@dataclass(frozen=True)
-class RollIndex:
-    folder: Path
-    status: str
-    film: str
-    camera: str
-    loaded_at: str
-    features: list[str]
-    keywords: list[str]
-
-
-def load_roll_index(folder: Path) -> RollIndex | None:
-    index_file = get_index_file(folder)
-
-    if not index_file.exists():
-        return None
-
-    data = tomllib.loads(index_file.read_text(encoding="utf-8"))
-
-    return RollIndex(
-        folder=folder,
-        status=data.get("status", ""),
-        film=data.get("film", ""),
-        camera=data.get("camera", ""),
-        loaded_at=data.get("loaded_at", ""),
-        features=data.get("features", []),
-        keywords=data.get("keywords", []),
-    )
-
-
-def find_rolls(archive: Path) -> list[RollIndex]:
-    rolls: list[RollIndex] = []
-
-    for folder in find_roll_folders(archive):
-        roll = load_roll_index(folder)
-        if roll is not None:
-            rolls.append(roll)
-
-    return rolls
-
-
-def search_rolls(archive: Path, query: str | None) -> list[RollIndex]:
-    if not query:
-        return []
-
-    return _filter_by_query(find_rolls(archive), query)
+def find_rolls(archive: Path) -> list[rolls.Roll]:
+    with closing(db.connect(archive)) as conn:
+        return rolls.list_all(conn)
 
 
 def search_rolls_by_filters(
@@ -62,22 +18,22 @@ def search_rolls_by_filters(
     cameras: list[str] | None = None,
     statuses: list[str] | None = None,
     query: str | None = None,
-) -> list[RollIndex]:
-    rolls = select_rolls(
+) -> list[tuple[Path, rolls.Roll]]:
+    found = select_rolls(
         archives, year=year, films=films, cameras=cameras, statuses=statuses
     )
-    return rolls if not query else _filter_by_query(rolls, query)
-
-
-def _filter_by_query(rolls: list[RollIndex], query: str) -> list[RollIndex]:
+    if not query:
+        return found
     normalized_query = normalize_text(query)
-    return [roll for roll in rolls if normalized_query in _searchable_text(roll)]
+    return [item for item in found if normalized_query in _searchable_text(item[1])]
 
 
-def _searchable_text(roll: RollIndex) -> str:
+def _searchable_text(roll: rolls.Roll) -> str:
     return normalize_text(
         " ".join(
             [
+                roll.name or "",
+                roll.comment or "",
                 roll.film,
                 roll.camera,
                 roll.loaded_at,

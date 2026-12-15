@@ -8,6 +8,9 @@ Start here:
 | [Editing](editing.md) | How to update metadata and run batch changes |
 | [Architecture](architecture.md) | What files exist, what commands read and write, how the archive is structured |
 | [Reference](reference.md) | Exact terms, behavior, and rules |
+| [Storage](storage.md) | Migration from TOML, scans folders, recovery, backups |
+| [Deployment](deployment.md) | Running the web catalog on a server: deploy, migrate, update, roll back, restore |
 | [Development](development.md) | Setup, checks, and CI |
+| [SQLite storage design](design-sqlite-storage.md) | Design of the SQLite storage: data model, locking, folder moves |
 
 If you are new to the tool, read [Getting Started](getting-started.md) first, then [Editing](editing.md) and [Architecture](architecture.md). Use [Reference](reference.md) when you need exact rules.

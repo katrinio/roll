@@ -1,18 +1,6 @@
 from pathlib import Path
 
-INDEX_FILE_NAME = "roll.toml"
-
-
-def get_index_file(folder: Path) -> Path:
-    return folder / INDEX_FILE_NAME
-
-
-def is_indexed(folder: Path) -> bool:
-    return (folder / INDEX_FILE_NAME).exists()
-
-
-def find_unindexed_folders(archive: Path) -> list[Path]:
-    return [folder for folder in find_roll_folders(archive) if not is_indexed(folder)]
+SHEET_NAME = "contact-sheet.jpg"
 
 
 def find_roll_folders(archive: Path) -> list[Path]:
@@ -43,7 +31,8 @@ def count_photo_files(folder: Path) -> int:
     return sum(
         1
         for path in folder.rglob("*")
-        if path.is_file()
+        if path.name.casefold() != SHEET_NAME
+        and path.is_file()
         and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff"}
     )
 

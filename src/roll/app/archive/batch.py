@@ -1,15 +1,12 @@
-from dataclasses import replace
+from contextlib import closing
 from pathlib import Path
 
 import typer
 
-from roll.app.archive.search import RollIndex
 from roll.app.archive.selection import select_rolls
-from roll.app.workspace.roll_store import (
-    RollMetadata,
-    load_roll_metadata,
-    save_roll_metadata,
-)
+from roll.app.workspace import db, rolls
+from roll.app.workspace.db import transaction
+from roll.helpers.guards import require_ready
 from roll.helpers.output import echo_list
 from roll.messages import Msg
 
@@ -30,7 +27,8 @@ def batch_rolls(
     add_features: list[str] | None = None,
     add_tags: list[str] | None = None,
 ) -> int:
-    rolls = select_rolls(
+    archives = [require_ready(archive) for archive in archives]
+    selected = select_rolls(
         archives,
         year=year,
         films=films,
@@ -38,11 +36,14 @@ def batch_rolls(
         statuses=statuses,
     )
 
-    if not rolls:
+    if not selected:
         typer.echo(str(Msg.NO_RESULTS))
         return 0
 
-    preview = [str(roll.folder) for roll in rolls]
+    preview = [
+        str(archive / roll.scans_dir if roll.scans_dir else rolls.label(roll))
+        for archive, roll in selected
+    ]
     typer.echo(f"{Msg.BATCH_WILL_PROCESS} {len(preview)}")
     echo_list(preview)
 
@@ -50,53 +51,24 @@ def batch_rolls(
         return 0
 
     changed = 0
-    for roll in rolls:
-        updated = _apply_changes(
-            roll,
-            status=status,
-            set_camera=set_camera,
-            add_features=add_features,
-            add_tags=add_tags,
-        )
-        save_roll_metadata(roll.folder / "roll.toml", updated)
-        changed += 1
+    for archive in archives:
+        chosen = [roll for owner, roll in selected if owner == archive]
+        try:
+            # The rolls of one archive change together or not at all.
+            with closing(db.connect(archive)) as conn, transaction(conn):
+                for roll in chosen:
+                    if status is not None and status != roll.status:
+                        rolls.set_status(conn, roll.id, status)
+                    if set_camera is not None:
+                        rolls.update(conn, roll.id, camera=set_camera)
+                    if add_features:
+                        rolls.add_terms(conn, roll.id, "features", add_features)
+                    if add_tags:
+                        rolls.add_terms(conn, roll.id, "keywords", add_tags)
+        except ValueError as exc:
+            typer.echo(f"{archive}: {exc}")
+            raise typer.Exit(code=1)
+        changed += len(chosen)
 
     typer.echo(f"{Msg.BATCH_PROCESSED} {changed}")
     return changed
-
-
-def _apply_changes(
-    roll: RollIndex,
-    *,
-    status: str | None,
-    set_camera: str | None,
-    add_features: list[str] | None,
-    add_tags: list[str] | None,
-) -> RollMetadata:
-    metadata = load_roll_metadata(roll.folder / "roll.toml")
-    updated = metadata
-    if status is not None:
-        updated = replace(updated, status=status)
-    if set_camera is not None:
-        updated = replace(updated, camera=set_camera)
-    if add_features:
-        updated = replace(
-            updated,
-            features=_merge_unique(updated.features, add_features),
-        )
-    if add_tags:
-        updated = replace(
-            updated,
-            keywords=_merge_unique(
-                updated.keywords, [item.upper() for item in add_tags]
-            ),
-        )
-    return updated
-
-
-def _merge_unique(existing: list[str], new_values: list[str]) -> list[str]:
-    merged = list(existing)
-    for value in new_values:
-        if value not in merged:
-            merged.append(value)
-    return merged

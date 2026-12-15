@@ -70,25 +70,3 @@ def edit_batch(
     _edit_batch(
         year, film, camera, status, set_status, set_camera, add_feature, add_tag
     )
-
-
-def _rolls(archive):
-    from roll.app.flows.stock_edit import _rolls as stock_edit_rolls
-
-    return stock_edit_rolls(archive)
-
-
-def _format_roll_label(path):
-    from roll.app.flows.stock_edit import (
-        _format_roll_label as stock_edit_format_roll_label,
-    )
-
-    return stock_edit_format_roll_label(path)
-
-
-def _prompt_roll_metadata(archive, roll_file, metadata):
-    from roll.app.flows.stock_edit import (
-        _prompt_roll_metadata as stock_edit_prompt_roll_metadata,
-    )
-
-    return stock_edit_prompt_roll_metadata(archive, roll_file, metadata)

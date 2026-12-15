@@ -69,8 +69,16 @@ def _build_photo_plan_for_folder(
 
 
 def _photo_folders(archive: Path) -> list[Path]:
+    from roll.app.archive.search import find_rolls
+
+    # Moving a folder that holds a linked scans folder would break the link.
+    linked = {
+        roll.scans_dir.split("/")[0] for roll in find_rolls(archive) if roll.scans_dir
+    }
     return [
-        path for path in archive.iterdir() if path.is_dir() and path.name != ".roll"
+        path
+        for path in archive.iterdir()
+        if path.is_dir() and path.name != ".roll" and path.name not in linked
     ]
 
 

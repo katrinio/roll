@@ -12,6 +12,8 @@ from roll.app.archive.commands import (
     status as archive_status,
     vocab as archive_vocab,
 )
+from roll.app.archive import storage_commands
+from roll.app.archive.sheet_cli import sheet, startup
 from roll.app.archive.batch import process_archives
 from roll.app.root_commands import config as root_config
 from roll.app.root_commands import config_lang as root_config_lang
@@ -20,10 +22,11 @@ from roll.app.root_commands import update as root_update
 from roll.app.root_commands import version as root_version
 from roll.app.flows.stock import app as stock_app
 from roll.app.flows.stock import edit_batch, edit_list_field, load as load_roll
-from roll.helpers.guards import require_config
-from roll.messages import Msg, Normalize
+from roll.helpers.guards import require_archive, require_config
+from roll.messages import Msg, Normalize, Storage
 
 app = typer.Typer(help=Msg.CLI_INITIALIZED)
+app.command("sheet")(sheet)
 app.add_typer(stock_app, name="stock")
 
 config_app = typer.Typer(help=Msg.CONFIG_HEADER)
@@ -48,13 +51,55 @@ def main(
 ) -> None:
     if version:
         root_version()
-    if ctx.invoked_subcommand is not None:
-        return
+    # migrate skips the sheet check: a dry run must not write into the archive.
+    # serve never reads roll folders: the server has no scans.
+    if ctx.invoked_subcommand not in {
+        "sheet",
+        "init",
+        "config",
+        "update",
+        "migrate",
+        "serve",
+    }:
+        startup()
 
 
 @app.command("init")
 def init(archive: Path = typer.Argument(..., help=Msg.ARCHIVE_HEADER)) -> None:
     root_init(archive)
+
+
+@app.command("migrate", help=Storage.HELP_MIGRATE)
+def migrate(
+    dry_run: bool = typer.Option(False, "--dry-run", help=Storage.HELP_DRY_RUN),
+) -> None:
+    storage_commands.migrate(dry_run)
+
+
+@app.command("export", help=Storage.HELP_EXPORT)
+def export(
+    target: Path | None = typer.Argument(None, help=Storage.HELP_EXPORT_DIR),
+) -> None:
+    storage_commands.export(target)
+
+
+@app.command("import", help=Storage.HELP_IMPORT)
+def import_export(
+    folder: Path = typer.Argument(..., help=Storage.HELP_IMPORT_DIR),
+) -> None:
+    storage_commands.import_export(folder)
+
+
+@app.command("backup", help=Storage.HELP_BACKUP)
+def backup() -> None:
+    storage_commands.backup()
+
+
+@app.command("scans", help=Storage.HELP_SCANS)
+def scans(
+    path: Path | None = typer.Argument(None, help=Storage.HELP_SCANS_PATH),
+) -> None:
+    storage_commands.scans(path)
 
 
 @app.command("update")
@@ -87,8 +132,8 @@ def status() -> None:
 
 @app.command("stats")
 def stats(
-    year: str | None = typer.Argument(None, help=Msg.STATS_YEAR),
-    verbose: bool = typer.Option(False, "-v", "--verbose", help=Msg.STATS_MORE),
+    year: str | None = typer.Argument(None, help=str(Msg.STATS_YEAR)),
+    verbose: bool = typer.Option(False, "-v", "--verbose", help=str(Msg.STATS_VERBOSE)),
 ) -> None:
     archive_stats(year, verbose)
 
@@ -171,3 +216,32 @@ def normalize(
     from roll.app.archive.normalize_commands import normalize as normalize_command
 
     normalize_command(tags, photos)
+
+
+@app.command("publish", help=Storage.HELP_PUBLISH)
+def publish(
+    target: Path = typer.Argument(..., help=Storage.HELP_PUBLISH_TARGET),
+) -> None:
+    storage_commands.publish(target)
+
+
+@app.command("serve", help=Storage.HELP_SERVE)
+def serve(
+    archive: Path = typer.Option(..., envvar="ROLL_ARCHIVE"),
+    public_url: str = typer.Option(..., envvar="ROLL_PUBLIC_URL"),
+    port: int = typer.Option(8000, envvar="ROLL_PORT"),
+) -> None:
+    from roll.web.server import serve_remote
+
+    try:
+        serve_remote(archive.resolve(), port, public_url)
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1)
+
+
+@app.command("web", help="Browse the local photo archive.")
+def web() -> None:
+    from roll.web.server import serve
+
+    serve(require_archive(require_config()).resolve())

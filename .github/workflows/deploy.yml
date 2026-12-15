@@ -1,0 +1,80 @@
+name: 🚀 Deploy Roll
+
+on:
+  # From release.yml, with the tag semantic-release has just made on main.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+  # By hand: deploy a release or roll back to an earlier one.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag (v1.2.3) or commit SHA to deploy or roll back to
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://roll.finpipe.net
+    # One deployment at a time; a running one is never cancelled.
+    concurrency:
+      group: roll-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Check the version and secrets
+        env:
+          REF: ${{ inputs.ref }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          if [[ ! "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ! "$REF" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::Give a release tag (v1.2.3) or a commit SHA, not '$REF'."
+            exit 1
+          fi
+          for name in VPS_HOST VPS_DEPLOY_KEY VPS_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || { echo "::error::Secret $name is missing in the production environment."; exit 1; }
+          done
+
+      - name: Deploy on the VPS
+        env:
+          REF: ${{ inputs.ref }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_DEPLOY_KEY" > ~/.ssh/roll_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/roll_deploy ~/.ssh/known_hosts
+          # The key may only run scripts/deploy.sh on the server; the version is its argument.
+          ssh -i ~/.ssh/roll_deploy -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o ServerAliveInterval=30 -p "${VPS_PORT:-22}" \
+            "${VPS_USER:-katrin}@${VPS_HOST}" "$REF"
+
+      - name: Summary
+        if: always()
+        env:
+          REF: ${{ inputs.ref }}
+          RESULT: ${{ job.status }}
+        run: |
+          echo "### Roll ${REF}: ${RESULT}" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://roll.finpipe.net" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/roll_deploy

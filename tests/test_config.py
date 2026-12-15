@@ -14,6 +14,7 @@ from roll.app.diagnostics import diagnostics as diagnostics_module
 from roll.app.diagnostics.doctor_output import render_doctor
 from roll.app.workspace import config as config_module
 from roll.app.workspace.config import Config, load_config, save_config, set_lang
+from roll.app.workspace.archive_db import create_archive
 from roll.helpers.guards import require_archive, require_current_archive
 from roll.messages import Msg
 
@@ -209,6 +210,8 @@ class ConfigTests(unittest.TestCase):
             second = Path(tmp) / "archive-b"
             first.mkdir()
             second.mkdir()
+            for archive in (first, second):
+                create_archive(archive)
             save_config(Config(archives=[first, second], lang="EN"))
 
             cwd = second / "nested"

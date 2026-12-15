@@ -8,43 +8,25 @@ from io import StringIO
 from unittest.mock import patch
 import os
 
+from types import SimpleNamespace
+
 from roll.app.workspace.config import Config
-from roll.app.diagnostics.diagnostics import run_doctor
 from roll.app.archive.normalization import (
-    NamingStrategy,
-    apply_keyword_vocab_fixes,
     apply_normalization_plan,
     apply_normalization_plans,
-    build_safe_rename_plan,
     build_photo_normalization_plan,
-    collect_keyword_vocab_fixes,
     NormalizationPlan,
     RenameRule,
 )
 from roll.app.diagnostics.doctor_output import _echo_block
 from roll.app.archive.photo_dates import guess_archive_month
-from roll.app.archive.search import RollIndex
 from roll.filesystem import build_archive_tree, count_photo_files
-from roll.app.workspace.roll_store import RollMetadata, save_roll_metadata
 from roll.app.archive.normalize_commands import normalize as normalize_command
 from roll.helpers.output import echo_lines
 from roll.messages import Normalize
 
 
 class NormalizationTests(unittest.TestCase):
-    def test_safe_rename_plan_detects_dot_names(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            year = archive / "2025"
-            year.mkdir()
-            (year / "10.19").mkdir()
-
-            plan = build_safe_rename_plan(archive)
-
-            self.assertEqual(len(plan.rules), 1)
-            self.assertEqual(plan.rules[0].folder, year / "10.19")
-            self.assertEqual(plan.rules[0].target, year / "10-19")
-
     def test_apply_normalization_plan_renames_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp)
@@ -52,14 +34,11 @@ class NormalizationTests(unittest.TestCase):
             roll = year / "10.19"
             roll.mkdir(parents=True)
 
-            plan = build_safe_rename_plan(archive)
-            apply_normalization_plan(plan)
+            rule = RenameRule(folder=roll, target=year / "10-19")
+            apply_normalization_plan(NormalizationPlan(archive, [rule], []))
 
             self.assertTrue((year / "10-19").exists())
             self.assertFalse(roll.exists())
-
-    def test_naming_strategy_builds_folder_name_from_loaded_at(self) -> None:
-        self.assertEqual(NamingStrategy.build_folder_name("2025-10-19"), "10-19")
 
     def test_guess_archive_month_uses_most_common_photo_month(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -78,81 +57,6 @@ class NormalizationTests(unittest.TestCase):
             self.assertIsNotNone(guess)
             self.assertEqual(guess.month_key, "2024-04")
             self.assertEqual(guess.confidence, 2)
-
-    def test_doctor_flags_non_uppercase_keywords(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            year = archive / "2025"
-            roll = year / "10-19"
-            roll.mkdir(parents=True)
-
-            save_roll_metadata(
-                roll / "roll.toml",
-                RollMetadata(
-                    status="loaded",
-                    film="Kodak Gold 200",
-                    camera="Pentax Espio 150SL",
-                    loaded_at="2025-10-19",
-                    features=[],
-                    keywords=["friends"],
-                ),
-            )
-
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any("uppercase" in issue.message for issue in report.issues)
-            )
-
-    def test_doctor_collects_missing_keywords_for_vocab_fix(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            year = archive / "2025"
-            roll = year / "10-19"
-            roll.mkdir(parents=True)
-
-            save_roll_metadata(
-                roll / "roll.toml",
-                RollMetadata(
-                    status="loaded",
-                    film="Kodak Gold 200",
-                    camera="Pentax Espio 150SL",
-                    loaded_at="2025-10-19",
-                    features=[],
-                    keywords=["FIRE"],
-                ),
-            )
-
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-
-            self.assertEqual(collect_keyword_vocab_fixes(archive), ["FIRE"])
-
-    def test_apply_keyword_vocab_fixes_writes_keywords_dictionary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-
-            path = apply_keyword_vocab_fixes(archive, ["FIRE", "EASTER"])
-
-            self.assertEqual(path, vocabulary / "keywords.txt")
-            self.assertEqual(
-                (vocabulary / "keywords.txt").read_text(encoding="utf-8"),
-                "EASTER\nFIRE\n",
-            )
 
     def test_build_photo_normalization_plan_uses_photo_month(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -192,7 +96,7 @@ class NormalizationTests(unittest.TestCase):
 
     def test_photo_normalize_prompts_are_localized_and_clean(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
+            archive = Path(tmp).resolve()
             folders = [archive / "4770", archive / "4771"]
             for folder in folders:
                 folder.mkdir()
@@ -253,175 +157,6 @@ class NormalizationTests(unittest.TestCase):
 
         self.assertEqual(buffer.getvalue().strip(), "Archive normalization")
 
-    def test_doctor_flags_lowercase_keywords_in_vocabulary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (vocabulary / "keywords.txt").write_text(
-                "spring\nsummer\nWALK\n", encoding="utf-8"
-            )
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any(
-                    "keywords.txt is not canonical" in issue.message
-                    for issue in report.issues
-                )
-            )
-
-    def test_doctor_flags_workspace_config_mismatch(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (workspace / "config.toml").write_text(
-                'archive = "/wrong/archive"\n', encoding="utf-8"
-            )
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any("Workspace config" in issue.message for issue in report.issues)
-            )
-
-    def test_doctor_flags_missing_archive_in_workspace_config(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (workspace / "config.toml").write_text("", encoding="utf-8")
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(any("archive" in issue.message for issue in report.issues))
-
-    def test_doctor_flags_invalid_workspace_config(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (workspace / "config.toml").write_text("archive = [\n", encoding="utf-8")
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any(
-                    "workspace config" in issue.message.lower()
-                    for issue in report.issues
-                )
-            )
-
-    def test_doctor_flags_missing_stock_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (workspace / "config.toml").write_text(
-                f'archive = "{archive}"\n', encoding="utf-8"
-            )
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any("stock.toml" in issue.message for issue in report.issues)
-            )
-
-    def test_doctor_flags_invalid_stock_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (workspace / "config.toml").write_text(
-                f'archive = "{archive}"\n', encoding="utf-8"
-            )
-            (workspace / "stock.toml").write_text("items = [\n", encoding="utf-8")
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any("stock.toml" in issue.message for issue in report.issues)
-            )
-
-    def test_doctor_flags_roll_loaded_at_mismatch(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            year = archive / "2025"
-            roll = year / "10-19"
-            roll.mkdir(parents=True)
-
-            save_roll_metadata(
-                roll / "roll.toml",
-                RollMetadata(
-                    status="loaded",
-                    film="Kodak Gold 200",
-                    camera="Pentax Espio 150SL",
-                    loaded_at="2025-10-20",
-                    features=[],
-                    keywords=[],
-                ),
-            )
-
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features", "keywords"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (workspace / "config.toml").write_text(
-                f'archive = "{archive}"\n', encoding="utf-8"
-            )
-            (workspace / "stock.toml").write_text("", encoding="utf-8")
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any("loaded_at" in issue.message for issue in report.issues)
-            )
-
-    def test_doctor_flags_noncanonical_keywords_dictionary(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp)
-            workspace = archive / ".roll"
-            vocabulary = workspace / "vocabulary"
-            vocabulary.mkdir(parents=True)
-            for name in ("films", "cameras", "features"):
-                (vocabulary / f"{name}.txt").write_text("", encoding="utf-8")
-            (vocabulary / "keywords.txt").write_text(
-                "spring\nBAR\nspring\n", encoding="utf-8"
-            )
-            (workspace / "config.toml").write_text(
-                f'archive = "{archive}"\n', encoding="utf-8"
-            )
-            (workspace / "stock.toml").write_text("", encoding="utf-8")
-
-            report = run_doctor(Config(archives=[archive]))
-
-            self.assertTrue(
-                any(
-                    "keywords.txt is not canonical" in issue.message
-                    for issue in report.issues
-                )
-            )
-
     def test_doctor_renders_single_warning_once(self) -> None:
         with (
             patch("roll.app.diagnostics.doctor_output.echo") as echo_mock,
@@ -449,10 +184,8 @@ class NormalizationTests(unittest.TestCase):
         from roll.app.archive.stats import _count_statuses
 
         rolls = [
-            RollIndex(Path("a"), "loaded", "", "", "", [], []),
-            RollIndex(Path("b"), "processed", "", "", "", [], []),
-            RollIndex(Path("c"), "failed", "", "", "", [], []),
-            RollIndex(Path("d"), "processed", "", "", "", [], []),
+            SimpleNamespace(status=status)
+            for status in ("loaded", "processed", "failed", "processed")
         ]
 
         self.assertEqual(

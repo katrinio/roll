@@ -1,28 +1,22 @@
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import sqlite3
 import tomllib
 
-from roll.filesystem import find_roll_folders, get_index_file, find_unindexed_folders
+from roll.filesystem import find_roll_folders
+from roll.app.workspace import archive_db, db, rolls, scans
 from roll.app.workspace.config import CONFIG_FILE, Config
-from roll.app.archive.normalization import (
-    build_safe_rename_plan,
-    collect_keyword_vocab_fixes,
-)
-from roll.messages import Doctor
-from roll.app.workspace.stock_store import load_stock
-from roll.app.workspace.roll_store import load_roll_metadata
-from roll.app.workspace.vocabulary import archive_vocabulary
-from roll.app.workspace.workspace import workspace_for
+from roll.messages import Doctor, Storage
 
 
 class DoctorText:
     ERROR = "error"
     WARNING = "warning"
-    VOCAB_FILES = ("films", "cameras", "features", "keywords")
-    MANDATORY_FIELDS = ("status", "film", "camera", "loaded_at")
+    INFO = "info"
 
 
 @dataclass(frozen=True)
@@ -35,12 +29,7 @@ class DoctorIssue:
 @dataclass(frozen=True)
 class DoctorReport:
     issues: list[DoctorIssue]
-    fixable: list[str]
-    keyword_vocab_fixes: list[str]
-    keyword_vocab_normalize: list[Path]
-    missing_rolls: list[Path]
-    missing_roll_count: int
-    unindexed_folders: list[Path]
+    recoverable: list[Path]  # archives with unfinished moves or temporary data
 
     @property
     def has_errors(self) -> bool:
@@ -48,13 +37,9 @@ class DoctorReport:
 
 
 def run_doctor(config: Config) -> DoctorReport:
+    """Read-only: takes no lock and changes nothing."""
     issues: list[DoctorIssue] = []
-    fixable: list[str] = []
-    keyword_vocab_fixes: list[str] = []
-    keyword_vocab_normalize: list[Path] = []
-    missing_rolls: list[Path] = []
-    unindexed_folders: list[Path] = []
-    missing_roll_count = 0
+    recoverable: list[Path] = []
 
     global_issues = _check_global_config()
     issues.extend(global_issues)
@@ -65,15 +50,7 @@ def run_doctor(config: Config) -> DoctorReport:
 
     if not config.archives and not global_config_missing:
         issues.append(DoctorIssue(DoctorText.ERROR, Doctor.NO_ARCHIVES))
-        return DoctorReport(
-            issues=issues,
-            fixable=fixable,
-            keyword_vocab_fixes=keyword_vocab_fixes,
-            keyword_vocab_normalize=keyword_vocab_normalize,
-            missing_rolls=missing_rolls,
-            missing_roll_count=missing_roll_count,
-            unindexed_folders=unindexed_folders,
-        )
+        return DoctorReport(issues=issues, recoverable=recoverable)
 
     for archive in config.archives:
         if archive.exists() and not archive.is_dir():
@@ -85,33 +62,12 @@ def run_doctor(config: Config) -> DoctorReport:
                 )
             )
             continue
-        archive_issues, archive_missing_rolls, archive_unindexed = _check_archive(
-            archive
-        )
+        archive_issues, needs_recovery = _check_archive(archive)
         issues.extend(archive_issues)
-        missing_rolls.extend(archive_missing_rolls)
-        unindexed_folders.extend(archive_unindexed)
-        missing_roll_count += len(archive_missing_rolls)
-        plan = build_safe_rename_plan(archive)
-        fixable.extend(
-            f"{rule.folder.relative_to(archive)} -> {rule.target.relative_to(archive)}"
-            for rule in plan.rules
-        )
-        keyword_vocab_fixes.extend(collect_keyword_vocab_fixes(archive))
-        keyword_issues = _check_keywords_vocab(archive)
-        if keyword_issues:
-            keyword_vocab_normalize.append(archive)
-            issues.extend(keyword_issues)
+        if needs_recovery:
+            recoverable.append(archive)
 
-    return DoctorReport(
-        issues=issues,
-        fixable=fixable,
-        keyword_vocab_fixes=keyword_vocab_fixes,
-        keyword_vocab_normalize=keyword_vocab_normalize,
-        missing_rolls=missing_rolls,
-        missing_roll_count=missing_roll_count,
-        unindexed_folders=unindexed_folders,
-    )
+    return DoctorReport(issues=issues, recoverable=recoverable)
 
 
 def _check_global_config() -> list[DoctorIssue]:
@@ -167,276 +123,92 @@ def _check_global_config() -> list[DoctorIssue]:
     return issues
 
 
-def _check_archive(archive: Path) -> tuple[list[DoctorIssue], list[Path], list[Path]]:
-    issues: list[DoctorIssue] = []
-    missing_rolls: list[Path] = []
-    unindexed_folders: list[Path] = []
+def _check_archive(archive: Path) -> tuple[list[DoctorIssue], bool]:
+    def issue(level, title, item=""):
+        return DoctorIssue(level, f"{title} {item}".strip(), archive)
 
     if not archive.exists():
-        return (
-            [
-                DoctorIssue(
-                    DoctorText.ERROR, f"{Doctor.ARCHIVE_MISSING} {archive}", archive
-                )
-            ],
-            missing_rolls,
-            unindexed_folders,
+        return [issue(DoctorText.ERROR, Doctor.ARCHIVE_MISSING, archive)], False
+    current = archive_db.state(archive)
+    if current != "ready":
+        message = (
+            Storage.LEGACY_ARCHIVE if current == "legacy" else Storage.NOT_INITIALIZED
         )
+        return [issue(DoctorText.ERROR, str(message).format(path=archive))], False
+    try:
+        with closing(db.connect(archive)) as conn:
+            all_rolls = rolls.list_all(conn)
+            moves = conn.execute("SELECT roll_id, src, dst FROM fs_moves").fetchall()
+            misplaced = scans.misplaced(conn, archive)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return [
+            issue(DoctorText.ERROR, Doctor.DB_UNUSABLE, f"{archive} ({exc})")
+        ], False
 
-    workspace = workspace_for(archive)
-    issues.extend(_check_workspace(workspace))
-    roll_issues, archive_missing_rolls = _check_rolls(archive, workspace)
-    issues.extend(roll_issues)
-    missing_rolls.extend(archive_missing_rolls)
-    unindexed_folders.extend(_check_unindexed(archive))
-    issues.extend(_check_naming(archive))
-
-    return issues, missing_rolls, unindexed_folders
-
-
-def _check_workspace(workspace) -> list[DoctorIssue]:
-    issues: list[DoctorIssue] = []
-
-    if not workspace.root.exists():
+    issues = []
+    # Each roll is in at most one state: an unfinished move hides the others.
+    moving = {roll_id for roll_id, _, _ in moves}
+    for _, src, dst in moves:
         issues.append(
-            DoctorIssue(
-                DoctorText.ERROR,
-                f"{Doctor.WORKSPACE_MISSING} {workspace.root}",
-                workspace.archive,
-            )
+            issue(DoctorText.ERROR, Doctor.MOVE_UNFINISHED, f"{src} -> {dst}")
         )
-        return issues
-
-    if not workspace.config_file.exists():
-        issues.append(
-            DoctorIssue(
-                DoctorText.ERROR,
-                f"{Doctor.WORKSPACE_CONFIG_MISSING} {workspace.config_file}",
-                workspace.archive,
-            )
-        )
-    else:
-        try:
-            data = tomllib.loads(workspace.config_file.read_text(encoding="utf-8"))
-        except Exception as exc:
+    for roll in all_rolls:
+        if roll.id in moving or not roll.scans_dir:
+            continue
+        if not (archive / roll.scans_dir).is_dir():
             issues.append(
-                DoctorIssue(
-                    DoctorText.ERROR,
-                    f"{Doctor.WORKSPACE_CONFIG_INVALID} {workspace.config_file} ({exc})",
-                    workspace.archive,
-                )
+                issue(DoctorText.WARNING, Doctor.FOLDER_MISSING, roll.scans_dir)
             )
-        else:
-            archive_value = str(data.get("archive", "")).strip()
-            if not archive_value:
-                issues.append(
-                    DoctorIssue(
-                        DoctorText.WARNING,
-                        str(Doctor.WORKSPACE_CONFIG_ARCHIVE_MISSING),
-                        workspace.archive,
-                    )
-                )
-            elif Path(archive_value) != workspace.archive:
-                issues.append(
-                    DoctorIssue(
-                        DoctorText.WARNING,
-                        f"{Doctor.WORKSPACE_CONFIG_MISMATCH} {workspace.config_file} -> {archive_value}",
-                        workspace.archive,
-                    )
-                )
-
-    if not workspace.stock_file.exists():
-        issues.append(
-            DoctorIssue(
-                DoctorText.ERROR,
-                f"{Doctor.WORKSPACE_STOCK_MISSING} {workspace.stock_file}",
-                workspace.archive,
-            )
-        )
-    else:
-        try:
-            load_stock(workspace.stock_file)
-        except ValueError as exc:
-            issues.append(
-                DoctorIssue(
-                    DoctorText.ERROR,
-                    f"{Doctor.WORKSPACE_STOCK_INVALID} {workspace.stock_file} ({exc})",
-                    workspace.archive,
-                )
-            )
-
-    if not workspace.vocabulary_dir.exists():
-        issues.append(
-            DoctorIssue(
-                DoctorText.ERROR,
-                f"{Doctor.VOCAB_DIR_MISSING} {workspace.vocabulary_dir}",
-                workspace.archive,
-            )
-        )
-        return issues
-
-    for name in DoctorText.VOCAB_FILES:
-        vocab_file = workspace.vocabulary_file(name)
-        if not vocab_file.exists():
-            issues.append(
-                DoctorIssue(
-                    DoctorText.ERROR,
-                    f"{Doctor.VOCAB_FILE_MISSING} {vocab_file}",
-                    workspace.archive,
-                )
-            )
-
-    return issues
-
-
-def _check_keywords_vocab(archive: Path) -> list[DoctorIssue]:
-    workspace = workspace_for(archive)
-    keywords_file = workspace.vocabulary_file("keywords")
-    if not keywords_file.exists():
-        return []
-
-    raw = [
-        line.strip()
-        for line in keywords_file.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    canonical = sorted({value.upper() for value in raw}, key=str.casefold)
-    if raw == canonical:
-        return []
-
-    return [
-        DoctorIssue(
-            DoctorText.WARNING,
-            f"{Doctor.VOCAB_KEYWORDS_NOT_CANONICAL} {keywords_file}",
-            archive,
-        )
-    ]
-
-
-def _check_rolls(archive: Path, workspace) -> tuple[list[DoctorIssue], list[Path]]:
-    issues: list[DoctorIssue] = []
-    missing_rolls: list[Path] = []
-    vocab = archive_vocabulary(archive)
-
-    allowed = {
-        key: {value.casefold() for value in dictionary.read()}
-        for key, dictionary in vocab.items()
-    }
-    mandatory = DoctorText.MANDATORY_FIELDS
-
+    linked = {roll.scans_dir for roll in all_rolls if roll.scans_dir}
+    linked |= {dst for _, _, dst in moves}
     for folder in find_roll_folders(archive):
-        index_file = get_index_file(folder)
-        if not index_file.exists():
-            missing_rolls.append(folder.relative_to(archive))
-            continue
-
-        try:
-            data = tomllib.loads(index_file.read_text(encoding="utf-8"))
-        except Exception as exc:
+        relative = folder.relative_to(archive).as_posix()
+        if relative not in linked:
+            issues.append(issue(DoctorText.WARNING, Doctor.FOLDER_UNLINKED, relative))
+    for roll in misplaced:
+        if roll.id not in moving:
             issues.append(
-                DoctorIssue(
-                    DoctorText.ERROR,
-                    f"{Doctor.ROLL_UNREADABLE} {index_file} ({exc})",
-                    archive,
-                )
-            )
-            continue
-
-        try:
-            metadata = load_roll_metadata(index_file)
-        except ValueError as exc:
-            issues.append(
-                DoctorIssue(
-                    DoctorText.ERROR,
-                    f"{Doctor.ROLL_UNREADABLE} {index_file} ({exc})",
-                    archive,
-                )
-            )
-            continue
-
-        for key in mandatory:
-            if not data.get(key):
-                issues.append(
-                    DoctorIssue(
-                        DoctorText.ERROR,
-                        f"{Doctor.REQUIRED_FIELD_MISSING} '{key}' in {index_file}",
-                        archive,
-                    )
-                )
-
-        expected_loaded_at = f"{folder.parent.name}-{folder.name}"
-        if metadata.loaded_at != expected_loaded_at:
-            issues.append(
-                DoctorIssue(
+                issue(
                     DoctorText.WARNING,
-                    f"{Doctor.ROLL_LOADED_AT_MISMATCH} {index_file} -> {metadata.loaded_at}",
-                    archive,
+                    Doctor.ROLL_LOADED_AT_MISMATCH,
+                    f"{roll.scans_dir} -> {roll.loaded_at}",
                 )
             )
 
-        film = data.get("film", "")
-        camera = data.get("camera", "")
-        features = data.get("features", [])
-        keywords = data.get("keywords", [])
-
-        if film and film.casefold() not in allowed["films"]:
-            issues.append(
-                DoctorIssue(
-                    DoctorText.WARNING,
-                    f"{Doctor.FILM_NOT_IN_VOCAB} {film} ({index_file})",
-                    archive,
-                )
-            )
-
-        if camera and camera.casefold() not in allowed["cameras"]:
-            issues.append(
-                DoctorIssue(
-                    DoctorText.WARNING,
-                    f"{Doctor.CAMERA_NOT_IN_VOCAB} {camera} ({index_file})",
-                    archive,
-                )
-            )
-
-        for value in features or []:
-            if value.casefold() not in allowed["features"]:
-                issues.append(
-                    DoctorIssue(
-                        DoctorText.WARNING,
-                        f"{Doctor.FEATURE_NOT_IN_VOCAB} {value} ({index_file})",
-                        archive,
-                    )
-                )
-
-        for value in keywords or []:
-            if value != value.upper():
-                issues.append(
-                    DoctorIssue(
-                        DoctorText.WARNING,
-                        f"{Doctor.KEYWORD_NOT_NORMALIZED} {value} ({index_file})",
-                        archive,
-                    )
-                )
-            if value.casefold() not in allowed["keywords"]:
-                issues.append(
-                    DoctorIssue(
-                        DoctorText.WARNING,
-                        f"{Doctor.KEYWORD_NOT_IN_VOCAB} {value} ({index_file})",
-                        archive,
-                    )
-                )
-
-    return issues, missing_rolls
+    leftovers = _leftovers(archive, {src for _, src, _ in moves})
+    for path in leftovers:
+        issues.append(issue(DoctorText.WARNING, Doctor.TEMP_LEFTOVER, path))
+    without_folder = sum(1 for roll in all_rolls if not roll.scans_dir)
+    if without_folder:
+        issues.append(
+            issue(DoctorText.INFO, Doctor.ROLLS_WITHOUT_FOLDER, without_folder)
+        )
+    old_files = sum(1 for f in find_roll_folders(archive) if (f / "roll.toml").exists())
+    if old_files:
+        issues.append(issue(DoctorText.INFO, Doctor.LEGACY_FILES, old_files))
+    issues.extend(_check_naming(archive))
+    return issues, bool(moves or leftovers)
 
 
-def _check_unindexed(archive: Path) -> list[Path]:
-    unindexed = find_unindexed_folders(archive)
-    return [folder.relative_to(archive) for folder in unindexed]
+def _leftovers(archive: Path, used: set[str]) -> list[str]:
+    """Temporary data of operations that died: what doctor --fix deletes."""
+    tmp = archive / scans.TMP
+    found = [
+        entry.relative_to(archive).as_posix()
+        for entry in (sorted(tmp.iterdir()) if tmp.is_dir() else ())
+    ]
+    found = [path for path in found if path not in used]
+    for name in ("roll.db.tmp", "roll.db.tmp-journal"):
+        if (archive / ".roll" / name).exists():
+            found.append(f".roll/{name}")
+    return found
 
 
 def _check_naming(archive: Path) -> list[DoctorIssue]:
     issues: list[DoctorIssue] = []
     year_pattern = re.compile(r"^\d{4}$")
-    roll_pattern = re.compile(r"^\d{2}-\d{2}$")
+    # reserve() adds -2, -3... when MM-DD is taken.
+    roll_pattern = re.compile(r"^\d{2}-\d{2}(-[1-9]\d*)?$")
 
     for year_dir in archive.iterdir():
         if not year_dir.is_dir() or not year_pattern.match(year_dir.name):

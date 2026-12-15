@@ -10,9 +10,12 @@ def render_search_results(results) -> None:
 
     echo_lines([Msg.SEARCH_HEADER, ""])
 
-    for roll in results:
+    for archive, roll in results:
         echo_lines(
-            [f"{roll.loaded_at} — {roll.film}", f"{Msg.SEARCH_CAMERA} {roll.camera}"]
+            [
+                f"{roll.loaded_at} — {roll.name or roll.film}",
+                f"{Msg.SEARCH_CAMERA} {roll.camera}",
+            ]
         )
 
         if roll.features:
@@ -21,4 +24,8 @@ def render_search_results(results) -> None:
         if roll.keywords:
             echo(f"{str(Msg.SEARCH_TAGS)} {', '.join(roll.keywords)}")
 
-        echo_lines([f"{Msg.SEARCH_FOLDER} {roll.folder}", ""])
+        if roll.comment:
+            echo(f"{str(Msg.SEARCH_NOTE)} {roll.comment}")
+
+        folder = archive / roll.scans_dir if roll.scans_dir else "—"
+        echo_lines([f"{Msg.SEARCH_FOLDER} {folder}", ""])

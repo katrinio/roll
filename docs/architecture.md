@@ -1,14 +1,17 @@
 # Architecture
 
-This is a file-first tool. The main question is always: which files are read, which are written, and what can be fixed automatically.
+Metadata lives in one SQLite database per archive. Scans and contact sheets stay ordinary files. The main questions are: what is stored in the database, which folders a command touches, and what can be repaired automatically.
 
 ## File Map
 
 | Layer | Path | Purpose |
 |---|---|---|
 | Global config | `~/.config/roll/config.toml` | archive list, UI language |
-| Workspace | `<archive>/.roll/` | workspace config, stock, vocabularies |
-| Roll | `<archive>/YYYY/MM-DD/roll.toml` | one film roll |
+| Database | `<archive>/.roll/roll.db` | rolls, stock, dictionaries, unfinished folder moves |
+| Lock | `<archive>/.roll/archive.lock` | serializes folder operations |
+| Temporary data | `<archive>/.roll/tmp/` | scans being copied |
+| Backups | `<archive>/.roll/backups/` | copies made by `rl backup` |
+| Scans | `<archive>/YYYY/MM-DD/` | one roll's scans and `contact-sheet.jpg` |
 
 ```
 ~/.config/roll/config.toml
@@ -16,16 +19,14 @@ This is a file-first tool. The main question is always: which files are read, wh
         ▼
 ~/Pictures/plenka/
 ├── .roll/
-│   ├── config.toml
-│   ├── stock.toml
-│   └── vocabulary/
-│       ├── films.txt
-│       ├── cameras.txt
-│       ├── features.txt
-│       └── keywords.txt
+│   ├── roll.db
+│   ├── archive.lock
+│   ├── tmp/
+│   └── backups/
 └── 2026/
     └── 07-03/
-        └── roll.toml
+        ├── 01.jpg
+        └── contact-sheet.jpg
 ```
 
 `config.toml` is the only root config file. `lang` defaults to `EN` when missing or invalid.
@@ -35,45 +36,81 @@ lang = "EN"
 archives = ["/path/to/archive"]
 ```
 
-`stock.toml` tracks unused film. `vocabulary/*.txt` tracks canonical autocomplete values. They solve different problems and are intentionally separate.
+Every roll has a UUID. `scans_dir` is the roll folder relative to the archive, or empty until `rl scans` creates one. Stock is a list of positions: one film can have several positions with different comments. Films, cameras, features and keywords are dictionaries; a new value is stored together with the roll or stock position that uses it.
+
+Every archive command checks the archive first. A TOML archive from an earlier version stops with a hint to run `rl migrate`. A folder without a database stops with a hint to run `rl init`. Old `roll.toml`, `stock.toml`, `vocabulary/*.txt` and `.roll/config.toml` files are never read or written after the migration. Migration, scans folders, recovery and backups — see [docs/storage.md](storage.md). Data model and locking — see [docs/design-sqlite-storage.md](design-sqlite-storage.md).
+
+## Contact sheet generation
+
+The archive CLI checks sheets before dispatching archive commands and on bare `rl`. Setup, config, update and version commands skip this step. The table describes command-specific writes. Even a read-only lookup can refresh a derived JPEG during startup.
+
+- `app/archive/sheet_cli.py` resolves configured archives and handles localized output.
+- `app/archive/sheet_watch.py` reads the linked folders from the database on every pass and polls them. Startup and continuous watching share the same checks, including changes made offline.
+- `app/archive/sheets.py` reads the roll's status, date, film and camera from the database, sorts scans, renders one thumbnail at a time and publishes the sheet. Pass a `Settings` instance to `sync_sheets` to change columns, cell size, gap or JPEG quality.
+
+The JPEG comment stores a versioned SHA-256 signature of the settings, displayed title, relative paths and file stats (size, modification and change times in nanoseconds, inode). This avoids rereading every scan on startup. Filesystems that preserve all these values on edits may require `--force`. A non-blocking POSIX directory lock serializes writers. The service checks the snapshot again before replacing the JPEG with a temporary file from the same directory.
+
+## Local web interface
+
+`rl web` uses the current configured archive or falls back to the first one. Uvicorn listens on an ephemeral IPv4 loopback port. FastAPI serves the packaged HTML, CSS and vanilla JavaScript from `web/static`. System fonts and local assets keep the viewer offline.
+
+`web/server.py` handles the picker, validation of the host and request origin, and a single pending preview ticket. The browser requests sheets and edits tags by roll UUID. The server finds files through the roll's `scans_dir` and skips symbolic links. There is no generic file download route. Writes require the local origin and a custom request header. Any process running as the user is trusted. A busy archive lock answers 409.
+
+The shelf and roll pages call the same services as the CLI: `stock.add`, `stock.restock`, `stock.set_quantity` and `stock.set_comment` for the shelf, `rolls.load_from_stock` and `rolls.create` for new rolls, `rolls.update`, `rolls.set_status` and `scans.attach` for a roll. A used-up position or a changed quantity answers 409, and the page reloads the shelf.
+
+`app/archive/web_rolls.py` describes rolls, saves roll edits in one transaction, refreshes the sheet after a change of its title, scans or status, and runs single-folder imports through the same services as the CLI: `scans.check_new` for the preview, `scans.import_new` for the import. A copied folder is staged in `.roll/tmp/`; the roll, its `scans_dir` and the planned move are written in one transaction before the folder is moved into place. `rl doctor --fix` finishes a move that a crash interrupted.
+
+## Server mode
+
+`rl serve --archive DIR --public-url URL [--port N]` runs the same app for a remote browser behind a reverse proxy, without opening a browser. Host and origin checks use the public URL. Routes that take a server path or read scans are not registered, and `scans_dir` is never read. `app/archive/server_catalog.py` stores contact sheets made in the browser as `.roll/sheets/<uuid>.jpg`, recovers interrupted saves at startup and builds the catalog folder for `rl publish`. Deployment: [deployment.md](deployment.md).
 
 ## Command Effects
 
 | Command | Reads | Writes | Auto-fix | Scope |
 |---|---|---|---|---|
 | `rl --version` | package metadata, git tag | no | no | meta |
-| `rl init` | filesystem | global config, workspace | no | setup |
+| `rl init` | filesystem | global config, `roll.db` | no | setup |
+| `rl migrate [--dry-run]` | TOML files of an old archive | `roll.db` (not with `--dry-run`) | no | setup |
 | `rl config` | global config | no | no | config |
 | `rl config lang` | global config | global config | yes, with `rl doctor --fix` | config |
 | `rl update` | no | no | no | meta |
-| `rl stock add` | global config, workspace, vocabulary, stock | stock | no | workspace |
-| `rl load` | global config, stock, vocabulary | stock, roll | no | roll creation |
-| `rl load --manual` | global config, vocabulary | roll | no | roll creation |
-| `rl stock process` / `rl stock failed` | global config, workspace, roll | roll | no | roll status |
-| `rl batch process` | global config, workspace, roll | roll | no | roll status |
-| `rl features add` / `rl tags add` | global config, workspace, vocabulary, roll | roll, vocabulary | no | roll editing |
-| `rl search` / `rl scan` / `rl status` / `rl stats` / `rl vocab` | global config, workspace, roll, vocabulary | no | no | read-only |
-| `rl doctor` | global config, workspace, stock, roll, vocabulary | no | yes with `--fix` | integrity |
-| `rl normalize` | current archive workspace, roll, vocabulary | roll, vocabulary | yes | normalization |
-| `rl normalize --photos` | photo folders in current archive workspace | archive folders | yes | photo import |
-| `rl batch` | global config, workspace, roll | roll | no | batch update |
+| `rl stock add` | database | stock | no | stock |
+| `rl stock list` | database | no | no | read-only |
+| `rl load` | database | stock, roll | no | roll creation |
+| `rl load --manual` | database | roll | no | roll creation |
+| `rl stock process` / `rl stock failed` | database | roll status | no | roll status |
+| `rl batch process` | database | roll status | no | roll status |
+| `rl features add` / `rl tags add` | database | roll, dictionary | no | roll editing |
+| `rl batch` | database | rolls, dictionaries | no | batch update |
+| `rl scans [PATH]` | database, scans in `PATH` | roll folder, copied scans, `scans_dir`, contact sheet | no | scans |
+| `rl sheet [ROLL] [--force] [--watch]` | config, database, scans | contact-sheet.jpg | yes | processed rolls |
+| `rl web` | database, selected scans | stock, roll, tags, copied scans, contact sheet | on confirmation | local browser |
+| `rl publish TARGET` | database, contact sheets | a new folder with `.roll/roll.db` and `.roll/sheets/` | no | moving the catalog to a server |
+| `rl serve` | server database, stored sheets | stock, roll, tags, `.roll/sheets/<uuid>.jpg` | no | web catalog on a server |
+| `rl search` / `rl scan` / `rl status` / `rl stats` / `rl vocab` | database, archive folders | no | no | read-only |
+| `rl doctor` | global config, database, archive folders | no | yes with `--fix` | integrity |
+| `rl normalize` | database, roll folders | roll folders, `scans_dir` | yes | normalization |
+| `rl normalize --photos` | unlinked photo folders in current archive | archive folders | yes | photo import |
+| `rl backup` | database | `.roll/backups/` | no | copies |
+| `rl export [DIR]` | database | new export folder | no | copies |
+| `rl import DIR` | export folder | empty database | no | copies |
 
 These scopes are deliberate:
 
 - `rl tags add` and `rl features add` update one roll at a time;
 - `rl batch` is the bulk editor;
-- `rl search` shares the same filter language as `rl batch`, but never writes;
+- `rl search` shares the same filter language as `rl batch`, but never edits records;
 - `rl normalize` is for structural cleanup and normalization;
 - `rl doctor` is for diagnostics and safe repair.
 
 ## Lifecycle
 
 ```
-[ stock ]  --rl stock add-->  stock.toml
+[ stock ]  --rl stock add-->  stock position
               │
            rl load
               ▼
-[ loaded ]   roll.toml created
+[ loaded ]   roll created, no folder yet (rl scans adds one at any status)
               │
        ┌──────┴──────┐
   rl stock       rl stock
@@ -82,7 +119,7 @@ These scopes are deliberate:
 [ processed ]    [ failed ]
 ```
 
-The transition is manual and one-way: a roll never goes back to `loaded`.
+Transitions are manual. A processed or failed roll can go back to `loaded` as an explicit correction in the web or with `rl batch --set-status loaded`. It keeps its scans folder and sheet and does not change stock. `processed` and `failed` never switch directly.
 
 ## Scenarios
 
@@ -93,12 +130,21 @@ rl init ~/Pictures/plenka
 rl config lang EN
 ```
 
+### Archive from an earlier version
+
+```bash
+rl init ~/Pictures/plenka
+rl migrate --dry-run
+rl migrate
+```
+
 ### Film workflow
 
 ```bash
 rl stock add
 rl load
 rl stock process
+rl scans ~/Desktop/card
 ```
 
 ### Later lookup
@@ -121,7 +167,7 @@ rl doctor --fix
 | Path | Area |
 |---|---|
 | `filesystem.py` | archive tree and file discovery |
-| `app/workspace/` | config, stock, roll storage, vocabularies |
+| `app/workspace/` | config, database, lock, services for rolls, stock, dictionaries and scans folders, migration |
 | `app/flows/` | interactive flows |
 | `app/archive/` | search, stats, batch, selection, normalization |
 | `app/diagnostics/` | doctor |
@@ -133,7 +179,7 @@ rl doctor --fix
 - user edits only what the filesystem cannot infer;
 - normalization and doctor fixes build a plan before changing anything;
 - `doctor` reports issues first and lists safe fixes in a separate block;
-- vocabularies stay plain text and grow automatically;
+- dictionaries grow automatically and can be exported as plain text;
 - dev-facing diagnostics stay in English; only user-facing UI is localized;
 - English is the default UI language.
 

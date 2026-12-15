@@ -12,10 +12,12 @@ from roll.app.workspace.config import (
     save_config,
     set_lang,
 )
+from roll.app.workspace.archive_db import LegacyArchive, create_archive
+from roll.app.workspace.lock import ArchiveBusy
 from roll.helpers.formatting import highlight_cli_names
 from roll.helpers.guards import require_config, require_directory
 from roll.helpers.output import echo_lines, echo_section
-from roll.messages import Msg
+from roll.messages import Msg, Storage
 from roll.version import get_latest_version, get_update_hint, get_version, is_outdated
 
 
@@ -30,21 +32,34 @@ def version() -> None:
 
 def init(archive: Path) -> None:
     archive = require_directory(archive, Msg.ARCHIVE_MISSING)
+    try:
+        created = create_archive(archive)
+    except LegacyArchive:
+        # Registered anyway, so that rl migrate can find it on this computer.
+        _register(archive)
+        typer.echo(str(Storage.LEGACY_ARCHIVE))
+        raise typer.Exit(code=1)
+    except ArchiveBusy as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1)
+    _register(archive)
 
+    if created:
+        typer.echo(highlight_cli_names(Msg.CLI_INITIALIZED))
+    else:
+        typer.echo(str(Storage.ALREADY_INITIALIZED))
+    echo_lines([f"Archive: {archive}", f"Config:  {CONFIG_FILE}"])
+
+
+def _register(archive: Path) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     try:
         config = load_config()
         archives = list(dict.fromkeys([*config.archives, archive]))
+        lang = config.lang
     except FileNotFoundError:
-        archives = [archive]
-    save_config(Config(archives=archives))
-
-    from roll.app.workspace.workspace import workspace_for
-
-    workspace_for(archive).ensure_structure()
-
-    typer.echo(highlight_cli_names(Msg.CLI_INITIALIZED))
-    echo_lines([f"Archive: {archive}", f"Config:  {CONFIG_FILE}"])
+        archives, lang = [archive], "EN"
+    save_config(Config(archives=archives, lang=lang))
 
 
 def update() -> None:

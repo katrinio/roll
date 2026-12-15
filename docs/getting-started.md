@@ -9,6 +9,7 @@ rl init ~/Pictures/plenka   # once
 rl stock add                # bought a film → into stock
 rl load                     # loaded the camera → roll created, asks for tags/features
 rl stock process            # or: rl stock failed
+rl scans ~/Desktop/card     # scans are ready → roll folder created, scans copied
 rl search kir balcony       # half a year later — found it
 ```
 
@@ -16,18 +17,20 @@ rl search kir balcony       # half a year later — found it
 
 | Area | Commands |
 |---|---|
-| Setup | `rl init`, `rl config`, `rl config lang` |
+| Setup | `rl init`, `rl migrate [--dry-run]`, `rl config`, `rl config lang` |
 | Film stock | `rl stock add`, `rl stock list` |
 | Roll creation | `rl load`, `rl load --manual` |
 | Status update | `rl stock process`, `rl stock failed`, `rl batch process` |
 | Metadata | `rl features add`, `rl tags add`, `rl batch` |
+| Scans | `rl scans [PATH]`, `rl sheet`, `rl web` |
 | Find / inspect | `rl search`, `rl scan`, `rl status`, `rl stats [-v]`, `rl vocab` |
-| Integrity | `rl doctor`, `rl doctor --fix`, `rl normalize --tags` |
+| Integrity | `rl doctor`, `rl doctor --fix`, `rl normalize` |
+| Copies | `rl backup`, `rl export [DIR]`, `rl import DIR` |
 | Photo import | `rl normalize --photos` |
 
 ## Out of Scope
 
-sync between machines · cloud · web UI · migrating old formats · image processing
+sync between machines · cloud · image processing
 
 ## Notes
 
@@ -35,6 +38,7 @@ sync between machines · cloud · web UI · migrating old formats · image proce
 - Run `rl --version` to print the current version.
 - Run `rl update` to print package manager update guidance.
 - Run `rl normalize --photos` in the current archive to sort raw photo folders by dominant photo date.
+- Archives from earlier versions need `rl migrate` once. Storage, recovery and backups — see [docs/storage.md](storage.md).
 
 ## Rule
 

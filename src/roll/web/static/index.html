@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Roll — Archive</title>
+  <link rel="stylesheet" href="/archive.css" />
+  <script defer src="/sheet.js"></script>
+  <script defer src="/archive.js"></script>
+  <header>
+    <a class="logo" href="#">Roll<span>.</span></a>
+    <label class="search"
+      ><input type="search" id="query" placeholder="Search archive" aria-label="Search archive"
+    /></label>
+    <a id="shelf-link" href="#shelf">Shelf</a>
+    <a id="cameras-link" href="#cameras">Cameras</a>
+    <details class="menu" id="add-menu">
+      <summary id="add">＋ Add roll</summary>
+      <div>
+        <a href="#new">Roll without stock<small>Create a loaded roll. The shelf stays as it is.</small></a>
+        <a href="#add">Import scans<small>Add a processed roll from a folder of scans.</small></a>
+      </div>
+    </details>
+  </header>
+  <main>
+    <p id="notice" role="alert"></p>
+    <section id="archive">
+      <div class="bar">
+        <h1>Archive <sup id="count"></sup></h1>
+        <nav id="filters" aria-label="Filter rolls"></nav>
+        <label class="group"
+          >Group by
+          <select id="group">
+            <option value="">None</option>
+            <option value="loaded_at">Year</option>
+            <option value="film">Film stock</option>
+            <option value="camera">Camera</option>
+            <option value="keywords">Tag</option>
+          </select></label
+        >
+      </div>
+      <div id="results"><p class="empty">Loading archive…</p></div>
+    </section>
+    <section id="detail" hidden></section>
+    <section id="shelf" hidden>
+      <a href="#" class="back">← Archive</a>
+      <div class="bar">
+        <h1>Shelf</h1>
+        <button id="add-film" aria-expanded="false">＋ Add film</button>
+      </div>
+      <h3>Available film <span id="shelf-count"></span></h3>
+      <form id="stock-add" hidden>
+        <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+        <label>Quantity<input name="quantity" type="number" min="1" value="1" required /></label>
+        <label>Note<input name="comment" placeholder="Optional" maxlength="512" /></label>
+        <button class="primary">Add to shelf</button>
+      </form>
+      <ul id="positions" class="cards"></ul>
+      <h3>Rolls <span id="rolls-count"></span></h3>
+      <ul id="registered" class="cards"></ul>
+    </section>
+    <section id="camera-view" hidden>
+      <a href="#" class="back">← Archive</a>
+      <div class="bar">
+        <h1>Cameras <sup id="cameras-count"></sup></h1>
+        <button id="add-camera" aria-expanded="false">＋ Add camera</button>
+      </div>
+      <form id="camera-add" hidden>
+        <label>Camera<input name="name" required maxlength="512" /></label>
+        <button class="primary">Add camera</button>
+      </form>
+      <ul id="camera-list" class="cards"></ul>
+    </section>
+    <section id="new-roll" hidden>
+      <a href="#" class="back">← Archive</a>
+      <h1>Roll without stock</h1>
+      <p class="lead">Creates a loaded roll. Nothing is taken from the shelf. To use a film from the shelf, choose <a href="#shelf">Load into camera</a> there.</p>
+      <form id="manual">
+        <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+        <label>Camera<input name="camera" list="cameras" required maxlength="512" /></label>
+        <label>Date loaded<input name="loaded_at" type="date" required /></label>
+        <button class="primary">Create roll</button>
+      </form>
+    </section>
+    <datalist id="films"></datalist>
+    <datalist id="cameras"></datalist>
+    <section id="importer" hidden>
+      <a href="#" class="back">← Archive</a>
+      <h1>Add roll</h1>
+      <form id="source">
+        <label>Scan folder<input name="path" placeholder="/path/to/scans" required /></label>
+        <button type="button" id="pick">Choose folder…</button>
+        <button class="primary">Preview</button>
+      </form>
+      <form id="files" hidden>
+        <label>Scan folder<input type="file" name="folder" webkitdirectory multiple /></label>
+        <label>Or JPEG files<input type="file" name="photos" multiple accept=".jpg,.jpeg,image/jpeg" /></label>
+      </form>
+      <p id="destination"></p>
+      <form id="confirm" hidden>
+        <div>
+          <img id="sample" alt="Contact sheet preview" />
+          <p id="summary"></p>
+        </div>
+        <div class="fields">
+          <label>Roll name<input name="name" required /></label>
+          <label>Date loaded<input name="loaded_at" type="date" required /></label>
+          <label>Film stock<input name="film" required /></label>
+          <label>Camera<input name="camera" required /></label>
+          <label>Tags<input name="tags" placeholder="Separate with commas" /></label>
+          <button class="primary">Confirm import</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</html>

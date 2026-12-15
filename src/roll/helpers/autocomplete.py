@@ -1,7 +1,7 @@
 from prompt_toolkit import prompt
 from prompt_toolkit.completion import FuzzyCompleter, WordCompleter
 
-from roll.dictionaries import Dictionary
+from roll.app.workspace.dictionaries import Choices as Dictionary
 from roll.messages import Msg
 
 

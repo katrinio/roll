@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from roll.filesystem import SHEET_NAME
+
 
 @dataclass(frozen=True)
 class PhotoDateGuess:
@@ -46,7 +48,8 @@ def _photo_files(folder: Path) -> list[Path]:
     return [
         path
         for path in folder.rglob("*")
-        if path.is_file()
+        if path.name.casefold() != SHEET_NAME
+        and path.is_file()
         and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff"}
     ]
 
