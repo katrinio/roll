@@ -1,6 +1,7 @@
 """Contact sheets for processed rolls. No persistent state outside the JPEG."""
 
 import hashlib
+import io
 import os
 import re
 import stat
@@ -9,7 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageCms, ImageDraw, ImageFont, ImageOps
 
 from roll.app.workspace import db, rolls
 from roll.filesystem import SHEET_NAME
@@ -118,18 +119,34 @@ def thumbnail(path: Path, size: tuple[int, int]) -> Image.Image:
     with Image.open(path, formats=["JPEG", "PNG", "TIFF"]) as photo:
         photo.draft("RGB", (min(size), min(size)))
         ImageOps.exif_transpose(photo, in_place=True)
+        profile = photo.info.get("icc_profile")
         if photo.mode.startswith("I;16"):
             # RGB conversion would clip 16-bit grayscale values above 255.
             gray = photo.convert("I").point(lambda value: value / 257).convert("L")
             gray.thumbnail(size, Image.Resampling.LANCZOS)
-            return gray.convert("RGB")
+            return to_srgb(gray, profile)
         photo.thumbnail(size, Image.Resampling.LANCZOS)
         if photo.has_transparency_data:
             result = Image.new("RGB", photo.size, BACKGROUND)
-            rgba = photo.convert("RGBA")
+            rgba = to_srgb(photo.convert("RGBA"), profile, "RGBA")
             result.paste(rgba, mask=rgba.getchannel("A"))
             return result
-        return photo.convert("RGB")
+        return to_srgb(photo, profile)
+
+
+SRGB = ImageCms.createProfile("sRGB")
+
+
+def to_srgb(image: Image.Image, profile: bytes | None, mode="RGB") -> Image.Image:
+    """The thumbnail in sRGB, converted from the scan's ICC profile when it has one."""
+    if profile:
+        try:
+            return ImageCms.profileToProfile(
+                image, io.BytesIO(profile), SRGB, outputMode=mode
+            )
+        except (ImageCms.PyCMSError, OSError, ValueError):
+            pass  # an unreadable or mismatched profile: the pixels stay as they are
+    return image.convert(mode)
 
 
 def font(size):

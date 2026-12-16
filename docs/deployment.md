@@ -1,6 +1,6 @@
 # Deployment
 
-`rl serve` runs the web catalog on a server: one SQLite database and the contact sheets, no scans. Originals, their folders and names stay on your computer. The browser reads a folder of JPEG scans, draws the contact sheet and sends only that JPEG with the metadata.
+`rl serve` runs the web catalog on a server: one SQLite database and the contact sheets, no scans. Originals, their folders and names stay on your computer. The browser reads a folder of JPEG or TIFF scans, draws the contact sheet and sends only that JPEG with the metadata.
 
 The setup follows the other apps on the VPS: Docker Compose, nginx with certbot on the host, data in `/srv/data`, `scripts/deploy.sh`.
 
@@ -19,7 +19,11 @@ The nginx site, the htpasswd file and the daily snapshot timer live in `the-hub-
 
 - Host must be the public host and every write must come from the public origin with the `X-Roll` header, as in local mode. nginx sets `Host`, and Basic auth guards every page and API call.
 - No route takes a server path: the folder picker, path preview and import, **Add scans** and building a sheet from scans are off. `scans_dir` is kept as metadata and never read on the server.
-- **Import scans** and **Add contact sheet** on a roll page draw the sheet in the browser with the layout of `rl sheet`. Only `.jpg` and `.jpeg` are read; TIFF is not supported yet. Unreadable scans are left out and listed.
+- **Import scans** and **Add contact sheet** on a roll page draw the sheet in the browser with the layout of `rl sheet`. A folder or single files can mix `.jpg`, `.jpeg`, `.tif` and `.tiff` in any case. Unreadable scans are left out and listed with the reason.
+- TIFF scans are decoded by `tiff.js`, which ships with Roll; there is no CDN or npm package. Each file is decoded in its own Web Worker, which ends when the file is done, fails, takes over five minutes, or another selection replaces this one. Only the thumbnail leaves the worker.
+- Supported TIFF: 8- or 16-bit RGB or greyscale, BlackIsZero or WhiteIsZero, alpha, little- or big-endian, strips or tiles, no compression, LZW, Deflate or PackBits, horizontal predictor, orientation 1–8. Only the first image of a file is read.
+- Refused by name: BigTIFF, JPEG, CCITT, Zstandard and other compressions, CMYK, Lab, YCbCr, palette, 1- or 4-bit, 32-bit or floating-point samples, separate colour planes, the floating-point predictor. Convert such scans to 8- or 16-bit RGB TIFF or to JPEG.
+- An embedded ICC profile is converted to sRGB by the browser. Roll checks once that the browser does this; if it does not, or the profile is unreadable or does not match the image, the scan is drawn without conversion and the status says that colours may differ.
 - A sheet attached to a loaded roll marks it processed.
 - The sheet shows the date, film and camera from when it was made. Editing them later keeps the stored sheet as it is; **Replace contact sheet** with the scans draws it again with the new title.
 
@@ -32,6 +36,8 @@ The nginx site, the htpasswd file and the daily snapshot timer live in `the-hub-
 | Request body | 20 MiB + 64 KiB | Roll refuses a larger or missing `Content-Length` with 413 before reading the body |
 | nginx `client_max_body_size` | 21m | refuses larger bodies before they reach Roll |
 | Image side | 20,000 px | server |
+| TIFF scan | 500 megapixels, 1,000,000 px per side | browser |
+| TIFF strip or tile | 64 MiB decoded, 64 MiB compressed | browser, checked while decompressing |
 
 A 36-frame sheet is about 3,000 × 2,300 px and 2 to 4 MB.
 

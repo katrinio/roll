@@ -141,22 +141,24 @@ sup {
 #shelf h3 {
   margin-top: 0;
 }
-#positions + h3 {
+#shelf .cards + h3,
+#shelf .cards + div > h3,
+#unarchived-section + h3 {
   margin-top: 56px;
 }
-#registered a {
+.rolls a {
   display: grid;
   gap: 14px;
 }
-#registered a:hover h2 {
+.rolls a:hover h2 {
   color: var(--red);
 }
-#registered .step {
+.rolls .step {
   margin: 0;
   color: var(--grey);
   font-size: 14px;
 }
-#registered .pending .step {
+.rolls .pending .step {
   color: var(--red);
 }
 .card-actions {
@@ -185,18 +187,21 @@ sup {
 #camera-add {
   margin: 0 0 36px;
 }
-#camera-list a {
+#camera-list a,
+#film-stats a {
   text-decoration: underline;
   text-decoration-color: var(--rule);
   text-underline-offset: 4px;
 }
-#camera-list a:hover {
+#camera-list a:hover,
+#film-stats a:hover {
   color: var(--red);
 }
 #camera-list .count.none {
   color: var(--grey);
 }
-#camera-list .step {
+#camera-list .step,
+#film-stats .step {
   margin: 0;
   color: var(--grey);
   font-size: 14px;

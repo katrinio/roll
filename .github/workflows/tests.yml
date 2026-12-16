@@ -18,6 +18,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Runs the browser TIFF decoder in tests/test_tiff_decoder.py; no npm packages.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install package
         run: pip install -e '.[dev]'
 

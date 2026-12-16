@@ -68,6 +68,12 @@ class AssetTests(unittest.TestCase):
                         ).status_code,
                         200,
                     )
+        # sheet.js starts tiff.js as a worker from its own folder, which no link names.
+        worker = re.search(r'src="(/assets/[^"]+/)sheet.js"', page)[1] + "tiff.js"
+        response = client.get(worker)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("javascript", response.headers["content-type"])
+        self.assertIn(b"tiffThumbnail", response.content)
         root = Path(assets.__file__).parent / "static/icons"
         for theme in ["light", "dark"]:
             with Image.open(root / theme / "favicon-32.png") as image:

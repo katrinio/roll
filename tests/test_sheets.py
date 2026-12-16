@@ -11,6 +11,7 @@ from roll.app.archive import sheets
 from roll.app.archive.sheet_watch import sync_sheets
 from roll.app.workspace import db, rolls
 from roll.filesystem import SHEET_NAME, count_photo_files
+from tests.tiff_fixtures import linear_profile, write_tiff
 
 
 class SheetTests(unittest.TestCase):
@@ -205,6 +206,54 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(
             sheets.thumbnail(path, (20, 30)).getpixel((0, 0)), (127, 127, 127)
         )
+
+    def test_tiff_profiles_are_converted_to_srgb(self):
+        linear = linear_profile()
+        rgb8 = self.folder / "rgb8.tif"
+        Image.new("RGB", (30, 20), (128, 128, 128)).save(rgb8, icc_profile=linear)
+        rgb16 = self.folder / "rgb16.tif"
+        write_tiff(
+            rgb16,
+            width=30,
+            height=20,
+            bits=16,
+            order=">",
+            compression=8,
+            icc=linear,
+            pixels=[[32896] * 3] * 600,
+        )
+        untagged = self.folder / "untagged.tif"
+        Image.new("RGB", (30, 20), (128, 128, 128)).save(untagged)
+        broken = self.folder / "broken.tif"
+        Image.new("RGB", (30, 20), (128, 128, 128)).save(broken, icc_profile=b"x" * 200)
+        gray = self.folder / "gray.tif"
+        Image.new("L", (30, 20), 128).save(
+            gray, icc_profile=linear
+        )  # an RGB profile on grey
+        cmyk = self.folder / "cmyk.tif"
+        Image.new("CMYK", (30, 20), (255, 0, 0, 0)).save(cmyk)
+        pixel = {
+            p.stem: sheets.thumbnail(p, (480, 320)).getpixel((5, 5))
+            for p in self.folder.glob("*.tif")
+        }
+        for name in ("rgb8", "rgb16"):
+            self.assertTrue(
+                all(abs(v - 188) <= 2 for v in pixel[name]), (name, pixel[name])
+            )
+        self.assertEqual(pixel["untagged"], (128, 128, 128))
+        self.assertEqual(pixel["broken"], (128, 128, 128))
+        self.assertEqual(pixel["gray"], (128, 128, 128))
+        self.assertEqual(pixel["cmyk"], (0, 255, 255))
+
+    def test_decompression_bomb_check_stays_on(self):
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, 89478485)
+        path = self.folder / "huge.tif"
+        Image.new("L", (40, 40)).save(path)
+        with (
+            patch.object(Image, "MAX_IMAGE_PIXELS", 100),
+            self.assertRaises(Image.DecompressionBombError),
+        ):
+            sheets.thumbnail(path, (480, 320))
 
     def test_processed_only_and_bad_files(self):
         self.photo()

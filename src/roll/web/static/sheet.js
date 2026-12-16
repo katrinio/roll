@@ -4,8 +4,12 @@
 const SHEET = { columns: 6, width: 480, height: 320, gap: 14, font: '"DejaVu Sans", Arial, sans-serif' };
 const SHEET_MAX_BYTES = 15 * 2 ** 20; // the server limit
 const naturalOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const isTiff = (file) => /\.tiff?$/i.test(file.name);
+// tiff.js sits next to this file, in the same versioned asset folder.
+const TIFF_WORKER = new URL('tiff.js', document.currentScript.src);
+const TIFF_TIMEOUT = 5 * 60 * 1000;
 
-// The same choice of files as sheets.sources: JPEG only for now, no hidden files or folders.
+// The same choice of files as sheets.sources, without PNG: JPEG and TIFF, no hidden files or folders.
 function sheetScans(fileList) {
   return [...fileList]
     .map((file) => {
@@ -15,7 +19,7 @@ function sheetScans(fileList) {
     .filter(({ path }) => {
       const name = path.at(-1);
       return (
-        /\.jpe?g$/i.test(name) &&
+        /\.(jpe?g|tiff?)$/i.test(name) &&
         !/^[.~]/.test(name) &&
         name.toLowerCase() !== 'contact-sheet.jpg' &&
         !path.slice(1, -1).some((folder) => folder.startsWith('.') || folder === '__MACOSX')
@@ -25,14 +29,83 @@ function sheetScans(fileList) {
     .map(({ file }) => file);
 }
 
-// One scan at a time, so a long roll of large scans does not fill the memory.
-async function sheetThumbs(files, progress) {
+// Decodes one TIFF in its own worker, which is always terminated: when it answers, fails,
+// takes too long or the selection is abandoned. Returns the thumbnail, oriented.
+function tiffImage(file, signal) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(TIFF_WORKER);
+    const finish = (settle, value) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      worker.terminate();
+      settle(value);
+    };
+    const abort = () => finish(reject, new DOMException('The selection was replaced.', 'AbortError'));
+    const timer = setTimeout(() => finish(reject, Error('Reading the scan took too long.')), TIFF_TIMEOUT);
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort);
+    worker.onmessage = ({ data }) => (data.error ? finish(reject, Error(data.error)) : finish(resolve, data));
+    worker.onerror = (event) => {
+      event.preventDefault();
+      finish(reject, Error('The file could not be read as a TIFF.'));
+    };
+    worker.postMessage({ file, width: SHEET.width, height: SHEET.height });
+  }).then(async (data) => ({ ...data, image: oriented(await createImageBitmap(data.png), data.orientation) }));
+}
+
+// The thumbnail turned upright as TIFF orientation 1–8 says, the same steps as EXIF.
+function oriented(bitmap, orientation) {
+  const turned = orientation >= 5,
+    canvas = document.createElement('canvas');
+  canvas.width = turned ? bitmap.height : bitmap.width;
+  canvas.height = turned ? bitmap.width : bitmap.height;
+  const w = bitmap.width,
+    h = bitmap.height;
+  const matrix = { 2: [-1, 0, 0, 1, w, 0], 3: [-1, 0, 0, -1, w, h], 4: [1, 0, 0, -1, 0, h], 5: [0, 1, 1, 0, 0, 0],
+    6: [0, 1, -1, 0, h, 0], 7: [0, -1, -1, 0, h, w], 8: [0, -1, 1, 0, 0, w] }[orientation];
+  const context = canvas.getContext('2d');
+  if (matrix) context.setTransform(...matrix);
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvas;
+}
+
+// Whether this browser converts colours by the ICC profile of a PNG: a grey of 128 in a
+// linear profile comes out near 188 when it does. Checked once, in the page's decoder.
+let colourCheck;
+function convertsColours() {
+  colourCheck ||= new Promise((resolve, reject) => {
+    const worker = new Worker(TIFF_WORKER);
+    worker.onmessage = ({ data }) => (worker.terminate(), resolve(data.png));
+    worker.onerror = (event) => (event.preventDefault(), worker.terminate(), reject(Error('no worker')));
+    worker.postMessage({ probe: true });
+  })
+    .then(createImageBitmap)
+    .then((bitmap) => {
+      const context = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+      context.drawImage(bitmap, 0, 0);
+      return context.getImageData(0, 0, 1, 1).data[0] > 160;
+    })
+    .catch(() => false);
+  return colourCheck;
+}
+
+// One scan at a time, so a long roll of large scans does not fill the memory. Unreadable
+// files are skipped with the reason; colours that could not be converted are noted.
+async function sheetThumbs(files, progress, signal) {
   const thumbs = [],
-    skipped = [];
+    skipped = [],
+    unconverted = [];
   for (const [index, file] of files.entries()) {
+    if (signal?.aborted) throw new DOMException('The selection was replaced.', 'AbortError');
     progress(index, files.length);
     try {
-      const bitmap = await createImageBitmap(file); // applies the EXIF orientation
+      let bitmap;
+      if (isTiff(file)) {
+        const tiff = await tiffImage(file, signal);
+        bitmap = tiff.image;
+        if (tiff.profileIssue || (tiff.profile && !(await convertsColours()))) unconverted.push(file.name);
+      } else bitmap = await createImageBitmap(file); // applies the EXIF orientation
       const scale = Math.min(1, SHEET.width / bitmap.width, SHEET.height / bitmap.height);
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -40,13 +113,14 @@ async function sheetThumbs(files, progress) {
       const context = canvas.getContext('2d');
       context.imageSmoothingQuality = 'high';
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
+      bitmap.close?.();
       thumbs.push({ name: file.name, canvas });
-    } catch {
-      skipped.push(file.name);
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      skipped.push(isTiff(file) ? `${file.name} (${error.message.replace(/\.$/, '')})` : file.name);
     }
   }
-  return { thumbs, skipped };
+  return { thumbs, skipped, unconverted };
 }
 
 const sheetTitle = (loadedAt, film, camera) => [loadedAt, film, camera].filter(Boolean).join('   /   ');

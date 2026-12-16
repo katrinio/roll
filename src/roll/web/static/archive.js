@@ -56,6 +56,7 @@ async function run(button, action) {
   try {
     await action();
   } catch (error) {
+    if (error.name === 'AbortError') return; // a newer selection took over
     notify(error.message);
     window.scrollTo(0, 0);
   } finally {
@@ -151,21 +152,77 @@ function nextStep(roll) {
   return roll.scans ? 'Build the contact sheet' : 'Add scans';
 }
 
-// Rolls without a contact sheet come first: they still need something.
-function renderRolls() {
-  const list = $('#registered');
-  const items = rolls.toSorted((a, b) => a.sheet - b.sheet);
-  $('#rolls-count').textContent = items.length ? String(items.length).padStart(2, '0') : '';
-  list.innerHTML = items.length
-    ? items
-        .map(
-          (roll) => `<li${roll.sheet ? '' : ' class="pending"'}><a href="#${roll.id}">
+const padded = (n) => (n ? String(n).padStart(2, '0') : '');
+const rollCard = (roll, step) => `<li${roll.sheet ? '' : ' class="pending"'}><a href="#${roll.id}">
       <div class="card-head"><h2>${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
       <p class="technical">${esc(roll.camera)}<b>/</b>${esc(roll.film)}</p>
-      <p class="step">${nextStep(roll)}</p></a></li>`,
-        )
+      ${step ? `<p class="step">${step}</p>` : ''}</a></li>`;
+
+// In the camera: loaded rolls. Not in the archive: rolls out of the camera without a
+// contact sheet, the only place they are listed. Then the films shot, from the rolls.
+function renderRolls() {
+  const loaded = rolls.filter((r) => r.status === 'loaded');
+  $('#loaded-count').textContent = padded(loaded.length);
+  $('#loaded').innerHTML = loaded.length
+    ? loaded.map((roll) => rollCard(roll, roll.sheet ? nextStep(roll) : '')).join('')
+    : '<li class="empty">No film in a camera. Choose Load into camera on a film above.</li>';
+  const waiting = rolls.filter((r) => r.status !== 'loaded' && !r.sheet);
+  $('#unarchived-section').hidden = !waiting.length;
+  $('#unarchived-count').textContent = padded(waiting.length);
+  $('#unarchived').innerHTML = waiting.map((roll) => rollCard(roll, nextStep(roll))).join('');
+  renderFilmStats();
+}
+
+// Rolls that left the camera (processed or failed), grouped by film. A roll names its film
+// by label, and labels are unique per film (films.key), so the label finds the film's id.
+function filmStats() {
+  const byLabel = new Map(shelf.films.map((film) => [film.label, film]));
+  const groups = new Map();
+  for (const roll of rolls) {
+    if (roll.status === 'loaded') continue;
+    const film = byLabel.get(roll.film) || { id: roll.film, name: roll.film, label: roll.film };
+    const group = groups.get(film.id) || { film, rolls: [] };
+    group.rolls.push(roll);
+    groups.set(film.id, group);
+  }
+  return [...groups.values()]
+    .map(({ film, rolls: own }) => ({
+      film,
+      shot: own.length,
+      last: own.reduce((max, r) => (r.loaded_at > max ? r.loaded_at : max), '').slice(0, 10),
+      // The archive filtered by this film shows all its rolls with a sheet, loaded or not.
+      archived: rolls.filter((r) => r.film === film.label && r.sheet).length,
+    }))
+    .sort((a, b) => b.shot - a.shot || naturalOrder.compare(a.film.name, b.film.name) || naturalOrder.compare(a.film.label, b.film.label));
+}
+
+function renderFilmStats() {
+  if (!shelf.formats.length) return; // the films are not loaded yet: wait instead of showing labels only
+  const list = $('#film-stats'),
+    stats = filmStats();
+  $('#film-stats-count').textContent = padded(stats.length);
+  list.innerHTML = stats.length
+    ? stats
+        .map(({ film, shot, last, archived }) => `<li><div class="card-head"><h2>${esc(film.name)}</h2>
+        <span class="count" aria-label="${plural(shot, 'roll')} shot">${shot}</span></div>
+      <p class="technical">${film.iso ? 'ISO ' + film.iso : 'ISO not set'}<b>/</b>${film.format ? esc(film.format) : 'Format not set'}</p>
+      <p class="step">Last used <time>${esc(last)}</time> · ${
+        archived
+          ? `<a href="#" data-film="${esc(film.label)}">${plural(archived, 'roll')} in the archive</a>`
+          : 'None in the archive yet'
+      }</p></li>`)
         .join('')
-    : '<li class="empty">No rolls yet. Load a film into a camera to start one.</li>';
+    : '<li class="empty">No films shot yet. A film counts here once its roll leaves the camera.</li>';
+  filterLinks(list, 'film');
+}
+
+// Links that open the archive filtered by one value; the click runs before the hash changes.
+function filterLinks(list, key) {
+  for (const link of list.querySelectorAll(`[data-${key}]`))
+    link.onclick = () => {
+      query.value = '';
+      for (const select of filters.children) select.value = select.name === key ? link.dataset[key] : '';
+    };
 }
 
 // A 409 means the shelf changed meanwhile: show it as it is now and let the user choose again.
@@ -208,12 +265,7 @@ function renderCameras() {
         })
         .join('')
     : '<li class="empty">No cameras yet. Choose ＋ Add camera to add one.</li>';
-  // Opens the archive filtered by this camera; the click runs before the hash changes.
-  for (const link of list.querySelectorAll('[data-camera]'))
-    link.onclick = () => {
-      query.value = '';
-      for (const select of filters.children) select.value = select.name === 'camera' ? link.dataset.camera : '';
-    };
+  filterLinks(list, 'camera');
 }
 
 function renderShelf() {
@@ -382,7 +434,7 @@ function showRoll(roll) {
       <button type="button" class="pick">Choose folder…</button><button class="primary">Add scans</button></form>
     <form class="attach" hidden>
       <label>Scan folder<input type="file" webkitdirectory multiple></label>
-      <label>Or JPEG files<input type="file" multiple accept=".jpg,.jpeg,image/jpeg"></label>
+      <label>Or JPEG or TIFF files<input type="file" multiple accept=".jpg,.jpeg,.tif,.tiff,image/jpeg,image/tiff"></label>
       <p class="technical"></p><img class="attach-preview" alt="Contact sheet preview" hidden>
       <button class="primary" disabled>Save contact sheet</button></form>
     <form class="edit fields" hidden>
@@ -534,7 +586,9 @@ function route() {
   if (roll) showRoll(roll);
   else if (!shelfView.hidden) {
     renderRolls();
-    loadShelf().catch((error) => notify(error.message));
+    loadShelf()
+      .then(renderRolls)
+      .catch((error) => notify(error.message));
   }
   else if (!camerasView.hidden) {
     renderCameras();
@@ -633,14 +687,26 @@ source.onsubmit = (e) => {
     confirmForm.hidden = false;
   });
 };
-// Reads the scans of a selection into thumbnails and says how it went.
+// Reads the scans of a selection into thumbnails and says how it went. A newer selection
+// stops the one still being read.
+let reading;
 async function readSelection(fileList, status) {
+  reading?.abort();
+  const controller = (reading = new AbortController());
   const files = sheetScans(fileList);
-  if (!files.length) throw Error('No JPEG scans in this selection. TIFF is not supported yet.');
-  const { thumbs, skipped } = await sheetThumbs(files, (i, n) => (status.textContent = `Reading scan ${i + 1} of ${n}…`));
-  if (!thumbs.length) throw Error('No readable JPEG scans. Check the files.');
+  if (!files.length) throw Error('No JPEG or TIFF scans in this selection.');
+  const { thumbs, skipped, unconverted } = await sheetThumbs(
+    files,
+    (i, n) => (status.textContent = `Reading scan ${i + 1} of ${n}…`),
+    controller.signal,
+  );
+  // A big JPEG cannot be stopped midway; its result must not replace the newer selection.
+  if (controller.signal.aborted) throw new DOMException('The selection was replaced.', 'AbortError');
+  if (!thumbs.length) throw Error('No readable scans. ' + (skipped.length ? 'Unreadable: ' + skipped.join(', ') : 'Check the files.'));
   status.textContent =
-    `${thumbs.length} scans · They stay on this computer` + (skipped.length ? ' · Unreadable: ' + skipped.join(', ') : '');
+    `${thumbs.length} scans · They stay on this computer` +
+    (skipped.length ? ' · Unreadable: ' + skipped.join(', ') : '') +
+    (unconverted.length ? ' · Colour profile not applied, colours may differ: ' + unconverted.join(', ') : '');
   return { thumbs, folder: (files[0].webkitRelativePath || '').split('/')[0] };
 }
 const importTitle = () =>
@@ -663,7 +729,7 @@ $('#files').onchange = (e) => {
       previewSheet();
       confirmForm.hidden = false;
     })
-    .catch((error) => notify(error.message));
+    .catch((error) => error.name === 'AbortError' || notify(error.message));
 };
 confirmForm.oninput = () => {
   if (remote && scanSet && !previewQueued) previewQueued = requestAnimationFrame(previewSheet);
