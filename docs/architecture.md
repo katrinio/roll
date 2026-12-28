@@ -64,7 +64,7 @@ The shelf and roll pages call the same services as the CLI: `stock.add`, `stock.
 
 ## Server mode
 
-`rl serve --archive DIR --public-url URL [--port N]` runs the same app for a remote browser behind a reverse proxy, without opening a browser. Host and origin checks use the public URL. Routes that take a server path or read scans are not registered, and `scans_dir` is never read. `app/archive/server_catalog.py` stores contact sheets made in the browser as `.roll/sheets/<uuid>.jpg`, recovers interrupted saves at startup and builds the catalog folder for `rl publish`. Deployment: [deployment.md](deployment.md).
+`rl serve --archive DIR --public-url URL [--port N]` runs the same app for remote browsers behind a reverse proxy, without opening a browser. `DIR` is the data folder: `auth.db` (`app/workspace/accounts.py`, its own schema files in `accounts_schema/`) and a catalog per user in `users/<user id>/`. Users sign in with Telegram (`web/auth.py`, `web/telegram.py`, the `server` extra); the middleware resolves the session to the user's catalog for every request, and the routes receive it as a dependency, so services never see more than one catalog. `web/admin.py` is the admin API for cockpit, with a bearer token instead of a session. Host and origin checks use the public URL. Routes that take a server path or read scans are not registered, and `scans_dir` is never read. `app/archive/server_catalog.py` stores contact sheets made in the browser as `.roll/sheets/<uuid>.jpg`, recovers interrupted saves at startup and builds the catalog folder for `rl publish`. Deployment: [deployment.md](deployment.md).
 
 ## Command Effects
 
@@ -88,7 +88,7 @@ The shelf and roll pages call the same services as the CLI: `stock.add`, `stock.
 | `rl sheet [ROLL] [--force] [--watch]` | config, database, scans | contact-sheet.jpg | yes | processed rolls |
 | `rl web` | database, selected scans | stock, roll, tags, copied scans, contact sheet | on confirmation | local browser |
 | `rl publish TARGET` | database, contact sheets | a new folder with `.roll/roll.db` and `.roll/sheets/` | no | moving the catalog to a server |
-| `rl serve` | server database, stored sheets | stock, roll, tags, `.roll/sheets/<uuid>.jpg` | no | web catalog on a server |
+| `rl serve` | `auth.db`, the signed-in user's catalog and sheets | users, stock, roll, tags, `.roll/sheets/<uuid>.jpg` | finishes interrupted sheet saves and catalog moves at startup | web catalog on a server |
 | `rl search` / `rl scan` / `rl status` / `rl stats` / `rl vocab` | database, archive folders | no | no | read-only |
 | `rl doctor` | global config, database, archive folders | no | yes with `--fix` | integrity |
 | `rl normalize` | database, roll folders | roll folders, `scans_dir` | yes | normalization |

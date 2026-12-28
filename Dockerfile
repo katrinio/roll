@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-RUN SETUPTOOLS_SCM_PRETEND_VERSION="$ROLL_VERSION" pip install --no-cache-dir . \
+RUN SETUPTOOLS_SCM_PRETEND_VERSION="$ROLL_VERSION" pip install --no-cache-dir ".[server]" \
     && rm -rf /app/src
 
 EXPOSE 8000

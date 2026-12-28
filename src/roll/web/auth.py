@@ -1,0 +1,225 @@
+"""Telegram sign-in and sessions of rl serve. Imported only in server mode: it needs the server extra."""
+
+import html
+import hmac
+import logging
+import os
+import secrets
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import jwt
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from roll.app.workspace import accounts
+from roll.web import telegram
+
+log = logging.getLogger(__name__)
+SESSION, LOGIN, INVITE = "roll_session", "roll_login", "roll_invite"
+SESSION_AGE = timedelta(days=365)
+STEP_AGE = 600  # seconds for the Telegram round trip and for a pending invitation
+# Pages a link from another site may open: Telegram's redirect and an invitation from a messenger.
+NAVIGATION = ("/", "/login", "/auth/telegram/callback")
+PUBLIC = ("/health", "/login", "/logout", "/auth/telegram", "/auth/telegram/callback")
+MESSAGES = {
+    "closed": "Registration is closed.",
+    "invite": "Ask for an invitation link to join.",
+    "invited": "Invitation accepted. Sign in with Telegram to finish.",
+    "pending": "Your account is waiting for approval.",
+    "disabled": "Your access is turned off.",
+    "telegram": "Telegram sign-in failed. Try again.",
+}
+
+
+@dataclass(frozen=True)
+class Settings:
+    public_url: str
+    secret: str
+    client_id: str
+    client_secret: str
+    owner_id: int | None = None
+    limit: int = 5
+    daily_limit: int = 3
+    admin_token: str = ""  # the admin API is off without it
+
+    @classmethod
+    def from_env(cls, public_url: str) -> "Settings":
+        names = [
+            "ROLL_SECRET",
+            "ROLL_TELEGRAM_CLIENT_ID",
+            "ROLL_TELEGRAM_CLIENT_SECRET",
+        ]
+        missing = [name for name in names if not os.environ.get(name, "").strip()]
+        if missing:
+            raise ValueError("Set " + ", ".join(missing) + " to run rl serve.")
+        if len(os.environ["ROLL_SECRET"].strip()) < 32:
+            raise ValueError(
+                "ROLL_SECRET must be at least 32 characters: openssl rand -hex 32."
+            )
+        number = lambda name, default: int(os.environ.get(name, "").strip() or default)  # noqa: E731
+        return cls(
+            public_url=public_url.rstrip("/"),
+            secret=os.environ["ROLL_SECRET"].strip(),
+            client_id=os.environ["ROLL_TELEGRAM_CLIENT_ID"].strip(),
+            client_secret=os.environ["ROLL_TELEGRAM_CLIENT_SECRET"].strip(),
+            owner_id=number("ROLL_OWNER_TELEGRAM_ID", 0) or None,
+            limit=number("ROLL_REGISTRATION_LIMIT", 5),
+            daily_limit=number("ROLL_DAILY_REGISTRATION_LIMIT", 3),
+            admin_token=os.environ.get("ROLL_ADMIN_TOKEN", "").strip(),
+        )
+
+    @property
+    def redirect_uri(self) -> str:
+        return self.public_url + "/auth/telegram/callback"
+
+    @property
+    def secure(self) -> bool:
+        return self.public_url.startswith("https://")
+
+
+def navigable(path: str) -> bool:
+    return path in NAVIGATION or path.startswith("/invite/")
+
+
+def public(path: str) -> bool:
+    # /admin-api/ checks its own bearer token.
+    return path in PUBLIC or path.startswith(("/invite/", "/assets/", "/admin-api/"))
+
+
+def session_token(settings: Settings, user_id: str) -> str:
+    now = datetime.now(UTC)
+    payload = {"sub": user_id, "iat": now, "exp": now + SESSION_AGE}
+    return jwt.encode(payload, settings.secret, algorithm="HS256")
+
+
+def session_user(settings: Settings, data: Path, token: str) -> accounts.User | None:
+    """The active user of a session cookie: a disabled user is signed out on the next request."""
+    try:
+        user_id = jwt.decode(token, settings.secret, algorithms=["HS256"])["sub"]
+    except (jwt.InvalidTokenError, KeyError):
+        return None
+    with closing(accounts.connect(data)) as conn:
+        user = accounts.get(conn, user_id)
+    return user if user and user.active else None
+
+
+def is_owner(settings: Settings, user: accounts.User) -> bool:
+    return settings.owner_id is not None and user.telegram_id == settings.owner_id
+
+
+def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
+    """Login routes. page is login.html with {{message}} in place of the message."""
+
+    def login_page(message: str = "") -> HTMLResponse:
+        text = html.escape(MESSAGES.get(message, ""))
+        return HTMLResponse(
+            page.replace("{{message}}", text), headers={"Cache-Control": "no-cache"}
+        )
+
+    def cookie(response, name: str, value: str, max_age: int) -> None:
+        response.set_cookie(
+            name,
+            value,
+            max_age=max_age,
+            httponly=True,
+            secure=settings.secure,
+            samesite="lax",
+        )
+
+    def redirect(location: str):
+        return RedirectResponse(location, status_code=303)
+
+    @app.get("/login")
+    def login(message: str = ""):
+        return login_page(message)
+
+    @app.get("/invite/{code}")
+    def invite(code: str):
+        response = redirect("/login?message=invited")
+        cookie(response, INVITE, code, STEP_AGE)
+        return response
+
+    @app.get("/auth/telegram")
+    def start():
+        state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
+        response = redirect(
+            telegram.authorization_url(
+                settings.client_id, settings.redirect_uri, state, nonce, verifier
+            )
+        )
+        cookie(response, LOGIN, f"{state}.{nonce}.{verifier}", STEP_AGE)
+        return response
+
+    @app.get("/auth/telegram/callback")
+    def telegram_callback(request: Request, state: str = "", code: str = ""):
+        parts = request.cookies.get(LOGIN, "").split(".")
+        if (
+            len(parts) != 3
+            or not code
+            or not hmac.compare_digest(parts[0].encode(), state.encode())
+        ):
+            return redirect("/login?message=telegram")
+        _, nonce, verifier = parts
+        try:
+            claims = telegram.identity(
+                settings.client_id,
+                settings.client_secret,
+                settings.redirect_uri,
+                code,
+                verifier,
+                nonce,
+            )
+        except (httpx.HTTPError, jwt.PyJWTError, ValueError, KeyError) as exc:
+            # The reason only: never the code or the tokens.
+            reason = (
+                str(exc)
+                if isinstance(exc, telegram.TelegramIdentityError)
+                else type(exc).__name__
+            )
+            log.warning("Telegram sign-in failed: %s", reason)
+            return redirect("/login?message=telegram")
+        name = (claims.get("name") or claims.get("given_name") or "").strip()
+        owner = claims["id"] == settings.owner_id
+        with closing(accounts.connect(data)) as conn:
+            try:
+                user = accounts.sign_in(
+                    conn,
+                    telegram_sub=claims["sub"],
+                    telegram_id=claims["id"],
+                    name=name[:64] or "Telegram user",
+                    username=claims.get("preferred_username"),
+                    invitation=request.cookies.get(INVITE, ""),
+                    limit=settings.limit,
+                    daily_limit=settings.daily_limit,
+                    owner=owner,
+                )
+            except accounts.RegistrationRefused as refused:
+                response = redirect(f"/login?message={refused.args[0]}")
+                response.delete_cookie(INVITE)
+                return response
+        if user.disabled_at:
+            response = redirect("/login?message=disabled")
+        elif not user.approved_at:
+            response = redirect("/login?message=pending")
+        else:
+            accounts.archive(data, user, owner)
+            response = redirect("/")
+            cookie(
+                response,
+                SESSION,
+                session_token(settings, user.id),
+                int(SESSION_AGE.total_seconds()),
+            )
+        response.delete_cookie(LOGIN)
+        response.delete_cookie(INVITE)
+        return response
+
+    @app.post("/logout")
+    def logout():
+        response = redirect("/login")
+        response.delete_cookie(SESSION)
+        return response

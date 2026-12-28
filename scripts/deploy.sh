@@ -39,9 +39,25 @@ prepare_data() {
   fi
 }
 
-# The schema version of the catalog, to tell whether a failed version migrated it.
+# Starts the checked-out version with its secrets. Versions before Telegram sign-in have no
+# scripts/compose.sh and need no secrets: a rollback to one of them starts it as it is.
+up() {
+  if [[ -x scripts/compose.sh ]]; then
+    scripts/compose.sh up -d roll
+  else
+    docker compose up -d roll
+  fi
+}
+
+# The schema versions of all databases, to tell whether a failed version migrated any of them.
 schema() {
-  sqlite3 "$data/.roll/roll.db" 'PRAGMA user_version;' 2>/dev/null || echo none
+  local db versions=""
+  for db in "$data/auth.db" "$data/.roll/roll.db" "$data"/users/*/.roll/roll.db; do
+    if [[ -f "$db" ]]; then
+      versions+="${db#"$data"/}=$(sqlite3 "$db" 'PRAGMA user_version;' 2>/dev/null || echo error) "
+    fi
+  done
+  echo "${versions:-none}"
 }
 
 # git checkout replaces this file; bash has read the whole function by then.
@@ -65,7 +81,7 @@ main() {
     fail "Roll ${ref} could not be built, or the snapshot or the new catalog failed. The running version was not changed."
   fi
 
-  if ! { docker compose up -d roll && scripts/healthcheck.sh; }; then
+  if ! { up && scripts/healthcheck.sh; }; then
     failed="$ROLL_TAG"
     if [[ -z "$previous" || "$previous" == "$failed" ]]; then
       fail "Roll ${failed} is not healthy and there is no previous version to start."
@@ -79,7 +95,7 @@ main() {
         || fail "Roll ${failed} failed, and restoring ${snapshot} for ${previous} failed too."
       fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous} with the snapshot ${snapshot}; the data it replaced is kept in ${data}.before-restore-*."
     fi
-    { docker compose up -d roll && scripts/healthcheck.sh; } \
+    { up && scripts/healthcheck.sh; } \
       || fail "Roll ${failed} failed, and ${previous} did not start again either."
     fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous}; no data was changed by the rollback."
   fi

@@ -10,11 +10,13 @@ import webbrowser
 from pathlib import Path
 from contextlib import closing
 from threading import Lock
+from typing import Annotated
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from roll.web.assets import mount_assets
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,7 +30,7 @@ from roll.app.archive.web_rolls import (
     refresh_sheet,
     sheet_path,
 )
-from roll.app.workspace import db, dictionaries, films, rolls, scans, stock
+from roll.app.workspace import accounts, db, dictionaries, films, rolls, scans, stock
 from roll.app.workspace.db import transaction
 from roll.app.workspace.lock import ArchiveBusy
 
@@ -148,12 +150,16 @@ def pick_folder():
     return result.stdout.rstrip("\n")
 
 
-def create_app(root: Path, port: int, public_url: str | None = None):
-    """public_url turns on the server mode of rl serve: no access to server paths."""
+def create_app(root: Path, port: int, settings=None):
+    """settings (roll.web.auth.Settings) turn on the server mode of rl serve.
+
+    root is then the data folder with auth.db and a catalog per user, and server paths are out of reach."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    remote = public_url is not None
+    remote = settings is not None
     if remote:
-        url = urlsplit(public_url)
+        from roll.web import auth
+
+        url = urlsplit(settings.public_url)
         host, origin = url.netloc, f"{url.scheme}://{url.netloc}"
     else:
         host = f"127.0.0.1:{port}"
@@ -161,7 +167,12 @@ def create_app(root: Path, port: int, public_url: str | None = None):
     lock = Lock()
     pending = {}
 
-    def connect():
+    def archive_root(request: Request) -> Path:
+        return request.state.root if remote else root
+
+    Root = Annotated[Path, Depends(archive_root)]
+
+    def connect(root):
         return closing(db.connect(root))
 
     def shelf(conn):
@@ -174,20 +185,43 @@ def create_app(root: Path, port: int, public_url: str | None = None):
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
-        headers = request.headers
-        if headers.get("host") != host or headers.get("sec-fetch-site", "none") not in (
-            "none",
-            "same-origin",
+        headers, path = request.headers, request.url.path
+        navigation = (
+            remote
+            and request.method == "GET"
+            and headers.get("sec-fetch-mode") == "navigate"
+            and auth.navigable(path)
+        )
+        if headers.get("host") != host or (
+            not navigation
+            and headers.get("sec-fetch-site", "none") not in ("none", "same-origin")
         ):
             return JSONResponse({"detail": "Local requests only."}, 403)
-        if request.method != "GET" and (
-            headers.get("origin") != origin or headers.get("x-roll") != "1"
+        # The sign-out form cannot add a header; its origin is still checked.
+        # The admin API is called with a bearer token, not a cookie.
+        if (
+            request.method != "GET"
+            and (
+                headers.get("origin") != origin
+                or (headers.get("x-roll") != "1" and not (remote and path == "/logout"))
+            )
+            and not (remote and path.startswith("/admin-api/"))
         ):
             return JSONResponse({"detail": "Invalid request origin."}, 403)
         # Refused before the body is read; nginx enforces a matching limit in front.
         size = headers.get("content-length", "")
         if request.method != "GET" and not (size.isdecimal() and int(size) <= MAX_BODY):
             return JSONResponse({"detail": "Request body missing or too large."}, 413)
+        if remote and not auth.public(path):
+            token = request.cookies.get(auth.SESSION, "")
+            user = await run_in_threadpool(auth.session_user, settings, root, token)
+            if user is None:
+                if path == "/":
+                    return RedirectResponse("/login", 303)
+                return JSONResponse({"detail": "Sign in again."}, 401)
+            request.state.root = await run_in_threadpool(
+                accounts.archive, root, user, auth.is_owner(settings, user)
+            )
         try:
             response = await call_next(request)
         except (ArchiveBusy, stock.StockGone, stock.StockChanged) as exc:
@@ -204,14 +238,14 @@ def create_app(root: Path, port: int, public_url: str | None = None):
         response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    def view(roll):
+    def view(root, roll):
         if remote:  # never reads scans_dir: the server has no scans
             return describe(
                 root, roll, server_catalog.sheet_file(root, roll.id).is_file()
             )
         return describe(root, roll)
 
-    def sheet_image(roll):
+    def sheet_image(root, roll):
         if remote:
             image = server_catalog.sheet_file(root, roll.id)
             return image if image.is_file() else None
@@ -219,40 +253,42 @@ def create_app(root: Path, port: int, public_url: str | None = None):
 
     @app.get("/health")
     def health():
-        with connect() as conn:
+        with closing(accounts.connect(root)) if remote else connect(root) as conn:
             conn.execute("SELECT 1")
         return dict(status="ok")
 
     @app.get("/api/rolls")
-    def archive():
-        with connect() as conn:
-            items = [view(roll) for roll in rolls.list_all(conn)]
+    def archive(root: Root):
+        with connect(root) as conn:
+            items = [view(root, roll) for roll in rolls.list_all(conn)]
         return dict(
             rolls=items, warnings=[], root=None if remote else str(root), remote=remote
         )
 
     @app.get("/api/sheet/{roll_id}")
-    def sheet(roll_id: str):
-        with connect() as conn:
-            image = sheet_image(rolls.get(conn, roll_id))
+    def sheet(roll_id: str, root: Root):
+        with connect(root) as conn:
+            image = sheet_image(root, rolls.get(conn, roll_id))
         if image is None:
             raise HTTPException(404, "No sheet available.")
         return FileResponse(image, media_type="image/jpeg")
 
     @app.post("/api/tags/{roll_id}")
-    def tags(roll_id: str, tag: Tag):
-        with connect() as conn:
-            return view(edit_tags(conn, roll_id, tag.value, tag.remove))
+    def tags(roll_id: str, tag: Tag, root: Root):
+        with connect(root) as conn:
+            return view(root, edit_tags(conn, roll_id, tag.value, tag.remove))
 
     @app.post("/api/rolls")
-    def new_roll(body: NewRoll):
-        with connect() as conn:
+    def new_roll(body: NewRoll, root: Root):
+        with connect(root) as conn:
             values = body.model_dump(exclude={"film_iso", "film_format"})
-            return view(rolls.create(conn, **{**values, "film": picked(conn, body)}))
+            return view(
+                root, rolls.create(conn, **{**values, "film": picked(conn, body)})
+            )
 
     @app.post("/api/rolls/{roll_id}")
-    def change_roll(roll_id: str, body: RollEdit):
-        with connect() as conn:
+    def change_roll(roll_id: str, body: RollEdit, root: Root):
+        with connect(root) as conn:
             changes = body.model_dump(exclude_unset=True)
             iso, format = (
                 changes.pop("film_iso", None),
@@ -260,37 +296,39 @@ def create_app(root: Path, port: int, public_url: str | None = None):
             )
             if "film" in changes:
                 changes["film"] = films.pick(conn, changes["film"], iso, format)
-            return view(edit_roll(conn, root, roll_id, changes, refresh=not remote))
+            return view(
+                root, edit_roll(conn, root, roll_id, changes, refresh=not remote)
+            )
 
     @app.post("/api/rolls/{roll_id}/status")
-    def change_status(roll_id: str, body: Status):
-        with connect() as conn:
+    def change_status(roll_id: str, body: Status, root: Root):
+        with connect(root) as conn:
             roll = rolls.set_status(conn, roll_id, body.status)
         if not remote:
             refresh_sheet(root, roll)
-        return view(roll)
+        return view(root, roll)
 
     @app.get("/api/stock")
-    def shelf_view():
-        with connect() as conn:
+    def shelf_view(root: Root):
+        with connect(root) as conn:
             return shelf(conn)
 
     @app.post("/api/stock")
-    def add_stock(body: NewStock):
-        with connect() as conn:
+    def add_stock(body: NewStock, root: Root):
+        with connect(root) as conn:
             stock.add(conn, picked(conn, body), body.quantity, body.comment)
             return shelf(conn)
 
     @app.post("/api/cameras")
-    def add_camera(body: NewCamera):
-        with connect() as conn:
+    def add_camera(body: NewCamera, root: Root):
+        with connect(root) as conn:
             with transaction(conn):
                 dictionaries.ensure(conn, "cameras", body.name)
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}")
-    def change_stock(item_id: int, body: StockEdit):
-        with connect() as conn:
+    def change_stock(item_id: int, body: StockEdit, root: Root):
+        with connect(root) as conn:
             with transaction(conn):
                 if body.restock is not None:
                     stock.restock(conn, item_id, body.restock)
@@ -303,8 +341,8 @@ def create_app(root: Path, port: int, public_url: str | None = None):
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}/load")
-    def load(item_id: int, body: Load):
-        with connect() as conn:
+    def load(item_id: int, body: Load, root: Root):
+        with connect(root) as conn:
             roll = rolls.load_from_stock(
                 conn,
                 item_id,
@@ -313,28 +351,30 @@ def create_app(root: Path, port: int, public_url: str | None = None):
                 # None takes the note from the position as it is now, not from the page.
                 comment=None if body.keep_comment else "",
             )
-            return view(roll)
+            return view(root, roll)
 
     if remote:
 
         @app.post("/api/rolls/{roll_id}/sheet")
-        def upload_sheet(roll_id: str, body: SheetUpload):
+        def upload_sheet(roll_id: str, body: SheetUpload, root: Root):
             data = base64.b64decode(body.image, validate=True)
-            with connect() as conn:
+            with connect(root) as conn:
                 return view(
+                    root,
                     server_catalog.store(
                         conn, root, data, lambda c: server_catalog.processed(c, roll_id)
-                    )
+                    ),
                 )
 
         @app.post("/api/import")
-        def import_sheet(body: NewSheetRoll):
+        def import_sheet(body: NewSheetRoll, root: Root):
             data = base64.b64decode(body.image, validate=True)
             fields = body.model_dump(include={"name", "loaded_at", "camera"})
             tags = [tag for tag in body.tags.split(",") if tag.strip()]
-            with connect() as conn:
+            with connect(root) as conn:
                 fields["film"] = picked(conn, body)
                 return view(
+                    root,
                     server_catalog.store(
                         conn,
                         root,
@@ -342,27 +382,30 @@ def create_app(root: Path, port: int, public_url: str | None = None):
                         lambda c: rolls.create(
                             c, status="processed", keywords=tags, **fields
                         ),
-                    )
+                    ),
                 )
 
-        mount_assets(app)
+        from roll.web import admin
+
+        auth.install(app, root, settings, mount_assets(app))
+        admin.install(app, root, settings)
         return app
 
     @app.post("/api/rolls/{roll_id}/scans")
     def add_scans(roll_id: str, source: Source):
-        with connect() as conn:
+        with connect(root) as conn:
             scans.attach(conn, root, roll_id, Path(source.path.strip()))
             roll = rolls.get(conn, roll_id)
         refresh_sheet(root, roll)
-        return view(roll)
+        return view(root, roll)
 
     @app.post("/api/rolls/{roll_id}/sheet")
     def build_sheet(roll_id: str):
-        with connect() as conn:
+        with connect(root) as conn:
             roll = rolls.get(conn, roll_id)
         if not refresh_sheet(root, roll):
             raise ValueError("Unable to build the contact sheet. Check the scans.")
-        return view(roll)
+        return view(root, roll)
 
     @app.post("/api/pick")
     def pick():
@@ -370,7 +413,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
 
     @app.post("/api/preview")
     def preview(source: Source):
-        with connect() as conn:
+        with connect(root) as conn:
             plan = plan_import(conn, root, source.path)
         skipped = []
         state = sheets.Snapshot("", tuple(p for p, _ in plan.files), b"", None)
@@ -406,7 +449,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
 
     @app.post("/api/import")
     def confirm(body: Confirm):
-        with lock, connect() as conn:
+        with lock, connect(root) as conn:
             plan = pending.get(body.ticket)
             if not plan or plan_import(conn, root, str(plan.folder)) != plan:
                 raise ValueError("Folder or preview changed. Preview again.")
@@ -416,7 +459,7 @@ def create_app(root: Path, port: int, public_url: str | None = None):
             pending.clear()
         # The import is committed. A failed sheet shows up as missing, not as an error inviting a retry.
         refresh_sheet(root, roll)
-        return view(roll)
+        return view(root, roll)
 
     mount_assets(app)
     return app
@@ -436,20 +479,34 @@ def serve(root: Path):
         )
 
 
+def prepare(data: Path, settings) -> None:
+    """Startup of rl serve: upgrade every database and finish interrupted work."""
+    from roll.web.auth import is_owner
+
+    if not data.is_dir():
+        raise ValueError(f"No data folder at {data}.")
+    with closing(accounts.create(data)) as conn:
+        users = accounts.users(conn)
+    for user in users:
+        if user.active and is_owner(settings, user):
+            accounts.archive(data, user, True)  # finishes an interrupted adoption
+        root = data / "users" / user.id
+        if db.db_path(root).is_file():
+            with closing(db.connect(root)) as conn:
+                server_catalog.recover(conn, root)
+
+
 def serve_remote(root: Path, port: int, public_url: str):
+    from roll.web.auth import Settings
+
     url = urlsplit(public_url)
     if url.scheme not in ("http", "https") or not url.netloc or url.path.strip("/"):
         raise ValueError("Give the public URL as https://host, without a path.")
-    if not db.db_path(root).is_file():
-        raise ValueError(
-            f"No archive database at {db.db_path(root)}. "
-            "Copy a catalog made by rl publish there, or run rl init for an empty one."
-        )
-    with closing(db.connect(root)) as conn:
-        server_catalog.recover(conn, root)
+    settings = Settings.from_env(public_url)
+    prepare(root, settings)
     print(f"Serving {root} as {public_url} on port {port}", flush=True)
     uvicorn.run(
-        create_app(root, port, public_url),
+        create_app(root, port, settings),
         host="0.0.0.0",
         port=port,
         proxy_headers=False,

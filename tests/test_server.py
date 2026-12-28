@@ -11,12 +11,11 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from roll.app.archive import server_catalog
-from roll.app.workspace import archive_db, db, dictionaries, rolls, stock
+from roll.app.workspace import accounts, archive_db, db, dictionaries, rolls, stock
 from roll.app.workspace.db import transaction
 from roll.filesystem import SHEET_NAME
-from roll.web.server import MAX_BODY, create_app
-
-PUBLIC = "https://roll.example.test"
+from roll.web.server import MAX_BODY, create_app, prepare
+from tests.support import PUBLIC, server_settings, sign_in
 
 
 def jpeg(color="red"):
@@ -34,11 +33,14 @@ class ServerCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
-        self.root = self.base / "catalog"
-        self.root.mkdir()
-        archive_db.create_archive(self.root)
-        self.client = TestClient(create_app(self.root, 8000, PUBLIC), base_url=PUBLIC)
+        data = self.base / "data"
+        data.mkdir()
+        settings = server_settings()
+        prepare(data, settings)
+        self.client = TestClient(create_app(data, 8000, settings), base_url=PUBLIC)
         self.addCleanup(self.client.close)
+        user = sign_in(data, self.client, settings)
+        self.root = accounts.archive(data, user, False)
         self.conn = db.connect(self.root)
         self.addCleanup(self.conn.close)
 
@@ -242,6 +244,11 @@ class PublishTests(unittest.TestCase):
 
             target = base / "published"
             self.assertEqual(server_catalog.publish(archive, target), (2, 1, 1))
+            before = (target / ".roll/roll.db").read_bytes()
+            with self.assertRaisesRegex(ValueError, "never overwrites"):
+                server_catalog.publish(archive, target)
+            self.assertEqual((target / ".roll/roll.db").read_bytes(), before)
+            self.assertFalse((base / ".published.partial").exists())
             files = sorted(p.relative_to(target).as_posix() for p in target.rglob("*"))
             self.assertEqual(
                 files,
@@ -256,7 +263,11 @@ class PublishTests(unittest.TestCase):
                 (target / f".roll/sheets/{done.id}.jpg").read_bytes(),
                 (folder / SHEET_NAME).read_bytes(),
             )
-            client = TestClient(create_app(target, 8000, PUBLIC), base_url=PUBLIC)
+            # The published catalog becomes the owner's on their first sign-in.
+            settings = server_settings(owner_id=7)
+            prepare(target, settings)
+            client = TestClient(create_app(target, 8000, settings), base_url=PUBLIC)
+            owner = sign_in(target, client, settings, telegram_id=7)
             with client:
                 listed = {r["id"]: r for r in client.get("/api/rolls").json()["rolls"]}
                 shelf = client.get("/api/stock").json()
@@ -267,12 +278,8 @@ class PublishTests(unittest.TestCase):
                 [(i["film"], i["quantity"], i["comment"]) for i in shelf["stock"]],
                 [("Metropolis", 2, "ISO 200")],
             )
-
-            before = (target / ".roll/roll.db").read_bytes()
-            with self.assertRaisesRegex(ValueError, "never overwrites"):
-                server_catalog.publish(archive, target)
-            self.assertEqual((target / ".roll/roll.db").read_bytes(), before)
-            self.assertFalse((base / ".published.partial").exists())
+            self.assertFalse((target / ".roll").exists())
+            self.assertTrue((target / "users" / owner.id / ".roll/roll.db").is_file())
 
 
 if __name__ == "__main__":

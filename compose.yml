@@ -15,14 +15,26 @@ services:
     # The host user owns the data, so host backups can read the live database.
     user: "1000:1000"
 
+    # Secrets come from Infisical prod /roll through scripts/compose.sh. They are optional here so
+    # that compose commands without them still work; rl serve refuses to start if one is missing.
     environment:
       ROLL_PUBLIC_URL: ${ROLL_PUBLIC_URL:-https://roll.finpipe.net}
+      ROLL_SECRET: ${ROLL_SECRET:-}
+      ROLL_TELEGRAM_CLIENT_ID: ${ROLL_TELEGRAM_CLIENT_ID:-}
+      ROLL_TELEGRAM_CLIENT_SECRET: ${ROLL_TELEGRAM_CLIENT_SECRET:-}
+      ROLL_OWNER_TELEGRAM_ID: ${ROLL_OWNER_TELEGRAM_ID:-}
+      ROLL_ADMIN_TOKEN: ${ROLL_ADMIN_TOKEN:-}
+      ROLL_REGISTRATION_LIMIT: ${ROLL_REGISTRATION_LIMIT:-5}
+      ROLL_DAILY_REGISTRATION_LIMIT: ${ROLL_DAILY_REGISTRATION_LIMIT:-3}
 
     ports:
       - "127.0.0.1:${ROLL_PORT:-8020}:8000"
 
     volumes:
       - ${ROLL_DATA:-/srv/data/roll}:/data
+
+    # hub: cockpit reaches the admin API at http://roll:8000 without going through nginx.
+    networks: [default, hub]
 
     healthcheck:
       test:
@@ -40,3 +52,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  hub:
+    external: true

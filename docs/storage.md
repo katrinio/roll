@@ -167,7 +167,7 @@ rl import ~/Desktop/plenka-export
 - `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml` and `vocabulary/*.txt`. `rl import` accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`.
 - A **full copy** is the only way to keep your scans. Close `rl web` and any running `rl sheet --watch` before you copy the archive folder. Otherwise the copy can catch `roll.db-wal` and `roll.db-shm` in the middle of a write. If you cannot stop them, run `rl backup` first and keep that file with the copy.
 
-A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots its database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).
+A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots `auth.db` and every user's database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).
 
 ### Restoring a backup
 

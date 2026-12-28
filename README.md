@@ -134,7 +134,7 @@ Stop the server with Ctrl+C. No internet connection or frontend build is needed.
 
 ## Web catalog on a server
 
-`rl serve` runs the catalog on a server behind nginx with Basic auth. The server keeps the database and contact sheets only: the browser reads your JPEG or TIFF scans, draws the contact sheet and sends that image. `rl publish` moves an existing catalog there with its UUIDs, stock, cameras and sheets. [Deployment](docs/deployment.md)
+`rl serve` runs the catalog on a server: people sign in with Telegram, and each gets a private catalog. The server keeps the database and contact sheets only: the browser reads your JPEG or TIFF scans, draws the contact sheet and sends that image. `rl publish` moves an existing catalog there with its UUIDs, stock, cameras and sheets. [Deployment](docs/deployment.md)
 
 ## Contact sheets
 

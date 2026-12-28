@@ -628,3 +628,6 @@ form button {
 }
 
 .version { margin-top: 48px; color: var(--grey); font-size: 12px; }
+.login { max-width: 34rem; padding-top: 12vh; }
+.login .primary { display: inline-block; margin-top: 12px; }
+#logout button { color: var(--grey); white-space: nowrap; }

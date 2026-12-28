@@ -21,12 +21,19 @@ def mount_assets(app, directory=Path(__file__).parent / "static"):
     for name, data in files.items():
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
     prefix = "/assets/" + digest.hexdigest() + "/"
-    page = files.pop("index.html").decode().replace("{{version}}", html.escape(version))
-    page = re.sub(
-        r'(?:href|src)="/([^"#]+)"',
-        lambda m: m[0].replace("/" + m[1], prefix + m[1]) if m[1] in files else m[0],
-        page,
-    )
+
+    def html_page(name):
+        page = files.pop(name).decode().replace("{{version}}", html.escape(version))
+        return re.sub(
+            r'(?:href|src)="/([^"#]+)"',
+            lambda m: (
+                m[0].replace("/" + m[1], prefix + m[1]) if m[1] in files else m[0]
+            ),
+            page,
+        )
+
+    page = html_page("index.html")
+    login = html_page("login.html")  # served by rl serve, see roll.web.auth
 
     @app.get("/")
     @app.get("/index.html")
@@ -49,3 +56,5 @@ def mount_assets(app, directory=Path(__file__).parent / "static"):
             media_type=media,
             headers={"Cache-Control": "public, max-age=31536000, immutable"},
         )
+
+    return login

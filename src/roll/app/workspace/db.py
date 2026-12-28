@@ -18,11 +18,10 @@ def db_path(archive: Path) -> Path:
     return archive / ".roll" / DB_NAME
 
 
-def migrations() -> list[tuple[int, str]]:
-    schema = files("roll.app.workspace") / "schema"
+def migrations(schema: str = "schema") -> list[tuple[int, str]]:
     return sorted(
         (int(item.name[:4]), item.read_text(encoding="utf-8"))
-        for item in schema.iterdir()
+        for item in (files("roll.app.workspace") / schema).iterdir()
         if item.name.endswith(".sql")
     )
 
@@ -44,10 +43,10 @@ def _open(path: Path, mode: str) -> sqlite3.Connection:
     return conn
 
 
-def create(path: Path) -> sqlite3.Connection:
-    """Build a new database at path. Only init and migrate call this."""
+def create(path: Path, schema: str = "schema") -> sqlite3.Connection:
+    """Build a new database at path. For archives only init and migrate call this."""
     conn = _open(path, "rwc")
-    upgrade(conn)
+    upgrade(conn, schema)
     return conn
 
 
@@ -87,9 +86,9 @@ def connect(archive: Path) -> sqlite3.Connection:
     return conn
 
 
-def upgrade(conn: sqlite3.Connection) -> None:
+def upgrade(conn: sqlite3.Connection, schema: str = "schema") -> None:
     """Apply each pending migration in its own transaction. Safe to run again or in parallel."""
-    for version, sql in migrations():
+    for version, sql in migrations(schema):
         # BEGIN IMMEDIATE lets one process at a time check the version and migrate.
         with transaction(conn):
             if conn.execute("PRAGMA user_version").fetchone()[0] >= version:

@@ -136,7 +136,7 @@ Code, tests, and CI — see [docs/development.md](development.md).
 
 ## Local web interface
 
-On a server, `rl serve` runs the same interface without access to server paths: the browser draws the contact sheet from a folder of JPEG or TIFF scans and sends only that image. See [deployment.md](deployment.md#server-mode).
+On a server, `rl serve` runs the same interface without access to server paths: every user signs in with Telegram and sees only their own catalog, and the browser draws the contact sheet from a folder of JPEG or TIFF scans and sends only that image. See [deployment.md](deployment.md#server-mode).
 
 Run `rl web` from inside a configured archive to open it, or from elsewhere to use the first configured archive. Use the printed address if the browser does not open. The server is available only on the same computer. Stop it with Ctrl+C. Reload the page to see external edits.
 

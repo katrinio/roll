@@ -29,3 +29,35 @@ def scan(path: Path, color="red"):
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (12, 8), color).save(path)
     return path
+
+
+PUBLIC = "https://roll.example.test"
+
+
+def server_settings(**changes):
+    from roll.web import auth
+
+    values = dict(public_url=PUBLIC, secret="test-secret-" * 4, client_id="123")
+    return auth.Settings(**{**values, "client_secret": "client-secret", **changes})
+
+
+def sign_in(data: Path, client, settings, sub="me", telegram_id=1, owner=True):
+    """Register a Telegram identity and give client its session cookie."""
+    from contextlib import closing
+
+    from roll.app.workspace import accounts
+    from roll.web import auth
+
+    with closing(accounts.connect(data)) as conn:
+        user = accounts.sign_in(
+            conn,
+            telegram_sub=sub,
+            telegram_id=telegram_id,
+            name=sub,
+            username=None,
+            limit=5,
+            daily_limit=3,
+            owner=owner,
+        )
+    client.cookies.set(auth.SESSION, auth.session_token(settings, user.id))
+    return user

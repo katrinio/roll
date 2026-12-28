@@ -19,6 +19,7 @@ class AssetTests(unittest.TestCase):
             (root / "index.html").write_text(
                 '<script src="/app.js"></script>{{version}}'
             )
+            (root / "login.html").write_text("{{message}}")
             (root / "app.js").write_text("old")
 
             def build():

@@ -39,6 +39,8 @@ async function api(path, data) {
           body: JSON.stringify(data),
         },
   );
+  // rl serve: the session ended or the account was turned off.
+  if (response.status === 401) location.assign('/login');
   const result = await response.json();
   if (!response.ok) {
     const error = Error(typeof result.detail === 'string' ? result.detail : 'Check the submitted fields.');
@@ -763,6 +765,7 @@ api('rolls')
   .then((data) => {
     ({ rolls, root, warnings, remote } = data);
     source.hidden = remote;
+    $('#logout').hidden = !remote;
     $('#files').hidden = !remote;
     setupFilters();
     route();

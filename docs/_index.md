@@ -12,5 +12,6 @@ Start here:
 | [Deployment](deployment.md) | Running the web catalog on a server: deploy, migrate, update, roll back, restore |
 | [Development](development.md) | Setup, checks, and CI |
 | [SQLite storage design](design-sqlite-storage.md) | Design of the SQLite storage: data model, locking, folder moves |
+| [Multi-user server design](design-multi-user.md) | Telegram login, a catalog per user, the admin API for cockpit |
 
 If you are new to the tool, read [Getting Started](getting-started.md) first, then [Editing](editing.md) and [Architecture](architecture.md). Use [Reference](reference.md) when you need exact rules.
