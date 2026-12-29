@@ -14,6 +14,17 @@ from pydantic import BaseModel
 from roll.app.workspace import accounts
 
 
+USER_FIELDS = (
+    "id",
+    "name",
+    "username",
+    "telegram_id",
+    "created_at",
+    "approved_at",
+    "disabled_at",
+)
+
+
 class Registration(BaseModel):
     registration: Literal["open", "invite", "closed"]
 
@@ -32,8 +43,8 @@ def install(app: FastAPI, data: Path, settings) -> None:
         return closing(accounts.connect(data))
 
     def user_view(user: accounts.User) -> dict:
-        fields = ("id", "name", "username", "created_at", "approved_at", "disabled_at")
-        return {name: getattr(user, name) for name in fields}
+        view = {name: getattr(user, name) for name in USER_FIELDS}
+        return view | {"email": None}  # roll keeps no email
 
     @router.get("/settings")
     def read_settings():

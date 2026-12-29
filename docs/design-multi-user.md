@@ -78,7 +78,7 @@ The same contract in every project that cockpit manages. `Authorization: Bearer 
 | `GET /admin-api/settings` | `{registration}` |
 | `PUT /admin-api/settings` | change the mode |
 | `POST /admin-api/invitations` | `{url, expires_at}`, shown once |
-| `GET /admin-api/users` | `[{id, name, username, created_at, approved_at, disabled_at}]` |
+| `GET /admin-api/users` | `[{id, name, username, telegram_id, email, created_at, approved_at, disabled_at}]`; roll has no email, so it is `null` |
 | `POST /admin-api/users/{id}/approve`, `/disable`, `/enable` | manage access |
 
 ## Migration and recovery

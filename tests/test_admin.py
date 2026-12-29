@@ -75,7 +75,8 @@ class AdminApiTests(ServerAuthCase):
             )
         users = client.get("/admin-api/users", headers=TOKEN).json()
         self.assertEqual(
-            [(u["id"], u["approved_at"]) for u in users], [(pending.id, None)]
+            [(u["id"], u["approved_at"], u["telegram_id"], u["email"]) for u in users],
+            [(pending.id, None, 3, None)],
         )
         self.assertIsNotNone(
             client.post(f"/admin-api/users/{pending.id}/approve", headers=TOKEN).json()[

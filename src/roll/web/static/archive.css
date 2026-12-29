@@ -526,6 +526,14 @@ form button {
   display: grid;
   gap: 18px;
 }
+/* The file inputs share a row; the status and the preview take full rows below them. */
+.attach {
+  flex-wrap: wrap;
+}
+.attach .technical,
+.attach-preview {
+  flex-basis: 100%;
+}
 #notice:not(:empty) {
   border-left: 2px solid var(--red);
   padding-left: 15px;
