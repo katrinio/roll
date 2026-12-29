@@ -50,3 +50,7 @@ version_file = "src/roll/_version.py"
 [tool.setuptools.package-data]
 "roll.web" = ["static/*", "static/icons/*", "static/icons/*/*"]
 "roll.app.workspace" = ["schema/*.sql", "accounts_schema/*.sql"]
+
+# The defaults of Ruff 0.6. Newer versions turn on more rules by default, so an update would fail the check.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
