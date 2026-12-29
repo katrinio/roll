@@ -97,6 +97,7 @@ class NewCamera(BaseModel):
     name: str = text()
     interchangeable: bool | None = None  # left out: the lens type stays as it is
     mount: str = text("")
+    with_camera: str = text("")  # takes the same lenses as this camera
     new: bool = False  # the add form: an existing camera is refused, not changed
 
 
@@ -105,11 +106,13 @@ class NewLens(BaseModel):
     focal: str = text("")
     aperture: str = text("")
     mount: str = text("")
+    with_camera: str = text("")  # fits this camera, so no mount name is needed
 
 
 class LensMount(BaseModel):
     lens: str = text()
     mount: str = text("")
+    with_camera: str = text("")
 
 
 class NewAdapter(BaseModel):
@@ -386,7 +389,9 @@ def create_app(root: Path, port: int, settings=None):
                     raise ValueError(
                         str(Storage.EQUIPMENT_EXISTS).format(value=body.name)
                     )
-                if body.interchangeable is None:
+                if body.with_camera and body.interchangeable is not False:
+                    equipment.share_lenses(conn, body.name, body.with_camera)
+                elif body.interchangeable is None:
                     dictionaries.ensure(conn, "cameras", body.name)
                 else:
                     equipment.set_camera(
@@ -400,15 +405,25 @@ def create_app(root: Path, port: int, settings=None):
     @app.post("/api/lenses")
     def add_lens(body: NewLens, root: Root):
         with connect(root) as conn:
-            equipment.ensure_lens(
-                conn, body.name, body.focal, body.aperture, body.mount, new=True
-            )
+            # One transaction: a refused duplicate leaves the camera as it was.
+            with transaction(conn):
+                mount = (
+                    equipment.camera_mount(conn, body.with_camera)
+                    if body.with_camera
+                    else body.mount
+                )
+                equipment.ensure_lens(
+                    conn, body.name, body.focal, body.aperture, mount, new=True
+                )
             return shelf(conn)
 
     @app.post("/api/lenses/mount")
     def lens_mount(body: LensMount, root: Root):
         with connect(root) as conn:
-            equipment.set_lens_mount(conn, body.lens, body.mount)
+            if body.with_camera:
+                equipment.fit_lens(conn, body.lens, body.with_camera)
+            else:
+                equipment.set_lens_mount(conn, body.lens, body.mount)
             return shelf(conn)
 
     @app.post("/api/adapters")

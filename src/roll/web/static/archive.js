@@ -4,6 +4,7 @@ const archive = $('#archive'),
   importer = $('#importer'),
   fridgeView = $('#fridge'),
   equipmentView = $('#equipment'),
+  cameraView = $('#camera'),
   newRoll = $('#new-roll');
 const query = $('#query'),
   group = $('#group'),
@@ -12,6 +13,7 @@ const source = $('#source'),
   confirmForm = $('#confirm');
 let rolls = [],
   remote = false, // rl serve: contact sheets are made in the browser, scans stay local
+  shelfReady = false, // the camera page says "not found" only once equipment has arrived
   scanSet,
   ticket,
   root,
@@ -123,15 +125,18 @@ function keep(roll) {
 
 async function loadShelf(data) {
   shelf = data || (await api('stock'));
+  shelfReady = true;
   $('#films').replaceChildren(...shelf.films.map((film) => new Option(film.label)));
   $('#cameras').replaceChildren(...shelf.cameras.map((value) => new Option(value)));
   $('#mounts').replaceChildren(...shelf.equipment.mounts.map((value) => new Option(value)));
+  for (const field of document.querySelectorAll('.gear-add .mount')) keepMountChoice(field);
   for (const form of document.forms) {
     if (form.elements.film_format) syncFilm(form);
     if (form.querySelector('.lenses')) syncLenses(form);
   }
   renderShelf();
   renderEquipment();
+  if (!cameraView.hidden) renderCamera();
 }
 
 // A film typed in a form is a saved one, chosen by its label, or a new one that needs ISO and format.
@@ -309,12 +314,52 @@ function openCardForm(list, li, form) {
   li.classList.toggle('open', show);
   const menu = li.querySelector('details');
   if (menu) menu.open = false;
-  if (show) form.querySelector('input').focus();
+  if (show) form.elements[0].focus();
 }
 
 const counter = (selector, n) => ($(selector).textContent = n ? String(n).padStart(2, '0') : '');
 // A camera's mount matters only with an interchangeable lens.
 const syncMount = (form) => (form.querySelector('.mount').hidden = !form.elements.interchangeable.checked);
+// Who does not know mount names picks the cameras: a mount shows the cameras that have it, and a
+// camera without one lends its name to a new mount (equipment.camera_mount).
+function mountField(label, current = '', self = '') {
+  const { cameras, mounts } = shelf.equipment;
+  const others = cameras.filter((c) => c.name !== self);
+  const option = (value, text, selected = false) =>
+    `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(text)}</option>`;
+  return `<label>${label}<select name="mount_choice">${[
+    option('', 'Not set'),
+    ...mounts.map((m) => {
+      const names = others.filter((c) => c.mount === m).map((c) => c.name);
+      return option('mount:' + m, names.length ? `${m} — ${names.join(', ')}` : m, m === current);
+    }),
+    ...others.filter((c) => !c.mount && c.interchangeable !== false).map((c) => option('camera:' + c.name, c.name)),
+    option('other', 'Other mount…'),
+  ].join('')}</select></label>
+    <label class="mount-other" hidden>Mount<input name="mount" list="mounts" maxlength="512" placeholder="Nikon F"></label>`;
+}
+// An open add form keeps its choice when the lists change; a camera that got a mount meanwhile
+// is chosen by that mount.
+function keepMountChoice(field) {
+  const choice = field.querySelector('select')?.value || '';
+  const typed = field.querySelector('input')?.value || '';
+  field.innerHTML = mountField(field.dataset.label);
+  const camera = choice.startsWith('camera:') && shelf.equipment.cameras.find((c) => 'camera:' + c.name === choice);
+  const select = field.querySelector('select');
+  select.value = camera?.mount ? 'mount:' + camera.mount : choice;
+  if (select.selectedIndex < 0) select.selectedIndex = 0;
+  field.querySelector('input').value = typed;
+  field.querySelector('.mount-other').hidden = select.value !== 'other';
+}
+function mountData(form) {
+  const choice = form.elements.mount_choice.value;
+  if (choice === 'other') return { mount: form.elements.mount.value, with_camera: '' };
+  if (choice.startsWith('camera:')) return { mount: '', with_camera: choice.slice('camera:'.length) };
+  return { mount: choice.slice('mount:'.length), with_camera: '' };
+}
+document.addEventListener('change', (e) => {
+  if (e.target.name === 'mount_choice') e.target.form.querySelector('.mount-other').hidden = e.target.value !== 'other';
+});
 const menu = (label, action) =>
   `<div class="card-actions"><details class="menu"><summary aria-label="More for ${esc(label)}">•••</summary>
     <div><button data-act="edit">${action}</button></div></details></div>`;
@@ -337,53 +382,96 @@ function renderEquipment() {
     : '<li class="empty">No adapters yet. Add one when a lens needs it to fit a camera.</li>';
 }
 
+const cameraLink = (name) => '#camera/' + encodeURIComponent(name);
+
 // Counts cover every roll; the archive link shows only rolls with a contact sheet, as the archive does.
 function renderCameras(cameras) {
   const list = $('#camera-list');
   list.replaceChildren();
   if (!cameras.length) list.innerHTML = '<li class="empty">No cameras yet. Choose ＋ Add camera to add one.</li>';
-  for (const camera of cameras) {
-    const { name, interchangeable, mount } = camera;
-    const own = rolls.filter((r) => r.camera === name);
-    const last = own[0];
-    const archivedCount = own.filter((r) => r.sheet).length;
-    const lens =
-      interchangeable === null
-        ? 'Lens type not set: <button data-type="0">Fixed</button> · <button data-type="1">Interchangeable</button>'
-        : interchangeable
-          ? ['Interchangeable lens', mount].filter(Boolean).map(esc).join(' · ')
-          : 'Fixed lens';
-    const li = document.createElement('li');
-    li.innerHTML = `<div class="card-head"><h2>${esc(name)}</h2>
-        <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>
+  for (const camera of cameras) list.append(cameraCard(camera, list));
+  filterLinks(list, 'camera');
+}
+
+// A camera card in Equipment, or the head of its own page without the name and the last roll.
+function cameraCard(camera, list, page = false) {
+  const { name, interchangeable, mount } = camera;
+  const own = rolls.filter((r) => r.camera === name);
+  const last = own[0];
+  const archivedCount = own.filter((r) => r.sheet).length;
+  const lens =
+    interchangeable === null
+      ? 'Lens type not set: <button data-type="0">Fixed</button> · <button data-type="1">Interchangeable</button>'
+      : interchangeable
+        ? ['Interchangeable lens', mount || 'mount not set'].map(esc).join(' · ')
+        : 'Fixed lens';
+  const li = document.createElement('li');
+  li.innerHTML = `${page ? '' : `<div class="card-head"><h2><a href="${esc(cameraLink(name))}">${esc(name)}</a></h2>
+        <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>`}
       <p class="technical">${lens}</p>
-      <p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at.slice(0, 10)) ? '' : ' · ' + esc(last.loaded_at.slice(0, 10))}` : 'No rolls yet'}</p>
-      <p class="step">${
+      ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at.slice(0, 10)) ? '' : ' · ' + esc(last.loaded_at.slice(0, 10))}` : 'No rolls yet'}</p>`}
+      ${page && !archivedCount ? '' : `<p class="step">${
         archivedCount
           ? `<a href="#" data-camera="${esc(name)}">${plural(archivedCount, 'roll')} in the archive</a>`
           : own.length
             ? 'Not in the archive yet. Find its rolls in the <a href="#fridge">Fridge</a>.'
             : 'Load a film into it from the <a href="#fridge">Fridge</a>.'
-      }</p>
+      }</p>`}
       ${menu(name, 'Edit lens type')}
       <form hidden>
         <label class="check"><input name="interchangeable" type="checkbox"${interchangeable ? ' checked' : ''}>Interchangeable lens</label>
-        <label class="mount">Mount<input name="mount" list="mounts" placeholder="Optional" maxlength="512" value="${esc(mount || '')}"></label>
+        <div class="mount">${mountField('Takes lenses of', mount || '', name)}</div>
         <button class="primary">Save</button></form>`;
-    const form = li.querySelector('form');
-    const save = (button, kind) =>
-      run(button, async () => loadShelf(await api('cameras', { name, interchangeable: kind, mount: form.elements.mount.value })));
-    for (const button of li.querySelectorAll('[data-type]')) button.onclick = () => save(button, button.dataset.type === '1');
-    li.querySelector('[data-act="edit"]').onclick = () => openCardForm(list, li, form);
-    form.elements.interchangeable.onchange = () => syncMount(form);
-    syncMount(form);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      save(form.querySelector('.primary'), form.elements.interchangeable.checked);
-    };
-    list.append(li);
-  }
-  filterLinks(list, 'camera');
+  const form = li.querySelector('form');
+  const save = (button, kind) =>
+    run(button, async () =>
+      loadShelf(await api('cameras', { name, interchangeable: kind, ...(kind ? mountData(form) : {}) })),
+    );
+  for (const button of li.querySelectorAll('[data-type]')) button.onclick = () => save(button, button.dataset.type === '1');
+  li.querySelector('[data-act="edit"]').onclick = () => openCardForm(list, li, form);
+  form.elements.interchangeable.onchange = () => syncMount(form);
+  syncMount(form);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    save(form.querySelector('.primary'), form.elements.interchangeable.checked);
+  };
+  return li;
+}
+
+// #camera/<name>: the camera, the lenses that fit it, directly first, and all its rolls.
+function renderCamera() {
+  let name = '';
+  try {
+    name = decodeURIComponent(location.hash.slice('#camera/'.length));
+  } catch {} // a broken link is a camera that is not found
+  const camera = shelf.equipment.cameras.find((c) => c.name === name);
+  $('#camera-name').textContent = camera ? name : shelfReady ? 'Camera not found' : '';
+  for (const part of cameraView.querySelectorAll('.cards, h3')) part.hidden = !camera;
+  if (!camera) return;
+  const about = $('#camera-about');
+  about.replaceChildren(cameraCard(camera, about, true));
+  filterLinks(about, 'camera');
+
+  const fit = shelf.equipment.lenses
+    .flatMap((lens) => lens.fits.filter((f) => f.camera === name).map((f) => ({ lens, via: f.via })))
+    .sort((a, b) => !!a.via - !!b.via);
+  const lenses = $('#camera-lenses');
+  lenses.hidden = $('#camera-lenses-head').hidden = !camera.interchangeable;
+  counter('#camera-lenses-count', fit.length);
+  lenses.innerHTML = fit.length
+    ? fit
+        .map(
+          ({ lens, via }) => `<li><div class="card-head"><h2>${esc(lens.label)}</h2></div>
+      <p class="technical">${esc(via ? 'Through ' + via : lens.mount)}</p></li>`,
+        )
+        .join('')
+    : `<li class="empty">${camera.mount ? 'No lens with this mount or an adapter for it yet.' : 'No lens fits it yet. Choose this camera under Fits when you add or edit a lens in <a href="#equipment">Equipment</a>.'}</li>`;
+
+  const own = rolls.filter((r) => r.camera === name);
+  counter('#camera-rolls-count', own.length);
+  $('#camera-rolls').innerHTML = own.length
+    ? own.map((roll) => rollCard(roll, nextStep(roll))).join('')
+    : '<li class="empty">No rolls yet. Load a film into it from the <a href="#fridge">Fridge</a>.</li>';
 }
 
 function renderLenses(lenses) {
@@ -401,18 +489,18 @@ function renderLenses(lenses) {
     li.innerHTML = `<div class="card-head"><h2>${esc(lens.label)}</h2>
         <span class="count${own ? '' : ' none'}" aria-label="${plural(own, 'roll')}">${own}</span></div>
       <p class="technical">${lens.mount ? esc(lens.mount) : 'Mount not set'}</p>
-      <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Set its mount to see which cameras it fits.')}</p>
+      <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit fit to say which cameras it fits.')}</p>
       ${archivedCount ? `<p class="step"><a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a></p>` : ''}
-      ${menu(lens.label, 'Edit mount')}
+      ${menu(lens.label, 'Edit fit')}
       <form hidden>
-        <label>Mount<input name="mount" list="mounts" placeholder="Optional" maxlength="512" value="${esc(lens.mount || '')}"></label>
+        <div class="mount">${mountField('Fits', lens.mount || '')}</div>
         <button class="primary">Save</button></form>`;
     const form = li.querySelector('form');
     li.querySelector('[data-act="edit"]').onclick = () => openCardForm(list, li, form);
     form.onsubmit = (e) => {
       e.preventDefault();
       run(form.querySelector('.primary'), async () =>
-        loadShelf(await api('lenses/mount', { lens: lens.label, mount: form.elements.mount.value })),
+        loadShelf(await api('lenses/mount', { lens: lens.label, ...mountData(form) })),
       );
     };
     list.append(li);
@@ -729,8 +817,10 @@ function route() {
   fridgeView.hidden = id !== 'fridge';
   newRoll.hidden = id !== 'new';
   equipmentView.hidden = id !== 'equipment';
+  cameraView.hidden = !id.startsWith('camera/');
   detail.hidden = !roll;
-  archive.hidden = !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden;
+  archive.hidden =
+    !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden;
   $('#add-menu').open = false;
   notify(archive.hidden ? '' : warnings.join(' '));
   if (roll) showRoll(roll);
@@ -742,6 +832,9 @@ function route() {
   }
   else if (!equipmentView.hidden) {
     renderEquipment();
+    loadShelf().catch((error) => notify(error.message));
+  } else if (!cameraView.hidden) {
+    renderCamera();
     loadShelf().catch((error) => notify(error.message));
   } else if (!newRoll.hidden) $('#manual').elements.loaded_at.value ||= today();
   else if (!archive.hidden) browse();
@@ -773,9 +866,12 @@ for (const button of document.querySelectorAll('#equipment .add')) {
     e.preventDefault();
     run(form.querySelector('.primary'), async () => {
       const data = Object.fromEntries(new FormData(form));
+      delete data.mount_choice;
+      if (form.querySelector('.mount')) Object.assign(data, mountData(form));
       if (form.id === 'camera-add') Object.assign(data, { interchangeable: form.elements.interchangeable.checked, new: true });
-      await loadShelf(await api(form.dataset.api, data));
-      form.reset();
+      const result = await api(form.dataset.api, data);
+      form.reset(); // first: loadShelf keeps what an add form holds
+      await loadShelf(result);
       if (form.id === 'camera-add') syncMount(form);
       form.hidden = true;
       button.setAttribute('aria-expanded', 'false');

@@ -212,6 +212,10 @@ class TransferTests(ArchiveCase):
 
     def test_export_and_import_keep_equipment(self):
         equipment.set_camera(self.conn, "FM2", interchangeable=True, mount="Nikon F")
+        dictionaries.ensure(self.conn, "cameras", "Zenit")
+        equipment.ensure_lens(
+            self.conn, "Helios", mount=equipment.camera_mount(self.conn, "Zenit")
+        )
         equipment.set_camera(self.conn, "Olympus mju", interchangeable=False)
         dictionaries.ensure(self.conn, "cameras", "Pentax KM")  # not set
         dictionaries.ensure(self.conn, "mounts", "Leica M")  # used by nothing
@@ -336,6 +340,79 @@ class EquipmentWebTests(ArchiveCase):
         camera = self.client.get("/api/stock").json()["equipment"]["cameras"][0]
         self.assertEqual(
             (camera["interchangeable"], camera["mount"]), (True, "Nikon F")
+        )
+
+    def gear(self):
+        return self.client.get("/api/stock").json()["equipment"]
+
+    def test_linking_by_camera_needs_no_mount_name(self):
+        self.post("cameras", name="Nikon FM2")  # lens type not set
+        self.post("lenses", name="Nikkor", focal="50", with_camera="Nikon FM2")
+        self.post("cameras", name="Nikon F3", with_camera="nikon fm2", new=True)
+        gear = self.gear()
+        self.assertEqual(
+            [(c["name"], c["interchangeable"], c["mount"]) for c in gear["cameras"]],
+            [
+                ("Nikon F3", True, "Nikon FM2 mount"),
+                ("Nikon FM2", True, "Nikon FM2 mount"),
+            ],
+        )
+        self.assertEqual(
+            [f["camera"] for f in gear["lenses"][0]["fits"]], ["Nikon F3", "Nikon FM2"]
+        )
+
+    def test_a_known_mount_wins_over_a_new_one(self):
+        self.post("cameras", name="FM2", interchangeable=True, mount="Nikon F")
+        self.post("cameras", name="Pentax KM")
+        self.post("lenses", name="Takumar", mount="M42")
+        self.post("lenses", name="Nikkor", with_camera="FM2")  # the camera has one
+        self.post(
+            "lenses/mount", lens="Takumar", with_camera="Pentax KM"
+        )  # the lens has one
+        self.post("cameras", name="F3", with_camera="FM2", new=True)
+        mounts = {c["name"]: c["mount"] for c in self.gear()["cameras"]}
+        self.assertEqual(
+            mounts, {"F3": "Nikon F", "FM2": "Nikon F", "Pentax KM": "M42"}
+        )
+        lenses = {lens["name"]: lens["mount"] for lens in self.gear()["lenses"]}
+        self.assertEqual(lenses, {"Nikkor": "Nikon F", "Takumar": "M42"})
+
+    def test_sharing_lenses_keeps_a_mount_either_side_has(self):
+        self.post("cameras", name="FM2", interchangeable=True, mount="Nikon F")
+        self.post("cameras", name="F3")
+        self.post("cameras", name="FM2", interchangeable=True, with_camera="F3")
+        self.post(
+            "cameras", name="Olympus mju", interchangeable=False, with_camera="F3"
+        )
+        self.assertEqual(
+            [
+                (c["name"], c["interchangeable"], c["mount"])
+                for c in self.gear()["cameras"]
+            ],
+            [
+                ("F3", True, "Nikon F"),
+                ("FM2", True, "Nikon F"),
+                ("Olympus mju", False, None),
+            ],
+        )
+
+    def test_a_refused_link_changes_nothing(self):
+        self.post("cameras", name="Olympus mju", interchangeable=False)
+        self.post("cameras", name="FM2")
+        self.post("lenses", name="Nikkor")
+        for path, data in [
+            ("lenses", dict(name="Zuiko", with_camera="Olympus mju")),
+            ("lenses", dict(name="nikkor", with_camera="FM2")),  # a duplicate
+            ("cameras", dict(name="FM2", with_camera="FM2")),
+            ("lenses/mount", dict(lens="Nikkor", with_camera="Missing")),
+        ]:
+            with self.subTest(path=path, data=data):
+                self.assertEqual(self.post(path, **data)[0], 400)
+        gear = self.gear()
+        self.assertEqual(gear["mounts"], [])
+        self.assertEqual(
+            [(c["name"], c["interchangeable"]) for c in gear["cameras"]],
+            [("FM2", None), ("Olympus mju", False)],
         )
 
     def test_invalid_equipment_is_refused(self):

@@ -83,7 +83,7 @@
       <form id="camera-add" class="gear-add" data-api="cameras" hidden>
         <label>Camera<input name="name" required maxlength="512" /></label>
         <label class="check"><input name="interchangeable" type="checkbox" />Interchangeable lens</label>
-        <label class="mount" hidden>Mount<input name="mount" list="mounts" placeholder="Optional" maxlength="512" /></label>
+        <div class="mount" data-label="Takes lenses of" hidden></div>
         <button class="primary">Add camera</button>
       </form>
       <ul id="camera-list" class="cards"></ul>
@@ -95,7 +95,7 @@
         <label>Lens<input name="name" required maxlength="512" placeholder="Helios-44-2" /></label>
         <label>Focal length<input name="focal" maxlength="64" placeholder="58" /></label>
         <label>Aperture<input name="aperture" maxlength="64" placeholder="2" /></label>
-        <label>Mount<input name="mount" list="mounts" placeholder="Optional" maxlength="512" /></label>
+        <div class="mount" data-label="Fits"></div>
         <button class="primary">Add lens</button>
       </form>
       <ul id="lens-list" class="cards"></ul>
@@ -110,6 +110,15 @@
         <button class="primary">Add adapter</button>
       </form>
       <ul id="adapter-list" class="cards"></ul>
+    </section>
+    <section id="camera" hidden>
+      <a href="#equipment" class="back">← Equipment</a>
+      <h1 id="camera-name"></h1>
+      <ul id="camera-about" class="cards"></ul>
+      <h3 id="camera-lenses-head">Lenses <span id="camera-lenses-count"></span></h3>
+      <ul id="camera-lenses" class="cards"></ul>
+      <h3>Rolls <span id="camera-rolls-count"></span></h3>
+      <ul id="camera-rolls" class="cards rolls"></ul>
     </section>
     <section id="new-roll" hidden>
       <a href="#" class="back">← Archive</a>

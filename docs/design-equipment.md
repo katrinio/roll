@@ -61,6 +61,8 @@ Replaces Cameras. Three blocks: Cameras, Lenses, Adapters. An empty block shows 
 - **Lens card:** label, mount, `Fits FM2, F3 · via adapter: EOS 5`, roll count, link to the archive filtered by it.
 - **Add lens:** name, optional focal length, aperture and mount.
 - **Add adapter:** lens-side mount and camera-side mount; the name is filled in.
+- **Camera page:** the camera name opens `#camera/<name>` with its lens type, the lenses that fit it and all its rolls.
+- **Linking without mount names:** the mount fields of cameras and lenses are a list of mounts labelled with their cameras, cameras without a mount, and **Other mount…**. Choosing a camera without a mount links both through a mount named after it (`Pentax KM mount`).
 
 ### Lenses on a roll
 
@@ -123,6 +125,7 @@ The export (`legacy.py`, `FORMAT = 1`) writes dictionaries as plain text, which 
 | Mounts are a dictionary without a page | They are a reference for compatibility | A mounts page |
 | Separate tables for cameras, lenses, adapters | `rolls.camera_id` and the dictionaries stay as they are | One `equipment` table with a `kind` column: a large migration for no gain |
 | CLI read only in this release | Equipment editing is a form-shaped task | Lens prompt in `rl load` |
+| Link a lens to a camera through a mount named after the camera when nobody knows the mount | One mount per camera group still links every lens and adapter; no new table | A direct lens ↔ camera table: every new camera needs every lens marked again |
 | Lenses stay out of the contact sheet title | A new title rebuilds every sheet | Show lenses on the sheet |
 
 ## Plan
@@ -137,4 +140,4 @@ Each step ships on its own and updates `architecture.md`, `reference.md`, `stora
 
 ## Open questions
 
-- None.
+- Renaming a mount (`Pentax KM mount` → `Pentax K`). The service exists (`dictionaries.rename`); renaming to an existing mount needs a merge.

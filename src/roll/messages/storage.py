@@ -22,6 +22,16 @@ class Storage:
         "{value} уже есть.",
         "{value} already exists.",
     )
+    CAMERA_FIXED = Message(
+        "storage.camera_fixed",
+        "У {camera} несъёмный объектив.",
+        "{camera} has a fixed lens.",
+    )
+    CAMERA_SELF = Message(
+        "storage.camera_self",
+        "Выберите другую камеру.",
+        "Choose another camera.",
+    )
     ADAPTER_SAME_MOUNT = Message(
         "storage.adapter_same_mount",
         "У переходника должны быть два разных байонета.",

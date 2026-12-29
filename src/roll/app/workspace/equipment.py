@@ -130,6 +130,67 @@ def set_camera(
         )
 
 
+def camera_mount(
+    conn: sqlite3.Connection, camera: str, fallback: str | None = None
+) -> str:
+    """The mount a camera shares with its lenses and with cameras that take the same ones.
+    A camera without one takes fallback, else a new mount named after the camera, and
+    becomes interchangeable: whoever links a lens to it needs no mount name. A fixed-lens
+    camera is refused."""
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT c.id, c.name, c.interchangeable, m.name FROM cameras c "
+            "LEFT JOIN mounts m ON m.id = c.mount_id WHERE c.key = ?",
+            (dictionaries.key(dictionaries.clean("cameras", camera)),),
+        ).fetchone()
+        if row is None:
+            raise ValueError(str(Storage.VALUE_MISSING).format(value=camera))
+        camera_id, name, kind, mount = row
+        if kind == 0:
+            raise ValueError(str(Storage.CAMERA_FIXED).format(camera=name))
+        if mount:
+            return mount
+        mount_id = _mount(conn, fallback or f"{name} mount")
+        conn.execute(
+            "UPDATE cameras SET interchangeable = 1, mount_id = ? WHERE id = ?",
+            (mount_id, camera_id),
+        )
+        return conn.execute(
+            "SELECT name FROM mounts WHERE id = ?", (mount_id,)
+        ).fetchone()[0]
+
+
+def fit_lens(conn: sqlite3.Connection, label: str, camera: str) -> None:
+    """Make a lens fit a camera. A camera without a mount takes the lens's one."""
+    with transaction(conn):
+        lens = find_lens(conn, label)
+        if lens is None:
+            raise ValueError(str(Storage.VALUE_MISSING).format(value=label))
+        current = conn.execute(
+            "SELECT m.name FROM lenses l JOIN mounts m ON m.id = l.mount_id "
+            "WHERE l.id = ?",
+            (lens,),
+        ).fetchone()
+        mount = camera_mount(conn, camera, current and current[0])
+        conn.execute(
+            "UPDATE lenses SET mount_id = ? WHERE id = ?", (_mount(conn, mount), lens)
+        )
+
+
+def share_lenses(conn: sqlite3.Connection, camera: str, other: str) -> None:
+    """Let a camera, new or not, take the lenses of another one through their mount."""
+    with transaction(conn):
+        if dictionaries.key(camera) == dictionaries.key(other):
+            raise ValueError(str(Storage.CAMERA_SELF))
+        own = conn.execute(
+            "SELECT m.name FROM cameras c JOIN mounts m ON m.id = c.mount_id "
+            "WHERE c.key = ?",
+            (dictionaries.key(dictionaries.clean("cameras", camera)),),
+        ).fetchone()
+        mount = camera_mount(conn, other, own and own[0])
+        set_camera(conn, camera, interchangeable=True, mount=mount)
+
+
 def ensure_adapter(
     conn: sqlite3.Connection,
     lens_mount: str,
