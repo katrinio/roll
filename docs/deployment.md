@@ -93,7 +93,7 @@ Do these once, on the VPS, as `katrin`. Nothing here touches your computer.
 4. **Telegram and secrets.** In @BotFather, allow the redirect URI `https://roll.finpipe.net/auth/telegram/callback` in Hub Bot's web login. Put the [variables](#sign-in-and-users) into Infisical `prod /roll`, and the machine identity that reads them into `~/.config/infisical/roll-auth.env` on the VPS (`INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`, `chmod 600`). Create the Docker network once: `docker network create hub`. `scripts/compose.sh` runs Docker Compose with these secrets; `deploy.sh` and `restore.sh` start the container with it.
 5. **Snapshots.** Copy `the-hub-roll-backup.service` and `.timer` from `the-hub-infra/backup/systemd/` to `/etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now the-hub-roll-backup.timer`. The service only runs after the first deployment has created the catalog.
 6. **Automatic deployment.** Set up the deploy key, the environment and the secrets: [one-time setup](#one-time-setup).
-7. **Start.** The first release on `main` deploys itself. By hand, run **🚀 Deploy Roll** or `scripts/deploy.sh <tag or commit>`. When no version has been deployed and `/srv/data/roll` does not exist, `deploy.sh` creates an empty catalog with `rl init` in the new image. It then starts the container on `127.0.0.1:8020` and waits for `/health`.
+7. **Start.** The first release on `main` deploys itself. By hand, run **🚀 Deploy** or `scripts/deploy.sh <tag or commit>`. When no version has been deployed and `/srv/data/roll` does not exist, `deploy.sh` creates an empty catalog with `rl init` in the new image. It then starts the container on `127.0.0.1:8020` and waits for `/health`.
 8. **Check.**
 
    ```sh
@@ -116,7 +116,7 @@ To start from a local archive, make the catalog folder with `rl publish ~/roll-c
 `deploy.yml` connects to the VPS with a key that may only run `scripts/deploy.sh`, and passes the version as its argument. The workflow keeps no deployment logic of its own. Its log shows the script's output, and a failure shows as an error on the run.
 
 - **Environment `production`.** Every run uses it, so its secrets and protection rules apply. One deployment runs at a time; a new one waits and never cancels a running one.
-- **By hand.** Run **Actions → 🚀 Deploy Roll → Run workflow** with a release tag or commit SHA. Use the same form to roll back to an earlier release.
+- **By hand.** Run **Actions → 🚀 Deploy → Run workflow** with a release tag or commit SHA. Use the same form to roll back to an earlier release.
 
 ### One-time setup
 
@@ -172,7 +172,7 @@ The VPS runs the `scripts/deploy.sh` that is checked out before the update. The 
 
 ## Rollback
 
-Run **🚀 Deploy Roll** by hand with the earlier tag. On the VPS you can also run:
+Run **🚀 Deploy** by hand with the earlier tag. On the VPS you can also run:
 
 ```sh
 scripts/deploy.sh "$(cat .roll-previous)"

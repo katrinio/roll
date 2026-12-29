@@ -1,4 +1,4 @@
-name: 🚀 Deploy Roll
+name: 🚀 Deploy
 
 on:
   # From release.yml, with the tag semantic-release has just made on main.
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.ref }}
+    name: 🚀 Deploy ${{ inputs.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
