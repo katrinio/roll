@@ -96,12 +96,16 @@ class Headers:
     FOLDERS = Message("cli.folders", "Папок:", "Folders:")
     SEARCH_HEADER = Message("cli.search_header", "Найдено:", "Found:")
     SEARCH_CAMERA = Message("cli.search_camera", "Камера:", "Camera:")
+    SEARCH_LENSES = Message("cli.search_lenses", "Объективы:", "Lenses:")
     SEARCH_FEATURES = Message("cli.search_features", "Особенности:", "Features:")
     SEARCH_TAGS = Message("cli.search_tags", "Теги:", "Tags:")
     SEARCH_NOTE = Message("cli.search_note", "Заметка:", "Note:")
     SEARCH_FOLDER = Message("cli.search_folder", "Папка:", "Folder:")
     VOCAB_FILMS = Message("cli.vocab_films", "Пленки:", "Films:")
     VOCAB_CAMERAS = Message("cli.vocab_cameras", "Камеры:", "Cameras:")
+    VOCAB_LENSES = Message("cli.vocab_lenses", "Объективы:", "Lenses:")
+    VOCAB_ADAPTERS = Message("cli.vocab_adapters", "Переходники:", "Adapters:")
+    VOCAB_MOUNTS = Message("cli.vocab_mounts", "Байонеты:", "Mounts:")
     VOCAB_FEATURES = Message("cli.vocab_features", "Особенности:", "Features:")
     VOCAB_KEYWORDS = Message("cli.vocab_keywords", "Ключевые слова:", "Keywords:")
 
@@ -250,6 +254,11 @@ class Msg(Headers):
         "Пленки через запятую.",
         "Films, comma-separated.",
     )
+    BATCH_FILTER_LENS = Message(
+        "cli.batch_filter_lens",
+        "Объективы через запятую: полное название или только имя.",
+        "Lenses, comma-separated: the full label or the name alone.",
+    )
     BATCH_FILTER_CAMERA = Message(
         "cli.batch_filter_camera",
         "Камеры через запятую.",
@@ -284,6 +293,7 @@ class Msg(Headers):
     STATS_BY_FILM = Message("cli.stats_by_film", "По пленкам", "By film")
     STATS_BY_TAG = Message("cli.stats_by_tag", "По тегам", "By tag")
     STATS_BY_CAMERA = Message("cli.stats_by_camera", "По камерам", "By camera")
+    STATS_BY_LENS = Message("cli.stats_by_lens", "По объективам", "By lens")
     STATS_VERBOSE = Message(
         "cli.stats_verbose", "Показать все значения", "Show all values"
     )

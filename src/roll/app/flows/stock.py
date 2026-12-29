@@ -66,7 +66,8 @@ def edit_batch(
     set_camera: str | None,
     add_feature: str | None,
     add_tag: str | None,
+    lens: str | None = None,
 ) -> None:
     _edit_batch(
-        year, film, camera, status, set_status, set_camera, add_feature, add_tag
+        year, film, camera, status, set_status, set_camera, add_feature, add_tag, lens
     )

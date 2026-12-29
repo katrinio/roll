@@ -33,7 +33,7 @@ Use `roll` to:
 - record when a film was loaded and into which camera;
 - mark a roll as processed or failed;
 - add features and tags later, when the memory is still fresh;
-- search the archive by film, camera, status, year, or a short text query;
+- search the archive by film, camera, lens, status, year, or a short text query;
 - create a scans folder for a roll and keep a contact sheet next to the scans;
 - normalize folder names without moving the archive into a separate system.
 
@@ -124,7 +124,7 @@ Everything lives inside the archive. The application can be removed or reinstall
 
 Run `rl web` after initializing an archive. Roll opens the default browser on this computer. The archive lists rolls with a contact sheet: search by camera, film or tags, group rolls by year and zoom into a sheet. Tag changes are saved to the archive database at once, and edits made with the CLI show up after a reload.
 
-A film has a name, a nominal ISO and a format, shown as `Kodak Portra · ISO 400 · 120`. Choose **Shelf** to keep film stock, load a position into a camera, see what is in your cameras, find rolls without a contact sheet and how much of each film you have shot. **Cameras** lists your cameras with their rolls and adds new ones. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
+A film has a name, a nominal ISO and a format, shown as `Kodak Portra · ISO 400 · 120`. Choose **Fridge** to keep film stock, load a position into a camera, see what is in your cameras, find rolls without a contact sheet and how much of each film you have shot. **Equipment** lists your cameras, lenses and adapters, shows which lenses fit which cameras and adds new ones. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
 
 Choose **Add roll → Import scans** to preview one folder of scans. Fill in the metadata and check the preview before confirming. External scans are copied. Original files stay where they are.
 

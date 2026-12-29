@@ -16,6 +16,7 @@ class StatsReport:
     film_counts: Counter[str]
     tag_counts: Counter[str]
     camera_counts: Counter[str]
+    lens_counts: Counter[str]
 
 
 def build_stats_report(archive: Path, year: str | None = None) -> StatsReport:
@@ -26,6 +27,7 @@ def build_stats_report(archive: Path, year: str | None = None) -> StatsReport:
     film_counts = Counter(roll.film for roll in rolls)
     tag_counts = Counter(tag for roll in rolls for tag in roll.keywords)
     camera_counts = Counter(roll.camera for roll in rolls)
+    lens_counts = Counter(lens for roll in rolls for lens in roll.lenses)
     year_counts = Counter(roll.loaded_at[:4] for roll in rolls if roll.loaded_at)
     status_counts = _count_statuses(rolls)
 
@@ -39,6 +41,7 @@ def build_stats_report(archive: Path, year: str | None = None) -> StatsReport:
         film_counts=film_counts,
         tag_counts=tag_counts,
         camera_counts=camera_counts,
+        lens_counts=lens_counts,
     )
 
 

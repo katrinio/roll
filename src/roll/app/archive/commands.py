@@ -7,7 +7,7 @@ from roll.app.archive.status_output import render_status_report
 from roll.app.diagnostics.doctor_output import render_doctor
 from contextlib import closing
 
-from roll.app.workspace import db, dictionaries
+from roll.app.workspace import db, dictionaries, equipment
 from roll.app.archive.selection import split_csv
 from roll.filesystem import (
     build_archive_tree,
@@ -69,13 +69,15 @@ def stats(year: str | None, verbose: bool) -> None:
 def vocab() -> None:
     archive = require_archive(require_config())
     with closing(db.connect(archive)) as conn:
-        for title, kind in (
-            (Msg.VOCAB_FILMS, "films"),
-            (Msg.VOCAB_CAMERAS, "cameras"),
-            (Msg.VOCAB_FEATURES, "features"),
-            (Msg.VOCAB_KEYWORDS, "keywords"),
+        for title, items in (
+            (Msg.VOCAB_FILMS, dictionaries.values(conn, "films")),
+            (Msg.VOCAB_CAMERAS, dictionaries.values(conn, "cameras")),
+            (Msg.VOCAB_LENSES, [lens["label"] for lens in equipment.lenses(conn)]),
+            (Msg.VOCAB_ADAPTERS, [a["name"] for a in equipment.adapters(conn)]),
+            (Msg.VOCAB_MOUNTS, dictionaries.values(conn, "mounts")),
+            (Msg.VOCAB_FEATURES, dictionaries.values(conn, "features")),
+            (Msg.VOCAB_KEYWORDS, dictionaries.values(conn, "keywords")),
         ):
-            items = dictionaries.values(conn, kind)
             echo_section(title, [f"- {item}" for item in items])
 
 
@@ -85,8 +87,9 @@ def search(
     camera: str | None = None,
     status: str | None = None,
     query: str | None = None,
+    lens: str | None = None,
 ) -> None:
-    if not any([year, film, camera, status, query]):
+    if not any([year, film, camera, status, query, lens]):
         typer.echo(str(Msg.SEARCH_NEEDS_QUERY_OR_FILTERS))
         raise typer.Exit(code=1)
 
@@ -97,6 +100,7 @@ def search(
         films=split_csv(film),
         cameras=split_csv(camera),
         statuses=split_csv(status),
+        lenses=split_csv(lens),
         query=query,
     )
 

@@ -1,4 +1,4 @@
-"""Dictionary values for films, cameras, keywords and features."""
+"""Dictionary values for films, cameras, mounts, keywords and features."""
 
 import sqlite3
 import unicodedata
@@ -10,6 +10,12 @@ from roll.messages import Storage
 REFERENCES = {
     "films": [("rolls", "film_id"), ("stock", "film_id")],
     "cameras": [("rolls", "camera_id")],
+    "mounts": [
+        ("cameras", "mount_id"),
+        ("lenses", "mount_id"),
+        ("adapters", "lens_mount_id"),
+        ("adapters", "camera_mount_id"),
+    ],
     "keywords": [("roll_keywords", "keyword_id")],
     "features": [("roll_features", "feature_id")],
 }
@@ -109,9 +115,17 @@ def merge(conn: sqlite3.Connection, kind: str, source: str, target: str) -> None
                 )
                 conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (old,))
             else:
-                conn.execute(
-                    f"UPDATE {table} SET {column} = ? WHERE {column} = ?", (new, old)
-                )
+                try:
+                    conn.execute(
+                        f"UPDATE {table} SET {column} = ? WHERE {column} = ?",
+                        (new, old),
+                    )
+                except sqlite3.IntegrityError:  # only an adapter's two mounts can clash
+                    raise ValueError(
+                        str(Storage.MOUNT_MERGE_ADAPTER).format(
+                            source=source, target=target
+                        )
+                    ) from None
         conn.execute(f"DELETE FROM {kind} WHERE id = ?", (old,))
 
 

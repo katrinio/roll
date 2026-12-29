@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, fields
 from datetime import date
 
-from roll.app.workspace import dictionaries, films, stock
+from roll.app.workspace import dictionaries, equipment, films, stock
 from roll.app.workspace.db import now, transaction
 from roll.app.workspace.statuses import VALID_STATUSES
 from roll.messages import Storage
@@ -41,6 +41,7 @@ class Roll:
     updated_at: str
     keywords: list[str]
     features: list[str]
+    lenses: list[str]  # labels, see equipment.LABEL
 
 
 SELECT = (
@@ -60,6 +61,7 @@ def create(
     status: str = "loaded",
     keywords=(),
     features=(),
+    lenses=(),
     scans_dir: str | None = None,
     extra: str = "",
     roll_id: str | None = None,
@@ -97,6 +99,7 @@ def create(
         )
         _link(conn, roll_id, "keywords", keywords)
         _link(conn, roll_id, "features", features)
+        _link_lenses(conn, roll_id, lenses)
         return get(conn, roll_id)
 
 
@@ -196,11 +199,21 @@ def remove_terms(conn: sqlite3.Connection, roll_id: str, kind: str, values) -> R
         return get(conn, roll_id)
 
 
+def set_lenses(conn: sqlite3.Connection, roll_id: str, labels) -> Roll:
+    """Replace the lenses of a roll. Any lens can be chosen, whatever the camera."""
+    with transaction(conn):
+        get(conn, roll_id)
+        conn.execute("DELETE FROM roll_lenses WHERE roll_id = ?", (roll_id,))
+        _link_lenses(conn, roll_id, labels)
+        _touch(conn, roll_id, {})
+        return get(conn, roll_id)
+
+
 def _select(conn, where="", params=()):
     rows = conn.execute(
         SELECT + where + " ORDER BY r.loaded_at DESC, r.created_at DESC", params
     ).fetchall()
-    terms = defaultdict(lambda: {kind: [] for kind in TERMS})
+    terms = defaultdict(lambda: {kind: [] for kind in (*TERMS, "lenses")})
     for kind, (table, column) in TERMS.items():
         query = (
             f"SELECT l.roll_id, t.name FROM {table} l JOIN {kind} t ON t.id = l.{column}"
@@ -209,6 +222,14 @@ def _select(conn, where="", params=()):
         )
         for roll_id, name in conn.execute(query, params):
             terms[roll_id][kind].append(name)
+    query = (
+        f"SELECT rl.roll_id, {equipment.LABEL} FROM roll_lenses rl "
+        "JOIN lenses l ON l.id = rl.lens_id"
+        + (" WHERE rl.roll_id = ?" if where else "")
+        + " ORDER BY l.key"
+    )
+    for roll_id, label in conn.execute(query, params):
+        terms[roll_id]["lenses"].append(label)
     return [Roll(*row, **terms[row[0]]) for row in rows]
 
 
@@ -218,6 +239,14 @@ def _link(conn, roll_id, kind, values):
         conn.execute(
             f"INSERT OR IGNORE INTO {table} (roll_id, {column}) VALUES (?, ?)",
             (roll_id, dictionaries.ensure(conn, kind, value)),
+        )
+
+
+def _link_lenses(conn, roll_id, labels):
+    for label in labels:
+        conn.execute(
+            "INSERT OR IGNORE INTO roll_lenses (roll_id, lens_id) VALUES (?, ?)",
+            (roll_id, equipment.resolve_lens(conn, label)),
         )
 
 

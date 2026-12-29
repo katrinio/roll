@@ -30,9 +30,19 @@ from roll.app.archive.web_rolls import (
     refresh_sheet,
     sheet_path,
 )
-from roll.app.workspace import accounts, db, dictionaries, films, rolls, scans, stock
+from roll.app.workspace import (
+    accounts,
+    db,
+    dictionaries,
+    equipment,
+    films,
+    rolls,
+    scans,
+    stock,
+)
 from roll.app.workspace.db import transaction
 from roll.app.workspace.lock import ArchiveBusy
+from roll.messages import Storage
 
 
 # A base64 contact sheet at the size limit plus room for the other fields.
@@ -80,10 +90,32 @@ class Load(BaseModel):
     camera: str = text()
     loaded_at: str = text()
     keep_comment: bool = True
+    lenses: list[str] = []
 
 
 class NewCamera(BaseModel):
     name: str = text()
+    interchangeable: bool | None = None  # left out: the lens type stays as it is
+    mount: str = text("")
+    new: bool = False  # the add form: an existing camera is refused, not changed
+
+
+class NewLens(BaseModel):
+    name: str = text()
+    focal: str = text("")
+    aperture: str = text("")
+    mount: str = text("")
+
+
+class LensMount(BaseModel):
+    lens: str = text()
+    mount: str = text("")
+
+
+class NewAdapter(BaseModel):
+    lens_mount: str = text()
+    camera_mount: str = text()
+    name: str = text("")
 
 
 class NewRoll(FilmChoice):
@@ -91,6 +123,7 @@ class NewRoll(FilmChoice):
     loaded_at: str = text()
     name: str = text("")
     comment: str = text("")
+    lenses: list[str] = []
 
 
 class RollEdit(BaseModel):
@@ -107,6 +140,7 @@ class RollEdit(BaseModel):
     original_status: str = text(None)
     keywords: list[str] | None = None
     features: list[str] | None = None
+    lenses: list[str] | None = None  # replaces the roll's lenses
     keywords_seen: list[
         str
     ] = []  # what the form showed: only the difference is applied
@@ -126,6 +160,7 @@ class NewSheetRoll(SheetUpload, FilmChoice):
     loaded_at: str = text()
     camera: str = text()
     tags: str = ""
+    lenses: list[str] = []
 
 
 class Confirm(FilmChoice):
@@ -134,6 +169,7 @@ class Confirm(FilmChoice):
     loaded_at: str
     camera: str
     tags: str = ""
+    lenses: list[str] = []
 
 
 def pick_folder():
@@ -181,6 +217,29 @@ def create_app(root: Path, port: int, settings=None):
             films=films.items(conn),
             formats=films.FORMATS,
             cameras=dictionaries.values(conn, "cameras"),
+            equipment=gear(conn),
+        )
+
+    def gear(conn):
+        cameras = equipment.cameras(conn)
+        fit = {
+            camera["name"]: equipment.fits(conn, camera["name"]) for camera in cameras
+        }
+        return dict(
+            cameras=cameras,
+            lenses=[
+                lens
+                | dict(
+                    fits=[
+                        dict(camera=camera, via=found[lens["label"]])
+                        for camera, found in fit.items()
+                        if lens["label"] in found
+                    ]
+                )
+                for lens in equipment.lenses(conn)
+            ],
+            adapters=equipment.adapters(conn),
+            mounts=dictionaries.values(conn, "mounts"),
         )
 
     @app.middleware("http")
@@ -323,7 +382,41 @@ def create_app(root: Path, port: int, settings=None):
     def add_camera(body: NewCamera, root: Root):
         with connect(root) as conn:
             with transaction(conn):
-                dictionaries.ensure(conn, "cameras", body.name)
+                if body.new and dictionaries.find(conn, "cameras", body.name):
+                    raise ValueError(
+                        str(Storage.EQUIPMENT_EXISTS).format(value=body.name)
+                    )
+                if body.interchangeable is None:
+                    dictionaries.ensure(conn, "cameras", body.name)
+                else:
+                    equipment.set_camera(
+                        conn,
+                        body.name,
+                        interchangeable=body.interchangeable,
+                        mount=body.mount if body.interchangeable else None,
+                    )
+            return shelf(conn)
+
+    @app.post("/api/lenses")
+    def add_lens(body: NewLens, root: Root):
+        with connect(root) as conn:
+            equipment.ensure_lens(
+                conn, body.name, body.focal, body.aperture, body.mount, new=True
+            )
+            return shelf(conn)
+
+    @app.post("/api/lenses/mount")
+    def lens_mount(body: LensMount, root: Root):
+        with connect(root) as conn:
+            equipment.set_lens_mount(conn, body.lens, body.mount)
+            return shelf(conn)
+
+    @app.post("/api/adapters")
+    def add_adapter(body: NewAdapter, root: Root):
+        with connect(root) as conn:
+            equipment.ensure_adapter(
+                conn, body.lens_mount, body.camera_mount, body.name, new=True
+            )
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}")
@@ -350,6 +443,7 @@ def create_app(root: Path, port: int, settings=None):
                 loaded_at=body.loaded_at,
                 # None takes the note from the position as it is now, not from the page.
                 comment=None if body.keep_comment else "",
+                lenses=body.lenses,
             )
             return view(root, roll)
 
@@ -369,7 +463,7 @@ def create_app(root: Path, port: int, settings=None):
         @app.post("/api/import")
         def import_sheet(body: NewSheetRoll, root: Root):
             data = base64.b64decode(body.image, validate=True)
-            fields = body.model_dump(include={"name", "loaded_at", "camera"})
+            fields = body.model_dump(include={"name", "loaded_at", "camera", "lenses"})
             tags = [tag for tag in body.tags.split(",") if tag.strip()]
             with connect(root) as conn:
                 fields["film"] = picked(conn, body)

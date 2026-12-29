@@ -30,6 +30,7 @@ def render_stats_report(
     _echo_counter_block(Msg.STATS_BY_FILM, report.film_counts, limit=limit)
     _echo_counter_block(Msg.STATS_BY_TAG, report.tag_counts, limit=limit)
     _echo_counter_block(Msg.STATS_BY_CAMERA, report.camera_counts, limit=limit)
+    _echo_counter_block(Msg.STATS_BY_LENS, report.lens_counts, limit=limit)
 
 
 def _echo_counter_block(title: str, counter, limit: int | None = None) -> None:

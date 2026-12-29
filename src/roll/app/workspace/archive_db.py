@@ -112,7 +112,7 @@ def import_archive(archive: Path, folder: Path) -> int:
     conn = db.connect(archive)
     try:
         with transaction(conn):
-            tables = ("rolls", "stock", *legacy.KINDS)
+            tables = ("rolls", "stock", *legacy.KINDS, *legacy.EQUIPMENT)
             if any(
                 conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in tables
             ):

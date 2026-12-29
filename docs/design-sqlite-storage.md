@@ -167,6 +167,7 @@ manifest.toml         format, application version, time, counts
 rolls/<uuid>.toml     all roll fields, tags, features, scans_dir, extra keys
 stock.toml            [[items]] film, quantity, comment, one entry per position
 vocabulary/*.txt      every value, including unused ones
+equipment.toml        mounts, cameras with a lens type or mount, lenses, adapters (format 2)
 ```
 
 The format is a superset of the legacy layout, so migration and import share one parser. `rl import DIR` writes only into a database without rolls, stock or dictionary values, checks the manifest counts and keeps UUIDs. TOML comments are not restored; the originals stay in the migration archive.

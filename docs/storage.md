@@ -101,6 +101,8 @@ Archive database upgraded from version 1 to 2. Copy before the upgrade: <archive
 
 Version 2 gives films an ISO and a format. Existing films keep both empty; nothing is read from their names. Choose such a film for a new roll as before, or pick a film with ISO and format.
 
+Version 3 adds equipment: mounts, a lens type and a mount for cameras, lenses, adapters and the lenses of a roll. Existing cameras keep the lens type and mount unset and existing rolls have no lenses; nothing is guessed.
+
 ## Scans folders
 
 `rl load` creates a roll without a folder. A folder appears only when you ask for it:
@@ -164,7 +166,7 @@ rl import ~/Desktop/plenka-export
 ```
 
 - `rl backup` is safe while the CLI or `rl web` is running. The copy lives inside the archive, so it does not protect against losing the disk.
-- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml` and `vocabulary/*.txt`. `rl import` accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`.
+- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. `rl import` reads this format 2 and format 1 exports of earlier versions, which have no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`.
 - A **full copy** is the only way to keep your scans. Close `rl web` and any running `rl sheet --watch` before you copy the archive folder. Otherwise the copy can catch `roll.db-wal` and `roll.db-shm` in the middle of a write. If you cannot stop them, run `rl backup` first and keep that file with the copy.
 
 A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots `auth.db` and every user's database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).

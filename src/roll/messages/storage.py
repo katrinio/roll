@@ -12,6 +12,26 @@ class Storage:
         "Название плёнки не может содержать «·».",
         "A film name cannot contain “·”.",
     )
+    LENS_NAME_INVALID = Message(
+        "storage.lens_name_invalid",
+        "Название объектива не может содержать «·».",
+        "A lens name cannot contain “·”.",
+    )
+    EQUIPMENT_EXISTS = Message(
+        "storage.equipment_exists",
+        "{value} уже есть.",
+        "{value} already exists.",
+    )
+    ADAPTER_SAME_MOUNT = Message(
+        "storage.adapter_same_mount",
+        "У переходника должны быть два разных байонета.",
+        "An adapter needs two different mounts.",
+    )
+    MOUNT_MERGE_ADAPTER = Message(
+        "storage.mount_merge_adapter",
+        "Нельзя объединить {source} и {target}: у переходника оба байонета стали бы одинаковыми.",
+        "{source} and {target} cannot be merged: an adapter would get the same mount on both sides.",
+    )
     FILM_ISO_INVALID = Message(
         "storage.film_iso_invalid",
         "ISO должно быть целым положительным числом.",

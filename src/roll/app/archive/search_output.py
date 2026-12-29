@@ -18,6 +18,9 @@ def render_search_results(results) -> None:
             ]
         )
 
+        if roll.lenses:
+            echo(f"{str(Msg.SEARCH_LENSES)} {', '.join(roll.lenses)}")
+
         if roll.features:
             echo(f"{str(Msg.SEARCH_FEATURES)} {', '.join(roll.features)}")
 

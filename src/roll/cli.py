@@ -156,9 +156,10 @@ def search(
     film: str | None = typer.Option(None, "--film", help=Msg.BATCH_FILTER_FILM),
     camera: str | None = typer.Option(None, "--camera", help=Msg.BATCH_FILTER_CAMERA),
     status: str | None = typer.Option(None, "--status", help=Msg.BATCH_FILTER_STATUS),
+    lens: str | None = typer.Option(None, "--lens", help=Msg.BATCH_FILTER_LENS),
     query: str | None = typer.Argument(None, help=Msg.SEARCH_QUERY_REQUIRED),
 ) -> None:
-    archive_search(year, film, camera, status, query)
+    archive_search(year, film, camera, status, query, lens)
 
 
 @app.command("doctor")
@@ -186,6 +187,7 @@ def batch(
     film: str | None = typer.Option(None, "--film", help=Msg.BATCH_FILTER_FILM),
     camera: str | None = typer.Option(None, "--camera", help=Msg.BATCH_FILTER_CAMERA),
     status: str | None = typer.Option(None, "--status", help=Msg.BATCH_FILTER_STATUS),
+    lens: str | None = typer.Option(None, "--lens", help=Msg.BATCH_FILTER_LENS),
     set_status: str | None = typer.Option(
         None, "--set-status", help=Msg.BATCH_SET_STATUS
     ),
@@ -200,7 +202,9 @@ def batch(
     if ctx.invoked_subcommand is not None:
         return
 
-    edit_batch(year, film, camera, status, set_status, set_camera, add_feature, add_tag)
+    edit_batch(
+        year, film, camera, status, set_status, set_camera, add_feature, add_tag, lens
+    )
 
 
 @batch_app.command("process")

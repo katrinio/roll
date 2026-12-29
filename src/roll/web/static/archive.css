@@ -82,13 +82,13 @@ header {
 .logo span,
 #add::first-letter,
 #add-film::first-letter,
-#add-camera::first-letter,
+.add::first-letter,
 sup {
   color: var(--red);
 }
 #add,
-#shelf-link,
-#cameras-link {
+#fridge-link,
+#equipment-link {
   white-space: nowrap;
 }
 .actions {
@@ -113,7 +113,7 @@ sup {
   display: grid;
   gap: 14px;
 }
-#positions li.open {
+.cards li.open {
   border-color: #6b685f;
 }
 .cards .empty {
@@ -138,11 +138,34 @@ sup {
 .cards .technical {
   margin: -6px 0 0;
 }
-#shelf h3 {
+#fridge h3 {
   margin-top: 0;
 }
-#shelf .cards + h3,
-#shelf .cards + div > h3,
+#equipment h1 {
+  margin-bottom: 40px;
+}
+#equipment .bar {
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 26px;
+}
+#equipment .bar h3 {
+  margin: 0;
+}
+.technical button {
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 4px;
+}
+.card-actions .menu:only-child {
+  margin-left: auto;
+}
+#equipment .cards + .bar {
+  margin-top: 56px;
+}
+#fridge .cards + h3,
+#fridge .cards + div > h3,
 #unarchived-section + h3 {
   margin-top: 56px;
 }
@@ -172,7 +195,7 @@ sup {
   padding: 8px 16px;
   margin-right: auto;
 }
-#positions form {
+.cards form {
   flex-direction: column;
   align-items: stretch;
   gap: 14px;
@@ -180,27 +203,27 @@ sup {
   padding-top: 16px;
   border-top: 1px solid var(--rule);
 }
-#positions form .primary {
+.cards form .primary {
   align-self: flex-start;
 }
 #stock-add,
-#camera-add {
+.gear-add {
   margin: 0 0 36px;
 }
-#camera-list a,
+#equipment .cards a,
 #film-stats a {
   text-decoration: underline;
   text-decoration-color: var(--rule);
   text-underline-offset: 4px;
 }
-#camera-list a:hover,
+#equipment .cards a:hover,
 #film-stats a:hover {
   color: var(--red);
 }
-#camera-list .count.none {
+#equipment .count.none {
   color: var(--grey);
 }
-#camera-list .step,
+#equipment .step,
 #film-stats .step {
   margin: 0;
   color: var(--grey);
@@ -269,6 +292,21 @@ sup {
 }
 .check input {
   width: auto;
+}
+.lenses {
+  display: grid;
+  gap: 8px;
+}
+/* The one-row form keeps its fields in a row and shows the lenses below them. */
+#manual {
+  flex-wrap: wrap;
+}
+#manual .lenses {
+  flex-basis: 100%;
+}
+.lenses small {
+  color: var(--grey);
+  margin-left: 4px;
 }
 #detail .fields {
   margin-top: 30px;

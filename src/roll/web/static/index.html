@@ -17,12 +17,12 @@
     <label class="search"
       ><input type="search" id="query" placeholder="Search archive" aria-label="Search archive"
     /></label>
-    <a id="shelf-link" href="#shelf">Shelf</a>
-    <a id="cameras-link" href="#cameras">Cameras</a>
+    <a id="fridge-link" href="#fridge">Fridge</a>
+    <a id="equipment-link" href="#equipment">Equipment</a>
     <details class="menu" id="add-menu">
       <summary id="add">＋ Add roll</summary>
       <div>
-        <a href="#new">Roll without stock<small>Create a loaded roll. The shelf stays as it is.</small></a>
+        <a href="#new">Roll without stock<small>Create a loaded roll. The fridge stays as it is.</small></a>
         <a href="#add">Import scans<small>Add a processed roll from a folder of scans.</small></a>
       </div>
     </details>
@@ -48,10 +48,10 @@
       <div id="results"><p class="empty">Loading archive…</p></div>
     </section>
     <section id="detail" hidden></section>
-    <section id="shelf" hidden>
+    <section id="fridge" hidden>
       <a href="#" class="back">← Archive</a>
       <div class="bar">
-        <h1>Shelf</h1>
+        <h1>Fridge</h1>
         <button id="add-film" aria-expanded="false">＋ Add film</button>
       </div>
       <h3>Available film <span id="shelf-count"></span></h3>
@@ -61,7 +61,7 @@
         <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
         <label>Quantity<input name="quantity" type="number" min="1" value="1" required /></label>
         <label>Note<input name="comment" placeholder="Optional" maxlength="512" /></label>
-        <button class="primary">Add to shelf</button>
+        <button class="primary">Add to fridge</button>
       </form>
       <ul id="positions" class="cards"></ul>
       <h3>In the camera <span id="loaded-count"></span></h3>
@@ -73,22 +73,48 @@
       <h3>Film statistics <span id="film-stats-count"></span></h3>
       <ul id="film-stats" class="cards"></ul>
     </section>
-    <section id="camera-view" hidden>
+    <section id="equipment" hidden>
       <a href="#" class="back">← Archive</a>
+      <h1>Equipment</h1>
       <div class="bar">
-        <h1>Cameras <sup id="cameras-count"></sup></h1>
-        <button id="add-camera" aria-expanded="false">＋ Add camera</button>
+        <h3>Cameras <span id="cameras-count"></span></h3>
+        <button class="add" aria-expanded="false" aria-controls="camera-add">＋ Add camera</button>
       </div>
-      <form id="camera-add" hidden>
+      <form id="camera-add" class="gear-add" data-api="cameras" hidden>
         <label>Camera<input name="name" required maxlength="512" /></label>
+        <label class="check"><input name="interchangeable" type="checkbox" />Interchangeable lens</label>
+        <label class="mount" hidden>Mount<input name="mount" list="mounts" placeholder="Optional" maxlength="512" /></label>
         <button class="primary">Add camera</button>
       </form>
       <ul id="camera-list" class="cards"></ul>
+      <div class="bar">
+        <h3>Lenses <span id="lenses-count"></span></h3>
+        <button class="add" aria-expanded="false" aria-controls="lens-add">＋ Add lens</button>
+      </div>
+      <form id="lens-add" class="gear-add" data-api="lenses" hidden>
+        <label>Lens<input name="name" required maxlength="512" placeholder="Helios-44-2" /></label>
+        <label>Focal length<input name="focal" maxlength="64" placeholder="58" /></label>
+        <label>Aperture<input name="aperture" maxlength="64" placeholder="2" /></label>
+        <label>Mount<input name="mount" list="mounts" placeholder="Optional" maxlength="512" /></label>
+        <button class="primary">Add lens</button>
+      </form>
+      <ul id="lens-list" class="cards"></ul>
+      <div class="bar">
+        <h3>Adapters <span id="adapters-count"></span></h3>
+        <button class="add" aria-expanded="false" aria-controls="adapter-add">＋ Add adapter</button>
+      </div>
+      <form id="adapter-add" class="gear-add" data-api="adapters" hidden>
+        <label>Lens mount<input name="lens_mount" list="mounts" required maxlength="512" placeholder="M42" /></label>
+        <label>Camera mount<input name="camera_mount" list="mounts" required maxlength="512" placeholder="Nikon F" /></label>
+        <label>Name<input name="name" maxlength="512" placeholder="Lens mount → camera mount" /></label>
+        <button class="primary">Add adapter</button>
+      </form>
+      <ul id="adapter-list" class="cards"></ul>
     </section>
     <section id="new-roll" hidden>
       <a href="#" class="back">← Archive</a>
       <h1>Roll without stock</h1>
-      <p class="lead">Creates a loaded roll. Nothing is taken from the shelf. To use a film from the shelf, choose <a href="#shelf">Load into camera</a> there.</p>
+      <p class="lead">Creates a loaded roll. Nothing is taken from the fridge. To use a film from the fridge, choose <a href="#fridge">Load into camera</a> there.</p>
       <form id="manual">
         <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
         <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
@@ -96,10 +122,12 @@
         <label>Camera<input name="camera" list="cameras" required maxlength="512" /></label>
         <label>Date loaded<input name="loaded_at" type="date" required /></label>
         <button class="primary">Create roll</button>
+        <div class="lenses" hidden></div>
       </form>
     </section>
     <datalist id="films"></datalist>
     <datalist id="cameras"></datalist>
+    <datalist id="mounts"></datalist>
     <section id="importer" hidden>
       <a href="#" class="back">← Archive</a>
       <h1>Add roll</h1>
@@ -125,6 +153,7 @@
           <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
           <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
           <label>Camera<input name="camera" required /></label>
+          <div class="lenses" hidden></div>
           <label>Tags<input name="tags" placeholder="Separate with commas" /></label>
           <button class="primary">Confirm import</button>
         </div>

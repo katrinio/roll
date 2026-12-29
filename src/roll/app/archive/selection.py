@@ -33,14 +33,17 @@ def select_rolls(
     films: list[str] | None = None,
     cameras: list[str] | None = None,
     statuses: list[str] | None = None,
+    lenses: list[str] | None = None,
 ) -> list[tuple[Path, Any]]:
     """Matching rolls of every archive, each with its archive."""
     from roll.app.archive.search import find_rolls
+    from roll.app.workspace.equipment import lens_key
 
     selected: list[tuple[Path, Any]] = []
     film_set = normalize_set(films)
     camera_set = normalize_set(cameras)
     status_set = normalize_set(statuses)
+    lens_set = {lens_key(value) for value in lenses or []}
 
     for archive in archives:
         for roll in find_rolls(archive):
@@ -53,6 +56,13 @@ def select_rolls(
             if not matches_any(roll.camera, camera_set):
                 continue
             if not matches_any(roll.status, status_set):
+                continue
+            # A lens is found by its full label or by its name alone.
+            if lens_set and not lens_set & {
+                lens_key(text)
+                for label in roll.lenses
+                for text in (label, label.split(" · ", 1)[0])
+            }:
                 continue
             selected.append((archive, roll))
 

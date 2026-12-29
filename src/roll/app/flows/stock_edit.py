@@ -67,9 +67,16 @@ def edit_batch(
     set_camera: str | None,
     add_feature: str | None,
     add_tag: str | None,
+    lens: str | None = None,
 ) -> None:
     config = require_config()
-    filters = {"year": year, "film": film, "camera": camera, "status": status}
+    filters = {
+        "year": year,
+        "film": film,
+        "camera": camera,
+        "status": status,
+        "lens": lens,
+    }
     changes = {
         "set_status": set_status,
         "set_camera": set_camera,
@@ -86,6 +93,7 @@ def edit_batch(
         films=split_csv(film),
         cameras=split_csv(camera),
         statuses=split_csv(status),
+        lenses=split_csv(lens),
         status=set_status,
         set_camera=set_camera,
         add_features=split_csv(add_feature),

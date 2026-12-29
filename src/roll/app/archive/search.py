@@ -17,10 +17,16 @@ def search_rolls_by_filters(
     films: list[str] | None = None,
     cameras: list[str] | None = None,
     statuses: list[str] | None = None,
+    lenses: list[str] | None = None,
     query: str | None = None,
 ) -> list[tuple[Path, rolls.Roll]]:
     found = select_rolls(
-        archives, year=year, films=films, cameras=cameras, statuses=statuses
+        archives,
+        year=year,
+        films=films,
+        cameras=cameras,
+        statuses=statuses,
+        lenses=lenses,
     )
     if not query:
         return found
@@ -36,6 +42,7 @@ def _searchable_text(roll: rolls.Roll) -> str:
                 roll.comment or "",
                 roll.film,
                 roll.camera,
+                *roll.lenses,
                 roll.loaded_at,
                 *roll.features,
                 *roll.keywords,

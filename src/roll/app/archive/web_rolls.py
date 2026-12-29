@@ -46,6 +46,7 @@ def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
         loaded_at=roll.loaded_at,
         features=roll.features,
         keywords=roll.keywords,
+        lenses=roll.lenses,
         original_source=roll.original_source,
         digital_copy=roll.digital_copy,
         original_status=roll.original_status,
@@ -92,9 +93,12 @@ def edit_roll(
     changes = dict(changes)
     seen = {kind: changes.pop(f"{kind}_seen", []) for kind in ("keywords", "features")}
     terms = {kind: changes.pop(kind) for kind in seen if kind in changes}
+    lenses = changes.pop("lenses", None)
     with transaction(conn):
         if changes:
             rolls.update(conn, roll_id, **changes)
+        if lenses is not None:
+            rolls.set_lenses(conn, roll_id, lenses)
         for kind, values in terms.items():
             kept = {dictionaries.key(v) for v in values if v.strip()}
             shown = {dictionaries.key(v) for v in seen[kind]}
@@ -142,6 +146,7 @@ def import_roll(conn, root: Path, plan: ImportPlan, fields: dict, tags: list[str
         plan.folder,
         status="processed",
         keywords=[tag for tag in tags if tag.strip()],
+        lenses=fields.get("lenses", []),
         **values,
     )
     return rolls.get(conn, roll_id)

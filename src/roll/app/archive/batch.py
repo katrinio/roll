@@ -22,6 +22,7 @@ def batch_rolls(
     films: list[str] | None = None,
     cameras: list[str] | None = None,
     statuses: list[str] | None = None,
+    lenses: list[str] | None = None,
     status: str | None = None,
     set_camera: str | None = None,
     add_features: list[str] | None = None,
@@ -34,6 +35,7 @@ def batch_rolls(
         films=films,
         cameras=cameras,
         statuses=statuses,
+        lenses=lenses,
     )
 
     if not selected:

@@ -11,16 +11,19 @@ from pathlib import Path, PurePosixPath
 import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
-from roll.app.workspace import dictionaries, rolls, stock
+from roll.app.workspace import dictionaries, equipment, rolls, stock
 from roll.app.workspace.statuses import VALID_STATUSES
 from roll.filesystem import find_roll_folders
 from roll.messages import Storage
 from roll.version import get_version
 
-FORMAT = 1
+FORMAT = 2  # 2 adds equipment.toml and the lenses of a roll
 KINDS = ("films", "cameras", "features", "keywords")
+# equipment.toml; format 1 has none of them.
+EQUIPMENT = ("mounts", "cameras", "lenses", "adapters")
 TEXT = ("name", "comment", "original_source", "digital_copy", "original_status")
-LEGACY_FIELDS = {"status", "film", "camera", "loaded_at", "keywords", "features", *TEXT}
+LISTS = ("keywords", "features", "lenses")
+LEGACY_FIELDS = {"status", "film", "camera", "loaded_at", *LISTS, *TEXT}
 EXPORT_FIELDS = LEGACY_FIELDS | {"id", "scans_dir", "created_at", "updated_at"}
 
 
@@ -37,13 +40,21 @@ class Source:
     vocabulary: dict[str, list[str]] = field(
         default_factory=lambda: {k: [] for k in KINDS}
     )
+    equipment: dict[str, list] = field(
+        default_factory=lambda: {k: [] for k in EQUIPMENT}
+    )
     errors: list[str] = field(default_factory=list)
     notices: list[str] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
-        return {"rolls": len(self.rolls), "stock": len(self.stock)} | {
-            kind: len(values) for kind, values in self.vocabulary.items()
-        }
+        return (
+            {"rolls": len(self.rolls), "stock": len(self.stock)}
+            | {kind: len(values) for kind, values in self.vocabulary.items()}
+            | {
+                f"equipment.{kind}": len(values)
+                for kind, values in self.equipment.items()
+            }
+        )
 
 
 def read_legacy(archive: Path) -> Source:
@@ -80,12 +91,14 @@ def read_export(path: Path) -> Source:
     manifest = _load(path / "manifest.toml", "manifest.toml", source)
     if manifest is None:
         return source
-    if manifest.get("format") != FORMAT:
+    if manifest.get("format") not in (1, FORMAT):
         source.errors.append(
             str(Storage.FORMAT_UNSUPPORTED).format(format=manifest.get("format"))
         )
         return source
     _read_vocabulary(path / "vocabulary", source)
+    if manifest["format"] >= 2:
+        _read_equipment(path / "equipment.toml", source)
     _read_stock(path / "stock.toml", source)
     for index in sorted((path / "rolls").glob("*.toml")):
         where = f"rolls/{index.name}"
@@ -93,6 +106,8 @@ def read_export(path: Path) -> Source:
         if text is not None:
             _read_roll(text, where, source, EXPORT_FIELDS)
     expected = manifest.get("counts", {})
+    if manifest["format"] == 1:
+        expected = {f"equipment.{kind}": 0 for kind in EQUIPMENT} | expected
     for what, found in source.counts().items():
         if expected.get(what) != found:
             source.errors.append(
@@ -108,6 +123,28 @@ def write(conn: sqlite3.Connection, source: Source) -> None:
     for kind, values in source.vocabulary.items():
         for value in values:
             dictionaries.ensure(conn, kind, value)
+    data = source.equipment
+    for value in data["mounts"]:
+        dictionaries.ensure(conn, "mounts", value)
+    for camera in data["cameras"]:
+        equipment.set_camera(
+            conn,
+            camera["name"],
+            interchangeable=camera.get("interchangeable"),
+            mount=camera.get("mount"),
+        )
+    for lens in data["lenses"]:
+        equipment.ensure_lens(
+            conn,
+            lens["name"],
+            lens.get("focal"),
+            lens.get("aperture"),
+            lens.get("mount"),
+        )
+    for adapter in data["adapters"]:
+        equipment.ensure_adapter(
+            conn, adapter["lens_mount"], adapter["camera_mount"], adapter["name"]
+        )
     for film, quantity, comment in source.stock:
         stock.add(conn, film, quantity, comment)
     for record in source.rolls:
@@ -152,6 +189,9 @@ def verify(conn: sqlite3.Connection, source: Source) -> list[str]:
                 str(Storage.DATA_DIFFERS).format(where=f"vocabulary/{kind}")
             )
 
+    if not _equipment_keys(source.equipment) <= _equipment_keys(equipment_data(conn)):
+        problems.append(str(Storage.DATA_DIFFERS).format(where="equipment.toml"))
+
     if conn.execute("PRAGMA foreign_key_check").fetchall():
         problems.append(str(Storage.DATA_DIFFERS).format(where="foreign keys"))
     if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
@@ -167,6 +207,7 @@ def export(conn: sqlite3.Connection, target: Path) -> None:
         all_rolls = rolls.list_all(conn)
         items = stock.items(conn)
         vocabulary = {kind: dictionaries.values(conn, kind) for kind in KINDS}
+        gear = equipment_data(conn)
     finally:
         conn.execute("COMMIT")
 
@@ -196,6 +237,23 @@ def export(conn: sqlite3.Connection, target: Path) -> None:
         counts[kind] = len(values)
         _write(target / "vocabulary" / f"{kind}.txt", "".join(f"{v}\n" for v in values))
 
+    doc = tomlkit.document()
+    for kind in EQUIPMENT:
+        if kind == "mounts":
+            doc[kind] = gear[kind]
+            continue
+        entries = tomlkit.aot()
+        for item in gear[kind]:
+            entry = tomlkit.table()
+            for name, value in item.items():
+                if value is not None:  # TOML has no null: a missing key is "not set"
+                    entry[name] = value
+            entries.append(entry)
+        doc[kind] = entries
+        counts[f"equipment.{kind}"] = len(gear[kind])
+    counts["equipment.mounts"] = len(gear["mounts"])
+    _write(target / "equipment.toml", tomlkit.dumps(doc))
+
     manifest = {
         "format": FORMAT,
         "version": get_version(),
@@ -221,6 +279,7 @@ def roll_fields(roll: rolls.Roll) -> dict:
         "original_status": roll.original_status,
         "keywords": roll.keywords,
         "features": roll.features,
+        "lenses": roll.lenses,
         "created_at": roll.created_at,
         "updated_at": roll.updated_at,
         "extra": roll.extra,
@@ -244,6 +303,7 @@ def _comparable(values: dict) -> dict:
         "loaded_at": values["loaded_at"],
         "keywords": keys("keywords"),
         "features": keys("features"),
+        "lenses": sorted({equipment.lens_key(v) for v in values.get("lenses", [])}),
         "name": values.get("name"),
         "comment": values.get("comment"),
         **{name: values.get(name, "unknown") for name in TEXT[2:]},
@@ -297,7 +357,7 @@ def _read_roll(text, where, source, allowed, scans_dir=None):
             )
         )
     values["loaded_at"] = loaded_at
-    for name in ("keywords", "features"):
+    for name in LISTS:
         items = plain.get(name, [])
         if not isinstance(items, list) or not all(isinstance(v, str) for v in items):
             invalid(name)
@@ -374,6 +434,93 @@ def _read_stock(path, source):
             source.stock.append(
                 (film.strip(), quantity, (comment or "").strip() or None)
             )
+
+
+def equipment_data(conn: sqlite3.Connection) -> dict[str, list]:
+    """Equipment as equipment.toml holds it. Cameras without a lens type or mount are
+    only in vocabulary/cameras.txt."""
+    return {
+        "mounts": dictionaries.values(conn, "mounts"),
+        "cameras": [
+            camera
+            for camera in equipment.cameras(conn)
+            if camera["interchangeable"] is not None or camera["mount"]
+        ],
+        "lenses": [
+            {k: v for k, v in lens.items() if k != "label"}
+            for lens in equipment.lenses(conn)
+        ],
+        "adapters": equipment.adapters(conn),
+    }
+
+
+def _equipment_keys(data):
+    # Every value folded and normalized like the database stores it; a missing key and
+    # None both mean "not set".
+    def fold(kind, name, value):
+        if kind == "lenses" and name in ("focal", "aperture"):
+            value = getattr(equipment, name)(value)
+        return dictionaries.key(value) if isinstance(value, str) else value
+
+    def entry(kind, item):
+        if not isinstance(item, dict):
+            return (kind, fold(kind, None, item))
+        values = {name: fold(kind, name, value) for name, value in item.items()}
+        return (kind, *sorted((k, v) for k, v in values.items() if v is not None))
+
+    return {entry(kind, item) for kind, items in data.items() for item in items}
+
+
+def _read_equipment(path, source):
+    plain = _load(path, path.name, source) if path.exists() else None
+    if plain is None:
+        return
+    fields = {
+        "cameras": {"name": str, "interchangeable": bool, "mount": str},
+        "lenses": {"name": str, "focal": str, "aperture": str, "mount": str},
+        "adapters": {"name": str, "lens_mount": str, "camera_mount": str},
+    }
+    required = {
+        "cameras": {"name"},
+        "lenses": {"name"},
+        "adapters": set(fields["adapters"]),
+    }
+    mounts = plain.get("mounts", [])
+    if not isinstance(mounts, list) or not all(isinstance(m, str) for m in mounts):
+        source.errors.append(
+            str(Storage.FIELD_INVALID).format(where=path.name, field="mounts")
+        )
+    else:
+        source.equipment["mounts"] = [m.strip() for m in mounts if m.strip()]
+    for kind, types in fields.items():
+        items = plain.get(kind, [])
+        if not isinstance(items, list):
+            source.errors.append(
+                str(Storage.FIELD_INVALID).format(where=path.name, field=kind)
+            )
+            continue
+        for number, item in enumerate(items, 1):
+            where = f"{path.name} {kind} #{number}"
+            if not isinstance(item, dict):
+                source.errors.append(
+                    str(Storage.FIELD_INVALID).format(where=where, field=kind)
+                )
+                continue
+            wrong = [
+                name
+                for name, value in item.items()
+                if name not in types
+                or not isinstance(value, types[name])
+                or (isinstance(value, str) and not value.strip())
+            ] + [name for name in required[kind] if name not in item]
+            if wrong:
+                source.errors.append(
+                    str(Storage.FIELD_INVALID).format(
+                        where=where, field=", ".join(wrong)
+                    )
+                )
+            else:
+                source.equipment[kind].append(dict(item))
 
 
 def _read_vocabulary(folder, source):
