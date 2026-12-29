@@ -4,7 +4,6 @@ import html
 import hmac
 import logging
 import os
-import secrets
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,9 +13,9 @@ import httpx
 import jwt
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from hub_kit.auth import telegram
 
 from roll.app.workspace import accounts
-from roll.web import telegram
 
 log = logging.getLogger(__name__)
 SESSION, LOGIN, INVITE = "roll_session", "roll_login", "roll_invite"
@@ -145,7 +144,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
 
     @app.get("/auth/telegram")
     def start():
-        state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
+        state, nonce, verifier = telegram.login_secrets()
         response = redirect(
             telegram.authorization_url(
                 settings.client_id, settings.redirect_uri, state, nonce, verifier

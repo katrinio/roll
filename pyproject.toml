@@ -16,9 +16,12 @@ dependencies = [
 
 [project.optional-dependencies]
 # rl serve only: the Telegram sign-in. The CLI and rl web do without it.
+# A tag archive, not git+https: the slim Docker image has no git.
 server = [
+    "hub-kit[telegram] @ https://github.com/katrinio/hub-kit/archive/refs/tags/v1.0.1.tar.gz",
+    # web/auth.py catches their errors directly.
     "httpx>=0.28,<1",
-    "pyjwt[crypto]>=2.8,<3",
+    "pyjwt[crypto]>=2.10,<3",
 ]
 dev = [
     "roll[server]",

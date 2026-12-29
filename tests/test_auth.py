@@ -1,75 +1,20 @@
-import json
 import os
 import tempfile
-import time
 import unittest
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
-import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from hub_kit.auth import telegram
 
 from roll.app.workspace import accounts, archive_db, db, rolls
-from roll.web import auth, telegram
+from roll.web import auth
 from roll.web.server import create_app, prepare
 from tests.support import PUBLIC, server_settings, sign_in
 
 NAVIGATE = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}
-
-
-def signed_token(key, kid="k1", **claims):
-    now = int(time.time())
-    payload = {
-        "iss": telegram.ISSUER,
-        "aud": "123",
-        "sub": "sub-1",
-        "id": 42,
-        "iat": now,
-        "exp": now + 60,
-        "nonce": "n",
-        **claims,
-    }
-    return jwt.encode(payload, key, algorithm="RS256", headers={"kid": kid})
-
-
-class IdentityTests(unittest.TestCase):
-    def setUp(self):
-        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
-        self.keys = {"keys": [{**jwk, "kid": "k1"}]}
-
-    def identity(self, id_token):
-        def handler(request):
-            if request.url.path == "/token":
-                return httpx.Response(200, json={"id_token": id_token})
-            return httpx.Response(200, json=self.keys)
-
-        return telegram.identity(
-            "123", "secret", "cb", "code", "v", "n", httpx.MockTransport(handler)
-        )
-
-    def test_valid_token_gives_the_numeric_id(self):
-        claims = self.identity(signed_token(self.key, id="42"))
-        self.assertEqual((claims["sub"], claims["id"]), ("sub-1", 42))
-
-    def test_forged_or_foreign_tokens_are_refused(self):
-        other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        cases = {
-            "other key": signed_token(other),
-            "unknown kid": signed_token(self.key, kid="k2"),
-            "audience": signed_token(self.key, aud="999"),
-            "issuer": signed_token(self.key, iss="https://evil.test"),
-            "nonce": signed_token(self.key, nonce="replayed"),
-            "expired": signed_token(self.key, exp=int(time.time()) - 600),
-            "user id": signed_token(self.key, id="-1"),
-        }
-        for name, token in cases.items():
-            with self.subTest(name), self.assertRaises((ValueError, jwt.PyJWTError)):
-                self.identity(token)
 
 
 class ServerAuthCase(unittest.TestCase):
