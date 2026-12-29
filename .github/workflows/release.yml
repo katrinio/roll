@@ -13,7 +13,7 @@ jobs:
   release:
     name: ↗️ Release
     needs: tests
-    uses: katrinio/shared-utils/.github/workflows/release.yml@v1.4.0
+    uses: katrinio/shared-utils/.github/workflows/release.yml@v1.5.0
     permissions:
       contents: write
       issues: write
