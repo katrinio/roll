@@ -8,7 +8,7 @@ dependencies = [
     # Click 8.5 overwrites argument help in Typer 0.16.
     "click==8.4.2",
     "fastapi>=0.115,<1",
-    "uvicorn>=0.34,<1",
+    "uvicorn>=0.58.0,<1",
     "tomlkit>=0.13,<1",
     "Pillow==13.0.0",
     "prompt-toolkit==3.0.51",
