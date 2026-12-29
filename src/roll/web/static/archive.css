@@ -638,4 +638,5 @@ form button {
 .version { margin-top: 48px; color: var(--grey); font-size: 12px; }
 .login { max-width: 34rem; padding-top: 12vh; }
 .login .primary { display: inline-block; margin-top: 12px; }
+#logout { margin: 0; } /* not the margin of page forms: it sits in the header row */
 #logout button { color: var(--grey); white-space: nowrap; }
