@@ -20,7 +20,7 @@ dependencies = [
 server = [
     "hub-kit[telegram] @ https://github.com/katrinio/hub-kit/archive/refs/tags/v1.0.1.tar.gz",
     # web/auth.py catches their errors directly.
-    "httpx>=0.28,<1",
+    "httpx>=0.29.0,<1",
     "pyjwt[crypto]>=2.10,<3",
 ]
 dev = [
