@@ -4,10 +4,12 @@ import html
 import hmac
 import logging
 import os
+import re
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -20,6 +22,9 @@ from roll.app.workspace import accounts
 log = logging.getLogger(__name__)
 SESSION, LOGIN, INVITE = "roll_session", "roll_login", "roll_invite"
 SESSION_AGE = timedelta(days=365)
+INVITE_CODE = re.compile(
+    r"[A-Za-z0-9_-]{1,128}"
+)  # as accounts.issue_invitation makes them
 STEP_AGE = 600  # seconds for the Telegram round trip and for a pending invitation
 # Pages a link from another site may open: Telegram's redirect and an invitation from a messenger.
 NAVIGATION = ("/", "/login", "/auth/telegram/callback")
@@ -113,10 +118,14 @@ def is_owner(settings: Settings, user: accounts.User) -> bool:
 def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
     """Login routes. page is login.html with {{message}} in place of the message."""
 
-    def login_page(message: str = "") -> HTMLResponse:
+    def login_page(message: str = "", invite: str = "") -> HTMLResponse:
         text = html.escape(MESSAGES.get(message, ""))
+        start = "/auth/telegram"
+        if invite:
+            start += "?invite=" + invite  # checked against INVITE_CODE
         return HTMLResponse(
-            page.replace("{{message}}", text), headers={"Cache-Control": "no-cache"}
+            page.replace("{{message}}", text).replace("{{start}}", html.escape(start)),
+            headers={"Cache-Control": "no-cache"},
         )
 
     def cookie(response, name: str, value: str, max_age: int) -> None:
@@ -133,17 +142,19 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
         return RedirectResponse(location, status_code=303)
 
     @app.get("/login")
-    def login(message: str = ""):
-        return login_page(message)
+    def login(message: str = "", invite: str = ""):
+        return login_page(message, invite if INVITE_CODE.fullmatch(invite) else "")
 
+    # The code also rides in the address: a messenger's built-in browser keeps its own cookies,
+    # and the page opened from it in another browser must still carry the invitation.
     @app.get("/invite/{code}")
     def invite(code: str):
-        response = redirect("/login?message=invited")
+        response = redirect(f"/login?message=invited&invite={quote(code, safe='')}")
         cookie(response, INVITE, code, STEP_AGE)
         return response
 
     @app.get("/auth/telegram")
-    def start():
+    def start(invite: str = ""):
         state, nonce, verifier = telegram.login_secrets()
         response = redirect(
             telegram.authorization_url(
@@ -151,6 +162,8 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
             )
         )
         cookie(response, LOGIN, f"{state}.{nonce}.{verifier}", STEP_AGE)
+        if INVITE_CODE.fullmatch(invite):
+            cookie(response, INVITE, invite, STEP_AGE)
         return response
 
     @app.get("/auth/telegram/callback")

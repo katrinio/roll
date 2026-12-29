@@ -1,4 +1,6 @@
+import html
 import os
+import re
 import tempfile
 import unittest
 from contextlib import closing
@@ -34,9 +36,11 @@ class ServerAuthCase(unittest.TestCase):
         self.addCleanup(client.close)
         return client
 
-    def telegram_login(self, client, telegram_id=42, sub="sub-1"):
+    def telegram_login(
+        self, client, telegram_id=42, sub="sub-1", start="/auth/telegram"
+    ):
         """Run the redirect flow with Telegram's answer replaced."""
-        started = client.get("/auth/telegram")
+        started = client.get(start)
         state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
         claims = {
             "sub": sub,
@@ -74,6 +78,16 @@ class LoginTests(ServerAuthCase):
         done = self.telegram_login(client)
         self.assertEqual(done.headers["location"], "/")
         self.assertEqual(client.get("/api/rolls").json()["rolls"], [])
+
+    def test_invitation_opened_in_another_browser_signs_in(self):
+        # A messenger's built-in browser keeps the invitation cookie; the sign-in runs elsewhere.
+        messenger, browser = self.start(), self.start()
+        with closing(accounts.connect(self.data)) as conn:
+            code, _ = accounts.issue_invitation(conn)
+        page = messenger.get(f"/invite/{code}", headers=NAVIGATE).headers["location"]
+        button = re.search(r'href="(/auth/telegram[^"]*)"', browser.get(page).text)[1]
+        done = self.telegram_login(browser, start=html.unescape(button))
+        self.assertEqual(done.headers["location"], "/")
 
     def test_state_mismatch_is_refused(self):
         client = self.start()
