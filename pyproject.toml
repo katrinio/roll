@@ -33,7 +33,7 @@ dev = [
 rl = "roll.cli:app"
 
 [build-system]
-requires = ["setuptools>=69", "setuptools-scm>=8"]
+requires = ["setuptools>=69", "setuptools-scm>=10.3.4"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
