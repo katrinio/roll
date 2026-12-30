@@ -695,6 +695,10 @@ form button {
 }
 
 .version { margin-top: 48px; color: var(--grey); font-size: 12px; }
+#usage button { text-decoration: underline; text-underline-offset: 4px; }
+#consent { max-width: 46rem; margin: 28px 0; padding: 22px 24px; border: 1px solid var(--rule); }
+#consent p { margin: 12px 0 16px; }
+#consent .primary { margin-right: 10px; }
 .login { max-width: 34rem; padding-top: 12vh; }
 .login .primary { display: inline-block; margin-top: 12px; }
 #logout { margin: 0; } /* not the margin of page forms: it sits in the header row */

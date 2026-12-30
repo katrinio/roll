@@ -49,6 +49,8 @@ class Settings:
     limit: int = 5
     daily_limit: int = 3
     admin_token: str = ""  # the admin API is off without it
+    posthog_key: str = ""  # analytics is off without it
+    analytics_exclude: tuple[int, ...] = ()  # Telegram IDs of test accounts
 
     @classmethod
     def from_env(cls, public_url: str) -> "Settings":
@@ -64,6 +66,11 @@ class Settings:
             raise ValueError(
                 "ROLL_SECRET must be at least 32 characters: openssl rand -hex 32."
             )
+        exclude = os.environ.get("ROLL_ANALYTICS_EXCLUDE", "").replace(",", " ").split()
+        if not all(value.isdecimal() for value in exclude):
+            raise ValueError(
+                "ROLL_ANALYTICS_EXCLUDE takes numeric Telegram IDs, not usernames."
+            )
         number = lambda name, default: int(os.environ.get(name, "").strip() or default)  # noqa: E731
         return cls(
             public_url=public_url.rstrip("/"),
@@ -74,6 +81,8 @@ class Settings:
             limit=number("ROLL_REGISTRATION_LIMIT", 5),
             daily_limit=number("ROLL_DAILY_REGISTRATION_LIMIT", 3),
             admin_token=os.environ.get("ROLL_ADMIN_TOKEN", "").strip(),
+            posthog_key=os.environ.get("ROLL_POSTHOG_KEY", "").strip(),
+            analytics_exclude=tuple(map(int, exclude)),
         )
 
     @property
@@ -115,7 +124,7 @@ def is_owner(settings: Settings, user: accounts.User) -> bool:
     return settings.owner_id is not None and user.telegram_id == settings.owner_id
 
 
-def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
+def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) -> None:
     """Login routes. page is login.html with {{message}} in place of the message."""
 
     def login_page(message: str = "", invite: str = "") -> HTMLResponse:
@@ -219,6 +228,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str) -> None:
             response = redirect("/login?message=pending")
         else:
             accounts.archive(data, user, owner)
+            analytics.track(user, "signed_in")
             response = redirect("/")
             cookie(
                 response,

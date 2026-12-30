@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
-from roll.app.workspace import accounts
+from roll.app.workspace import accounts, db
 
 
 class AccountsCase(unittest.TestCase):
@@ -41,6 +42,20 @@ class DatabaseTests(AccountsCase):
         self.conn.execute(f"PRAGMA user_version = {accounts.LATEST + 1}")
         with self.assertRaises(ValueError):
             accounts.create(self.data)
+
+    def test_upgrade_from_the_first_version_keeps_users_and_asks_them_later(self):
+        first = db.migrations(accounts.SCHEMA)[:1]
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(db, "migrations", return_value=first):
+                with closing(db.create(Path(tmp) / accounts.DB_NAME, "")) as old:
+                    old.execute(
+                        "INSERT INTO users (id, telegram_id, name, created_at, approved_at) "
+                        "VALUES ('u', 5, 'Ann', '2025-01-01', '2025-01-02')"
+                    )
+            with closing(accounts.create(Path(tmp))) as conn:
+                [user] = accounts.users(conn)
+        self.assertEqual((user.id, user.name, user.active), ("u", "Ann", True))
+        self.assertEqual((user.analytics_consent, user.analytics_id), (None, None))
 
     def test_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):

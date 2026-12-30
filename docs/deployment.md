@@ -35,7 +35,7 @@ Design and reasons: [design-multi-user.md](design-multi-user.md).
 
 - **Sign-in.** `/login` sends the browser to Telegram (OpenID Connect with PKCE) and back to `/auth/telegram/callback`. Roll checks the ID token's signature, audience, issuer and nonce, then sets the `roll_session` cookie for 365 days. The server checks on every request that the user exists and is approved and not disabled, so a disabled user is signed out at once. **Sign out** in the header ends the session.
 - **Catalogs.** `/srv/data/roll/auth.db` holds users, invitations and the registration mode. Each user's catalog is `users/<user id>/`, made on their first request. One user never reaches another user's rolls or sheets.
-- **Registration.** `invite` (default): a new user needs a link `/invite/<code>`; a code works once within a day. The code goes on to the sign-in page and its button, so a link opened in Telegram's built-in browser and finished in another browser still counts. `open`: anyone with Telegram. `closed`: nobody new. New users are approved at once while fewer than `ROLL_REGISTRATION_LIMIT` (5) users are approved and, in `open`, fewer than `ROLL_DAILY_REGISTRATION_LIMIT` (3) today. Over a limit they stay pending until approved. The mode, invitations and approvals are managed from cockpit.
+- **Registration.** `invite` (default): a new user needs a link `/invite/<code>`; a code works once within a day. The code goes on to the sign-in page and its button, so a link opened in Telegram's built-in browser and finished in another browser still counts. `open`: anyone with Telegram. `closed`: nobody new. New users are approved at once while fewer than `ROLL_REGISTRATION_LIMIT` (5) users are approved and, in `open`, fewer than `ROLL_DAILY_REGISTRATION_LIMIT` (3) today. Over a limit they stay pending until approved. The owner, test accounts and disabled users count towards the total. The mode, invitations and approvals are managed from cockpit.
 - **Owner.** The Telegram user `ROLL_OWNER_TELEGRAM_ID` is always approved, even in `closed`. On the owner's first sign-in the single catalog of earlier versions, `/srv/data/roll/.roll`, moves into the owner's folder. If the move fails, the next request or the next start tries again; an empty catalog never takes its place.
 - **Admin API.** Cockpit calls `/admin-api/` ([contract](design-multi-user.md#admin-api)) on `http://roll:8000` over the external Docker network `hub`, with `Authorization: Bearer $ROLL_ADMIN_TOKEN` and `Host: roll.finpipe.net`. Without the token the API answers 404. nginx answers 404 to `/admin-api/` from outside.
 
@@ -46,6 +46,8 @@ Design and reasons: [design-multi-user.md](design-multi-user.md).
 | `ROLL_OWNER_TELEGRAM_ID` | your numeric Telegram ID |
 | `ROLL_ADMIN_TOKEN` | bearer token of the admin API: the value of `COCKPIT_TOKEN_ROLL` in Infisical `prod /cockpit` |
 | `ROLL_REGISTRATION_LIMIT`, `ROLL_DAILY_REGISTRATION_LIMIT` | 5 and 3 when unset |
+| `ROLL_POSTHOG_KEY` | project token of PostHog EU for [analytics](analytics.md); analytics is off without it |
+| `ROLL_ANALYTICS_EXCLUDE` | numeric Telegram IDs of test accounts, separated by commas, that analytics ignores; `rl serve` refuses to start with a username here |
 
 `rl serve` refuses to start without the Telegram client or with a `ROLL_SECRET` shorter than 32 characters. Set the owner too: without one, nobody can sign in while the mode is `invite`.
 
@@ -181,6 +183,18 @@ scripts/deploy.sh "$(cat .roll-previous)"
 This checks out and starts the earlier version. Its image is usually still cached. The data stays as it is. To also return the data to an earlier state, restore a snapshot, as described below.
 
 A version with an older schema cannot open an upgraded database. Rolling back across a migration fails its healthcheck, and the script starts the current version again, so the site stays up. Going back to the older schema means restoring the snapshot taken before the upgrade by hand; changes made since then are lost.
+
+Version 2 of `auth.db` only adds the three columns of [analytics](analytics.md), so this step back needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer):
+
+```sh
+docker compose stop roll
+sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
+  ALTER TABLE users DROP COLUMN analytics_consent;
+  ALTER TABLE users DROP COLUMN analytics_consent_at;
+  ALTER TABLE users DROP COLUMN analytics_id;
+  PRAGMA user_version = 1; COMMIT;"
+scripts/deploy.sh "$(cat .roll-previous)"
+```
 
 Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the owner has signed in, that catalog lives in the owner's folder, and such a version finds nothing. Going back to it means restoring the snapshot taken before the deployment that brought the sign-in. Once the new version runs, remove nginx Basic auth in `the-hub-infra`, so invited users reach `/invite/<code>`, and close `/admin-api/` there with `location /admin-api/ { return 404; }`.
 
