@@ -66,6 +66,17 @@ Python 3.12 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 - Metadata lives only in `.roll/roll.db`; never read or write `roll.toml` outside `app/workspace/legacy.py` (migration and export). Keep unknown fields in `extra` with their TOML types.
 - Changing the on-disk format needs a migration path for existing archives and an update to the docs.
 
+## Analytics
+
+`rl serve` reports usage of people who agreed: [docs/analytics.md](docs/analytics.md).
+
+- A new user-facing action in server mode: decide with the user whether it needs an event. Not every feature does.
+- Never send what a user typed or chose: only counts, fixed words and field names.
+- A new event or property goes into `EVENTS`, the table in `docs/analytics.md` and `tests/test_analytics.py`. Anything missing from `EVENTS` is dropped silently.
+- Send it after the change is saved. A refused action sends nothing.
+- Do not rename an event or change its meaning: old and new data stop being comparable. Add a new one.
+- A new kind of data needs a new consent text, and people who already agreed must be asked again. Ask the user first.
+
 ## Documentation
 
 - Update docs in the same change when CLI behavior, the database schema or the export format changes: [docs/architecture.md](docs/architecture.md), [docs/reference.md](docs/reference.md) and [docs/storage.md](docs/storage.md). Update the README when user-visible behavior changes.
