@@ -617,14 +617,9 @@ function entry(roll) {
 function browse() {
   const selects = [...filters.children];
   selects.forEach((s) => s.classList.toggle('active', Boolean(s.value)));
-  const words = query.value.toLowerCase().split(/\s+/);
-  const found = archived().filter((r) => {
-    const text = [r.name, r.camera, ...r.lenses, r.film, r.loaded_at, ...r.keywords, ...r.features].join(' ').toLowerCase();
-    return (
-      words.every((word) => text.includes(word)) &&
-      selects.every((s) => !s.value || values(r, s.name).includes(s.value))
-    );
-  });
+  const found = archived().filter(
+    (r) => matchesQuery(r, query.value) && selects.every((s) => !s.value || values(r, s.name).includes(s.value)),
+  );
   matches = found.length;
   $('#count').textContent = String(matches).padStart(2, '0');
   const groups = new Map();

@@ -87,7 +87,6 @@ sup {
   color: var(--red);
 }
 #add,
-#archive-link,
 #fridge-link,
 #equipment-link {
   white-space: nowrap;
