@@ -185,8 +185,8 @@ function nextStep(roll) {
 }
 
 const padded = (n) => (n ? String(n).padStart(2, '0') : '');
-const rollCard = (roll, step) => `<li${roll.sheet ? '' : ' class="pending"'}><a href="#${roll.id}">
-      <div class="card-head"><h2>${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
+const rollCard = (roll, step) => `<li${roll.sheet ? '' : ' class="pending"'}><a class="card" href="#${roll.id}">
+      <div class="card-head"><h2 title="${esc(roll.name)}">${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
       <p class="technical">${[roll.camera, roll.lenses.join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
       ${step ? `<p class="step">${step}</p>` : ''}</a></li>`;
 
@@ -235,14 +235,14 @@ function renderFilmStats() {
   $('#film-stats-count').textContent = padded(stats.length);
   list.innerHTML = stats.length
     ? stats
-        .map(({ film, shot, last, archived }) => `<li><div class="card-head"><h2>${esc(film.name)}</h2>
+        .map(({ film, shot, last, archived }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(film.name)}">${esc(film.name)}</h2>
         <span class="count" aria-label="${plural(shot, 'roll')} shot">${shot}</span></div>
       <p class="technical">${film.iso ? 'ISO ' + film.iso : 'ISO not set'}<b>/</b>${film.format ? esc(film.format) : 'Format not set'}</p>
       <p class="step">Last used <time>${esc(last)}</time> · ${
         archived
           ? `<a href="#" data-film="${esc(film.label)}">${plural(archived, 'roll')} in the archive</a>`
           : 'None in the archive yet'
-      }</p></li>`)
+      }</p></div></li>`)
         .join('')
     : '<li class="empty">No films shot yet. A film counts here once its roll leaves the camera.</li>';
   filterLinks(list, 'film');
@@ -321,6 +321,7 @@ function syncLenses(form, chosen = checkedLenses(form)) {
 // Only the chosen card of a list shows a form.
 function openCardForm(list, li, form) {
   const show = form.hidden;
+  const top = li.getBoundingClientRect().top;
   for (const other of list.querySelectorAll('li')) {
     other.classList.remove('open');
     other.querySelectorAll('form').forEach((f) => (f.hidden = true));
@@ -329,6 +330,7 @@ function openCardForm(list, li, form) {
   li.classList.toggle('open', show);
   const menu = li.querySelector('details');
   if (menu) menu.open = false;
+  scrollBy(0, li.getBoundingClientRect().top - top); // a form closed above must not move the chosen card
   if (show) form.elements[0].focus();
 }
 
@@ -390,8 +392,8 @@ function renderEquipment() {
   list.innerHTML = adapters.length
     ? adapters
         .map(
-          (a) => `<li><div class="card-head"><h2>${esc(a.name)}</h2></div>
-      <p class="technical">Lens side ${esc(a.lens_mount)} · camera side ${esc(a.camera_mount)}</p></li>`,
+          (a) => `<li><div class="card"><div class="card-head"><h2 title="${esc(a.name)}">${esc(a.name)}</h2></div>
+      <p class="technical">Lens side ${esc(a.lens_mount)} · camera side ${esc(a.camera_mount)}</p></div></li>`,
         )
         .join('')
     : '<li class="empty">No adapters yet. Add one when a lens needs it to fit a camera.</li>';
@@ -421,7 +423,7 @@ function cameraCard(camera, list, page = false) {
         ? ['Interchangeable lens', mount || 'mount not set'].map(esc).join(' · ')
         : 'Fixed lens';
   const li = document.createElement('li');
-  li.innerHTML = `${page ? '' : `<div class="card-head"><h2><a href="${esc(cameraLink(name))}">${esc(name)}</a></h2>
+  li.innerHTML = `<div class="card">${page ? '' : `<div class="card-head"><h2 title="${esc(name)}"><a href="${esc(cameraLink(name))}">${esc(name)}</a></h2>
         <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>`}
       <p class="technical">${lens}</p>
       ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at.slice(0, 10)) ? '' : ' · ' + esc(last.loaded_at.slice(0, 10))}` : 'No rolls yet'}</p>`}
@@ -432,7 +434,7 @@ function cameraCard(camera, list, page = false) {
             ? 'Not in the archive yet. Find its rolls in the <a href="#fridge">Fridge</a>.'
             : 'Load a film into it from the <a href="#fridge">Fridge</a>.'
       }</p>`}
-      ${menu(name, 'Edit lens type')}
+      ${menu(name, 'Edit lens type')}</div>
       <form hidden>
         <label class="check"><input name="interchangeable" type="checkbox"${interchangeable ? ' checked' : ''}>Interchangeable lens</label>
         <div class="mount">${mountField('Takes lenses of', mount || '', name)}</div>
@@ -476,8 +478,8 @@ function renderCamera() {
   lenses.innerHTML = fit.length
     ? fit
         .map(
-          ({ lens, via }) => `<li><div class="card-head"><h2>${esc(lens.label)}</h2></div>
-      <p class="technical">${esc(via ? 'Through ' + via : lens.mount)}</p></li>`,
+          ({ lens, via }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(lens.label)}">${esc(lens.label)}</h2></div>
+      <p class="technical">${esc(via ? 'Through ' + via : lens.mount)}</p></div></li>`,
         )
         .join('')
     : `<li class="empty">${camera.mount ? 'No lens with this mount or an adapter for it yet.' : 'No lens fits it yet. Choose this camera under Fits when you add or edit a lens in <a href="#equipment">Equipment</a>.'}</li>`;
@@ -501,12 +503,12 @@ function renderLenses(lenses) {
     const adapted = lens.fits.filter((f) => f.via).map((f) => `${esc(f.camera)} through ${esc(f.via)}`);
     const fits = [...direct, ...adapted].length ? 'Fits ' + [...direct, ...adapted].join(', ') : '';
     const li = document.createElement('li');
-    li.innerHTML = `<div class="card-head"><h2>${esc(lens.label)}</h2>
+    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(lens.label)}">${esc(lens.label)}</h2>
         <span class="count${own ? '' : ' none'}" aria-label="${plural(own, 'roll')}">${own}</span></div>
       <p class="technical">${lens.mount ? esc(lens.mount) : 'Mount not set'}</p>
       <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit fit to say which cameras it fits.')}</p>
       ${archivedCount ? `<p class="step"><a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a></p>` : ''}
-      ${menu(lens.label, 'Edit fit')}
+      ${menu(lens.label, 'Edit fit')}</div>
       <form hidden>
         <div class="mount">${mountField('Fits', lens.mount || '')}</div>
         <button class="primary">Save</button></form>`;
@@ -534,13 +536,13 @@ function renderShelf() {
   }
   for (const item of shelf.stock) {
     const li = document.createElement('li');
-    li.innerHTML = `<div class="card-head"><h2>${esc(item.film)}</h2>
+    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
       <span class="count" aria-label="${item.quantity} in stock">×${item.quantity}</span></div>
       ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}
       <div class="card-actions"><button class="primary" data-act="load">Load into camera</button>
         <button data-act="restock" aria-label="Add one ${esc(item.film)}">+1</button>
         <details class="menu"><summary aria-label="More for ${esc(item.film)}">•••</summary>
-          <div><button data-act="edit">Edit quantity or note</button></div></details></div>
+          <div><button data-act="edit">Edit quantity or note</button></div></details></div></div>
       <form class="load" hidden>
         <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
         <label>Date loaded<input name="loaded_at" type="date" required value="${today()}"></label>
