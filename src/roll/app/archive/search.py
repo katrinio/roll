@@ -30,8 +30,12 @@ def search_rolls_by_filters(
     )
     if not query:
         return found
-    normalized_query = normalize_text(query)
-    return [item for item in found if normalized_query in _searchable_text(item[1])]
+    words = normalize_text(query).split()
+    return [
+        item
+        for item in found
+        if all(word in _searchable_text(item[1]) for word in words)
+    ]
 
 
 def _searchable_text(roll: rolls.Roll) -> str:

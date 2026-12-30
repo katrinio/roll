@@ -618,12 +618,7 @@ function browse() {
   const selects = [...filters.children];
   selects.forEach((s) => s.classList.toggle('active', Boolean(s.value)));
   const found = archived().filter(
-    (r) =>
-      [r.name, r.camera, ...r.lenses, r.film, r.loaded_at, ...r.keywords, ...r.features]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.value.trim().toLowerCase()) &&
-      selects.every((s) => !s.value || values(r, s.name).includes(s.value)),
+    (r) => matchesQuery(r, query.value) && selects.every((s) => !s.value || values(r, s.name).includes(s.value)),
   );
   matches = found.length;
   $('#count').textContent = String(matches).padStart(2, '0');
@@ -1034,8 +1029,7 @@ confirmForm.onsubmit = (e) => {
 let searchTimer,
   searched = '';
 query.oninput = () => {
-  if (archive.hidden) location.hash = '';
-  else browse();
+  browse();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     const text = query.value.trim();
