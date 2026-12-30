@@ -11,7 +11,7 @@ Events are sent only when all of this is true:
 - The user is not the owner and not in `ROLL_ANALYTICS_EXCLUDE`. These accounts never see the question.
 - The user chose **Allow**. The footer changes the answer; a refusal works from the next request.
 
-An existing user is asked on their next visit. `analytics_started` carries the time of the consent, never the registration date, and `catalog` says whether there was anything before it: `empty` or `in_use`. Registrations are in cockpit, not in PostHog.
+An existing user is asked on their next visit. `analytics_started` carries the time of the consent, never the registration date, and `catalog` says whether there was anything before it: `empty` or `in_use`. Registrations are in cockpit, not in PostHog. Cockpit also shows each user's answer, read-only, through the [admin API](design-multi-user.md#admin-api).
 
 ## What is sent
 

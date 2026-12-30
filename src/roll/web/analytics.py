@@ -75,6 +75,12 @@ class Analytics:
             return None
         return {None: "ask", 0: "off", 1: "on"}[user.analytics_consent]
 
+    def status(self, user: accounts.User) -> str:
+        """What cockpit shows: excluded, or the answer, also while analytics is off."""
+        if user.telegram_id in self.excluded:
+            return "excluded"
+        return {None: "ask", 0: "off", 1: "on"}[user.analytics_consent]
+
     def track(self, user: accounts.User, event: str, **properties) -> None:
         """Queue an event; a thread of the SDK sends it. Never raises, never waits."""
         if self.state(user) != "on":

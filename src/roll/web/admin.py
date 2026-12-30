@@ -12,7 +12,7 @@ from hub_kit import admin
 from roll.app.workspace import accounts
 
 
-def user_view(user: accounts.User) -> admin.User:
+def user_view(user: accounts.User, analytics) -> admin.User:
     return admin.User(
         id=user.id,
         name=user.name,
@@ -22,10 +22,11 @@ def user_view(user: accounts.User) -> admin.User:
         created_at=user.created_at,
         approved_at=user.approved_at,
         disabled_at=user.disabled_at,
+        analytics=analytics.status(user),
     )
 
 
-def install(app: FastAPI, data: Path, settings) -> None:
+def install(app: FastAPI, data: Path, settings, analytics) -> None:
     def using(function):
         """function(conn, ...) as a function that opens the database itself."""
 
@@ -38,7 +39,7 @@ def install(app: FastAPI, data: Path, settings) -> None:
     def change(action):
         def run(conn, user_id: str) -> admin.User | None:
             try:
-                return user_view(action(conn, user_id))
+                return user_view(action(conn, user_id), analytics)
             except LookupError:
                 return None
 
@@ -48,10 +49,14 @@ def install(app: FastAPI, data: Path, settings) -> None:
         registration=using(accounts.registration),
         set_registration=using(accounts.set_registration),
         issue_invitation=using(accounts.issue_invitation),
-        users=using(lambda conn: [user_view(user) for user in accounts.users(conn)]),
+        users=using(
+            lambda conn: [user_view(user, analytics) for user in accounts.users(conn)]
+        ),
         approve=change(accounts.approve),
         disable=change(accounts.disable),
         enable=change(accounts.enable),
+        # Not the key alone: analytics also stays off without an owner.
+        analytics_enabled=lambda: analytics.client is not None,
     )
     app.include_router(
         admin.create_router(settings.admin_token, backend, settings.public_url)
