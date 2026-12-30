@@ -1034,8 +1034,7 @@ confirmForm.onsubmit = (e) => {
 let searchTimer,
   searched = '';
 query.oninput = () => {
-  if (archive.hidden) location.hash = '';
-  else browse();
+  browse();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     const text = query.value.trim();

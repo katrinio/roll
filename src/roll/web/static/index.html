@@ -14,9 +14,7 @@
   <script defer src="/archive.js"></script>
   <header>
     <a class="logo" href="#">Roll<span>.</span></a>
-    <label class="search"
-      ><input type="search" id="query" placeholder="Search archive" aria-label="Search archive"
-    /></label>
+    <a id="archive-link" href="#">Archive</a>
     <a id="fridge-link" href="#fridge">Fridge</a>
     <a id="equipment-link" href="#equipment">Equipment</a>
     <details class="menu" id="add-menu">
@@ -39,6 +37,9 @@
     <section id="archive">
       <div class="bar">
         <h1>Archive <sup id="count"></sup></h1>
+        <label class="search"
+          ><input type="search" id="query" placeholder="Search" aria-label="Search archive"
+        /></label>
         <nav id="filters" aria-label="Filter rolls"></nav>
         <label class="group"
           >Group by

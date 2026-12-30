@@ -87,6 +87,7 @@ sup {
   color: var(--red);
 }
 #add,
+#archive-link,
 #fridge-link,
 #equipment-link {
   white-space: nowrap;
@@ -368,7 +369,7 @@ sup {
 }
 .search {
   position: relative;
-  width: min(21vw, 265px);
+  width: 220px;
 }
 .search:before {
   content: '';
@@ -645,7 +646,8 @@ form button {
     column-gap: 2.6vw;
   }
 }
-@media (max-width: 980px) {
+/* The filters no longer fit in one row with the title and the search */
+@media (max-width: 1300px) {
   nav {
     order: 3;
     width: 100%;
@@ -656,12 +658,11 @@ form button {
     padding: 0;
     border: 0;
   }
+}
+@media (max-width: 980px) {
   .line {
     flex-wrap: wrap;
     gap: 5px 15px;
-  }
-  .search {
-    width: 32vw;
   }
 }
 @media (max-width: 720px) {
@@ -673,11 +674,8 @@ form button {
     font-size: 38px;
   }
   .search {
-    flex: 1;
-    max-width: 220px;
-  }
-  .search input {
-    font-size: 14px;
+    order: 2;
+    width: 100%;
   }
   .bar {
     margin: 30px 0 24px;
@@ -727,6 +725,12 @@ form button {
   }
   .line {
     margin-top: 12px;
+  }
+}
+/* No room in the header; the logo opens the archive too */
+@media (max-width: 520px) {
+  #archive-link {
+    display: none;
   }
 }
 
