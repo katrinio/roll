@@ -37,7 +37,7 @@ class AdminApiTests(ServerAuthCase):
         )
         self.assertEqual(
             client.get("/admin-api/settings", headers=TOKEN).json(),
-            {"registration": "closed"},
+            {"registration": "closed", "analytics_enabled": False},
         )
         client.put(
             "/admin-api/settings", json={"registration": "invite"}, headers=TOKEN

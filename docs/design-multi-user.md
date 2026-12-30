@@ -75,11 +75,13 @@ The same contract in every project that cockpit manages. `Authorization: Bearer 
 
 | Method | Effect |
 |---|---|
-| `GET /admin-api/settings` | `{registration}` |
+| `GET /admin-api/settings` | `{registration, analytics_enabled}`; `analytics_enabled` is false when the server collects nothing |
 | `PUT /admin-api/settings` | change the mode |
 | `POST /admin-api/invitations` | `{url, expires_at}`, shown once |
-| `GET /admin-api/users` | `[{id, name, username, telegram_id, email, created_at, approved_at, disabled_at}]`; roll has no email, so it is `null` |
+| `GET /admin-api/users` | `[{id, name, username, telegram_id, email, created_at, approved_at, disabled_at, analytics}]`; roll has no email, so it is `null` |
 | `POST /admin-api/users/{id}/approve`, `/disable`, `/enable` | manage access |
+
+`analytics` is read-only: `excluded` for the owner, `ROLL_ANALYTICS_EXCLUDE` and accounts without a Telegram ID, otherwise the user's answer: `on`, `off` or `ask` (not answered yet). It does not depend on `analytics_enabled`. The PostHog key, `analytics_id` and the time of the consent are never in the answer.
 
 ## Migration and recovery
 

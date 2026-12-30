@@ -248,6 +248,64 @@ class ExclusionTests(AnalyticsCase):
                 self.assertEqual(self.stub.requests, [])
 
 
+class AdminStatusTests(AnalyticsCase):
+    """What the admin API tells cockpit."""
+
+    def admin(self, path):
+        headers = {"Authorization": "Bearer admin-token"}
+        return self.client.get("/admin-api/" + path, headers=headers).json()
+
+    def test_status_is_the_answer_whether_analytics_is_on_or_off(self):
+        self.use(admin_token="admin-token")
+        with closing(accounts.connect(self.data)) as conn:
+            for number, (name, consent) in enumerate(
+                (("yes", True), ("no", False), ("new", None)), start=20
+            ):
+                user = self.user(name, number)
+                if consent is not None:
+                    accounts.set_analytics_consent(conn, user.id, consent)
+            # A stored consent does not count for an excluded account.
+            for name, telegram_id in (("owner", OWNER), ("tester", TESTER)):
+                user = self.user(name, telegram_id)
+                accounts.set_analytics_consent(conn, user.id, True)
+            user = self.user("no telegram id", 30)
+            accounts.set_analytics_consent(conn, user.id, True)
+            conn.execute("UPDATE users SET telegram_id = NULL WHERE id = ?", (user.id,))
+        expected = {
+            "yes": "on",
+            "no": "off",
+            "new": "ask",
+            "owner": "excluded",
+            "tester": "excluded",
+            "no telegram id": "excluded",
+        }
+        for changes, enabled, statuses in (
+            ({}, True, expected),
+            (dict(posthog_key=""), False, expected),
+            # Without an owner nobody can tell their account from the others.
+            (dict(owner_id=None), False, expected | {"owner": "on"}),
+        ):
+            with self.subTest(changes):
+                self.use(admin_token="admin-token", **changes)
+                self.assertIs(self.admin("settings")["analytics_enabled"], enabled)
+                users = self.admin("users")
+                self.assertEqual({u["name"]: u["analytics"] for u in users}, statuses)
+        self.assertEqual(self.sent(), [])
+
+    def test_the_answer_carries_no_key_id_or_time_of_consent(self):
+        self.use(admin_token="admin-token")
+        user = self.user(allow=True)
+        [answer] = self.admin("users")
+        self.assertEqual(
+            set(answer),
+            {"id", "name", "username", "telegram_id", "email", "created_at"}
+            | {"approved_at", "disabled_at", "analytics"},
+        )
+        text = json.dumps([answer, self.admin("settings")])
+        self.assertNotIn(user.analytics_id, text)
+        self.assertNotIn("phc_test", text)
+
+
 class EventTests(AnalyticsCase):
     def test_each_action_reports_its_event_once(self):
         user = self.user(allow=True)

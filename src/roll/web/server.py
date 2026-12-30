@@ -621,7 +621,7 @@ def create_app(root: Path, port: int, settings=None):
         from roll.web import admin
 
         auth.install(app, root, settings, mount_assets(app), analytics)
-        admin.install(app, root, settings)
+        admin.install(app, root, settings, analytics)
         return app
 
     @app.post("/api/rolls/{roll_id}/scans")
