@@ -18,7 +18,10 @@ SCHEMA = "accounts_schema"
 LATEST = db.migrations(SCHEMA)[-1][0]
 MODES = ("open", "invite", "closed")
 INVITATION_LIFETIME = timedelta(days=1)
-FIELDS = "id, telegram_sub, telegram_id, name, username, created_at, approved_at, disabled_at"
+FIELDS = (
+    "id, telegram_sub, telegram_id, name, username, created_at, approved_at, disabled_at, "
+    "analytics_consent, analytics_id"
+)
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,8 @@ class User:
     created_at: str
     approved_at: str | None
     disabled_at: str | None
+    analytics_consent: int | None  # None: not asked yet
+    analytics_id: str | None
 
     @property
     def active(self) -> bool:
@@ -217,6 +222,27 @@ def disable(conn: sqlite3.Connection, user_id: str) -> User:
 
 def enable(conn: sqlite3.Connection, user_id: str) -> User:
     return _set(conn, user_id, "disabled_at = NULL")
+
+
+def set_analytics_consent(
+    conn: sqlite3.Connection, user_id: str, allow: bool
+) -> tuple[User, bool]:
+    """Returns the user and whether they agreed for the first time. The id outlives a refusal."""
+    with transaction(conn):
+        user = get(conn, user_id)
+        if user is None:
+            raise LookupError(user_id)
+        first = allow and user.analytics_id is None
+        user = _set(
+            conn,
+            user_id,
+            "analytics_consent = ?, analytics_consent_at = ?, "
+            "analytics_id = coalesce(analytics_id, ?)",
+            int(allow),
+            db.now(),
+            str(uuid.uuid4()) if first else None,
+        )
+    return user, first
 
 
 _archives = threading.Lock()

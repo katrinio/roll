@@ -1,0 +1,97 @@
+# Analytics
+
+`rl serve` can report which features people use to PostHog Cloud in the EU. The CLI and `rl web` never report anything. Code: `src/roll/web/analytics.py`.
+
+## Who is counted
+
+Events are sent only when all of this is true:
+
+- `ROLL_POSTHOG_KEY` is set. Without it analytics is off and nobody is asked.
+- `ROLL_OWNER_TELEGRAM_ID` is set. Without it the owner could not be left out, so analytics stays off and the log says so.
+- The user is not the owner and not in `ROLL_ANALYTICS_EXCLUDE`. These accounts never see the question.
+- The user chose **Allow**. The footer changes the answer; a refusal works from the next request.
+
+An existing user is asked on their next visit. `analytics_started` carries the time of the consent, never the registration date, and `catalog` says whether there was anything before it: `empty` or `in_use`. Registrations are in cockpit, not in PostHog.
+
+## What is sent
+
+The server sends every event, after the change is saved. The browser talks only to Roll and reports what the server cannot see through `POST /api/usage`, which accepts fixed words only. There is no PostHog script, autocapture, session replay or cookie.
+
+| Event | When | Properties |
+|---|---|---|
+| `analytics_started` | first consent | `catalog`: empty, in_use; `rolls_total` |
+| `visit_started` | consent, or the first request after 30 minutes without one or after a restart of Roll | |
+| `signed_in` | Telegram sign-in of a user who agreed earlier | |
+| `equipment_added`, `equipment_edited` | Equipment forms | `kind`: camera, lens, adapter |
+| `film_stocked` | film added to the fridge | `quantity`; `method`: form, plus_one |
+| `stock_edited` | quantity or note changed | `fields`: names only |
+| `roll_created` | a film loaded, or a sheet imported | `method`: stock, manual, import; `new_camera`; `lenses_count`; `rolls_total` |
+| `roll_status_changed` | status button, or a sheet added to a loaded roll | `to`; `trigger`: button, sheet |
+| `roll_edited` | roll form or tag buttons | `fields`: names only; `place`: form, tags |
+| `sheet_prepared` | the browser has read the scans | `outcome`: ready, no_files, unreadable, too_large; `format`: jpeg, tiff, mixed |
+| `contact_sheet_saved` | sheet stored | `method`: import, attach, replace |
+| `section_opened` | a page opened, also by Roll after a roll is created | `section` |
+| `archive_searched` | typing stopped for 2 seconds, or a filter or group chosen | `tool`; `field`; `found` |
+
+- An import sends `roll_created` and `contact_sheet_saved`. `too_large` comes at saving, after `ready`.
+- `rolls_total` counts rolls, not stock, and includes rolls made before the consent. It is also kept on the person.
+- `distinct_id` is `analytics_id`, a random UUID made at the first consent. It is not the user's id.
+- `EVENTS` lists every event and property; the last step before sending drops the rest, including the operating system and Python version the SDK adds. A new property must be added there and to the table.
+- `$geoip_disable` is set on every event, and PostHog sees the address of the server only.
+- Never sent: names, Telegram IDs, films, cameras, lenses, tags, notes, dates of rolls, file names, search text, chosen filter values, addresses of pages, error texts.
+
+The data is pseudonymous, not anonymous: with a few users the times alone can tell who it was. PostHog keeps events for a year on the free plan. The person profile (`analytics_id` and `rolls_total`) has no term: it stays, also after a refusal, until the owner [deletes it](#delete-a-users-data). The consent panel says both.
+
+PostHog being slow or down does not delay Roll. Events wait in memory, are tried twice and then dropped. A stop waits for them up to 3 seconds.
+
+## Check it with a test account
+
+1. Leave the test account out of `ROLL_ANALYTICS_EXCLUDE`, sign in with it and choose **Allow**.
+2. Use Roll and compare **Activity** in PostHog with the table above.
+3. Delete that person with their events, add the Telegram ID to `ROLL_ANALYTICS_EXCLUDE` and restart the deployed version with it, in `/home/katrin/projects/roll`: `ROLL_TAG="$(cat .roll-current)" scripts/compose.sh up -d --no-build roll`.
+4. Reload Roll: the footer no longer mentions analytics, and nothing new arrives.
+
+## Delete a user's data
+
+On the VPS, find the id, delete the person **with events** in PostHog, then forget the id. A deleted id must not be used again; a new consent makes a new one.
+
+```sh
+sqlite3 /srv/data/roll/auth.db "SELECT analytics_id FROM users WHERE username = '<name>';"
+sqlite3 /srv/data/roll/auth.db "UPDATE users SET analytics_consent = 0, analytics_id = NULL WHERE username = '<name>';"
+```
+
+## Queries
+
+With a handful of users, read the events of each person and absolute numbers, not percentages. For the SQL editor of PostHog:
+
+```sql
+-- People: the last visit, how often, how many rolls
+SELECT person_id, max(timestamp) AS last_seen, countIf(event = 'visit_started') AS visits,
+       argMax(event, timestamp) AS last_event, any(person.properties.rolls_total) AS rolls
+FROM events GROUP BY person_id ORDER BY last_seen DESC
+```
+
+```sql
+-- Visits in weeks 0, 1, 2, 4 and 8 after the consent
+SELECT person_id, countIf(week = 0) AS w0, countIf(week = 1) AS w1, countIf(week = 2) AS w2,
+       countIf(week = 4) AS w4, countIf(week = 8) AS w8
+FROM (
+  SELECT e.person_id AS person_id, intDiv(dateDiff('day', s.started, e.timestamp), 7) AS week
+  FROM events AS e
+  JOIN (SELECT person_id, min(timestamp) AS started FROM events
+        WHERE event = 'analytics_started' GROUP BY person_id) AS s ON s.person_id = e.person_id
+  WHERE e.event = 'visit_started'
+) GROUP BY person_id
+```
+
+```sql
+-- Use of features: people and times
+SELECT event, uniq(person_id) AS people, count() AS times FROM events GROUP BY event ORDER BY people DESC, times DESC
+```
+
+```sql
+-- The first time of each step, per person
+SELECT person_id, event, min(timestamp) AS first_time FROM events
+WHERE event IN ('analytics_started', 'equipment_added', 'film_stocked', 'roll_created', 'sheet_prepared', 'contact_sheet_saved')
+GROUP BY person_id, event ORDER BY person_id, first_time
+```

@@ -13,6 +13,8 @@ const source = $('#source'),
   confirmForm = $('#confirm');
 let rolls = [],
   remote = false, // rl serve: contact sheets are made in the browser, scans stay local
+  analytics = null, // rl serve: ask, on or off; null when there is nothing to ask
+  matches = 0, // rolls the archive shows now
   shelfReady = false, // the camera page says "not found" only once equipment has arrived
   scanSet,
   ticket,
@@ -56,6 +58,18 @@ async function api(path, data) {
     throw error;
   }
   return result;
+}
+
+// Reports what only the browser sees, and only if the user allowed it. Fixed words, never what
+// was typed or chosen: the server refuses anything else. A failure is nobody's concern.
+function track(event, values) {
+  if (analytics !== 'on') return;
+  fetch('/api/usage', {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json', 'X-Roll': '1' },
+    body: JSON.stringify({ event, ...values }),
+  }).catch(() => {});
 }
 
 async function run(button, action) {
@@ -238,6 +252,7 @@ function renderFilmStats() {
 function filterLinks(list, key) {
   for (const link of list.querySelectorAll(`[data-${key}]`))
     link.onclick = () => {
+      track('archive_searched', { tool: 'filter', field: key, found: true }); // the link counts its rolls
       query.value = '';
       for (const select of filters.children) select.value = select.name === key ? link.dataset[key] : '';
     };
@@ -608,7 +623,8 @@ function browse() {
         .includes(query.value.trim().toLowerCase()) &&
       selects.every((s) => !s.value || values(r, s.name).includes(s.value)),
   );
-  $('#count').textContent = String(found.length).padStart(2, '0');
+  matches = found.length;
+  $('#count').textContent = String(matches).padStart(2, '0');
   const groups = new Map();
   for (const roll of found) {
     const keys = group.value ? values(roll, group.value) : [''];
@@ -823,6 +839,8 @@ function route() {
     !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden;
   $('#add-menu').open = false;
   notify(archive.hidden ? '' : warnings.join(' '));
+  const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : { fridge: id, equipment: id, new: id, add: 'import' }[id];
+  if (section) track('section_opened', { section });
   if (roll) showRoll(roll);
   else if (!fridgeView.hidden) {
     renderRolls();
@@ -944,7 +962,10 @@ async function readSelection(fileList, status) {
   reading?.abort();
   const controller = (reading = new AbortController());
   const files = sheetScans(fileList);
-  if (!files.length) throw Error('No JPEG or TIFF scans in this selection.');
+  if (!files.length) {
+    if (fileList.length) track('sheet_prepared', { outcome: 'no_files' });
+    throw Error('No JPEG or TIFF scans in this selection.');
+  }
   const { thumbs, skipped, unconverted } = await sheetThumbs(
     files,
     (i, n) => (status.textContent = `Reading scan ${i + 1} of ${n}…`),
@@ -952,6 +973,11 @@ async function readSelection(fileList, status) {
   );
   // A big JPEG cannot be stopped midway; its result must not replace the newer selection.
   if (controller.signal.aborted) throw new DOMException('The selection was replaced.', 'AbortError');
+  const tiffs = files.filter(isTiff).length;
+  track('sheet_prepared', {
+    outcome: thumbs.length ? 'ready' : 'unreadable',
+    format: !tiffs ? 'jpeg' : tiffs === files.length ? 'tiff' : 'mixed',
+  });
   if (!thumbs.length) throw Error('No readable scans. ' + (skipped.length ? 'Unreadable: ' + skipped.join(', ') : 'Check the files.'));
   status.textContent =
     `${thumbs.length} scans · They stay on this computer` +
@@ -1002,11 +1028,41 @@ confirmForm.onsubmit = (e) => {
     location.replace('#' + roll.id);
   });
 };
+// A search counts once typing has stopped, not on every key.
+let searchTimer,
+  searched = '';
 query.oninput = () => {
   if (archive.hidden) location.hash = '';
   else browse();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    const text = query.value.trim();
+    if (text && text !== searched) track('archive_searched', { tool: 'search', found: matches > 0 });
+    searched = text;
+  }, 2000);
 };
-filters.onchange = group.onchange = browse;
+filters.onchange = group.onchange = ({ target }) => {
+  browse();
+  if (!target.value) return;
+  const grouped = target === group;
+  // The name of the field: for a filter never its value.
+  track('archive_searched', { tool: grouped ? 'group' : 'filter', field: grouped ? group.value : target.name, found: matches > 0 });
+};
+function showAnalytics() {
+  $('#consent').hidden = analytics !== 'ask';
+  $('#usage').hidden = !analytics;
+  $('#usage button').textContent = analytics === 'on' ? 'on' : 'off';
+}
+$('#usage button').onclick = () => {
+  $('#consent').hidden = false;
+  $('#consent-title').focus();
+};
+for (const button of document.querySelectorAll('#consent button'))
+  button.onclick = () =>
+    run(button, async () => {
+      ({ analytics } = await api('analytics', { allow: button.value === 'yes' }));
+      showAnalytics();
+    });
 window.onhashchange = route;
 document.addEventListener('input', (e) => {
   if (e.target.name === 'camera' && e.target.form?.querySelector('.lenses')) syncLenses(e.target.form);
@@ -1015,7 +1071,8 @@ document.addEventListener('input', (e) => {
 loadShelf().catch((error) => notify(error.message));
 api('rolls')
   .then((data) => {
-    ({ rolls, root, warnings, remote } = data);
+    ({ rolls, root, warnings, remote, analytics } = data);
+    showAnalytics();
     source.hidden = remote;
     $('#logout').hidden = !remote;
     $('#files').hidden = !remote;

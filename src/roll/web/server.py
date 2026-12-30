@@ -8,9 +8,9 @@ import subprocess
 import sys
 import webbrowser
 from pathlib import Path
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from threading import Lock
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -166,6 +166,32 @@ class NewSheetRoll(SheetUpload, FilmChoice):
     lenses: list[str] = []
 
 
+class Consent(BaseModel):
+    allow: bool
+
+
+# What only the browser knows. Fixed words: a search text or a file name does not fit in.
+class SheetPrepared(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: Literal["sheet_prepared"]
+    outcome: Literal["ready", "no_files", "unreadable", "too_large"]
+    format: Literal["jpeg", "tiff", "mixed"] | None = None
+
+
+class SectionOpened(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: Literal["section_opened"]
+    section: Literal["fridge", "equipment", "camera", "roll", "new", "import"]
+
+
+class ArchiveSearched(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: Literal["archive_searched"]
+    tool: Literal["search", "filter", "group"]
+    field: Literal["loaded_at", "film", "camera", "lenses", "keywords"] | None = None
+    found: bool
+
+
 class Confirm(FilmChoice):
     ticket: str
     name: str
@@ -193,16 +219,26 @@ def create_app(root: Path, port: int, settings=None):
     """settings (roll.web.auth.Settings) turn on the server mode of rl serve.
 
     root is then the data folder with auth.db and a catalog per user, and server paths are out of reach."""
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     remote = settings is not None
     if remote:
         from roll.web import auth
+        from roll.web.analytics import Analytics
+
+        analytics = Analytics(settings)
 
         url = urlsplit(settings.public_url)
         host, origin = url.netloc, f"{url.scheme}://{url.netloc}"
     else:
         host = f"127.0.0.1:{port}"
         origin = f"http://{host}"
+
+    @asynccontextmanager
+    async def lifespan(_):
+        yield
+        if remote:  # not atexit: uvicorn ends the process with the signal it got
+            await run_in_threadpool(analytics.close)
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     lock = Lock()
     pending = {}
 
@@ -213,6 +249,21 @@ def create_app(root: Path, port: int, settings=None):
 
     def connect(root):
         return closing(db.connect(root))
+
+    def track(request: Request, event: str, **properties):
+        """Report what a route has saved; rl web reports nothing."""
+        if remote:
+            analytics.track(request.state.user, event, **properties)
+
+    def roll_facts(conn, body):
+        # Read before the roll is saved: a failure here must not follow a commit.
+        if not remote:
+            return {}
+        return dict(
+            new_camera=dictionaries.find(conn, "cameras", body.camera) is None,
+            lenses_count=len(body.lenses),
+            rolls_total=len(rolls.list_all(conn)) + 1,
+        )
 
     def shelf(conn):
         return dict(
@@ -281,9 +332,13 @@ def create_app(root: Path, port: int, settings=None):
                 if path == "/":
                     return RedirectResponse("/login", 303)
                 return JSONResponse({"detail": "Sign in again."}, 401)
+            request.state.user = user
             request.state.root = await run_in_threadpool(
                 accounts.archive, root, user, auth.is_owner(settings, user)
             )
+            # The answer to the consent question is not a visit: it may be a refusal.
+            if path.startswith("/api/") and path != "/api/analytics":
+                analytics.visit(user)
         try:
             response = await call_next(request)
         except (ArchiveBusy, stock.StockGone, stock.StockChanged) as exc:
@@ -320,11 +375,15 @@ def create_app(root: Path, port: int, settings=None):
         return dict(status="ok")
 
     @app.get("/api/rolls")
-    def archive(root: Root):
+    def archive(request: Request, root: Root):
         with connect(root) as conn:
             items = [view(root, roll) for roll in rolls.list_all(conn)]
         return dict(
-            rolls=items, warnings=[], root=None if remote else str(root), remote=remote
+            rolls=items,
+            warnings=[],
+            root=None if remote else str(root),
+            remote=remote,
+            analytics=analytics.state(request.state.user) if remote else None,
         )
 
     @app.get("/api/sheet/{roll_id}")
@@ -336,20 +395,23 @@ def create_app(root: Path, port: int, settings=None):
         return FileResponse(image, media_type="image/jpeg")
 
     @app.post("/api/tags/{roll_id}")
-    def tags(roll_id: str, tag: Tag, root: Root):
+    def tags(roll_id: str, tag: Tag, request: Request, root: Root):
         with connect(root) as conn:
-            return view(root, edit_tags(conn, roll_id, tag.value, tag.remove))
+            roll = edit_tags(conn, roll_id, tag.value, tag.remove)
+        track(request, "roll_edited", fields=["keywords"], place="tags")
+        return view(root, roll)
 
     @app.post("/api/rolls")
-    def new_roll(body: NewRoll, root: Root):
+    def new_roll(body: NewRoll, request: Request, root: Root):
         with connect(root) as conn:
             values = body.model_dump(exclude={"film_iso", "film_format"})
-            return view(
-                root, rolls.create(conn, **{**values, "film": picked(conn, body)})
-            )
+            facts = roll_facts(conn, body)
+            roll = rolls.create(conn, **{**values, "film": picked(conn, body)})
+        track(request, "roll_created", method="manual", **facts)
+        return view(root, roll)
 
     @app.post("/api/rolls/{roll_id}")
-    def change_roll(roll_id: str, body: RollEdit, root: Root):
+    def change_roll(roll_id: str, body: RollEdit, request: Request, root: Root):
         with connect(root) as conn:
             changes = body.model_dump(exclude_unset=True)
             iso, format = (
@@ -358,14 +420,17 @@ def create_app(root: Path, port: int, settings=None):
             )
             if "film" in changes:
                 changes["film"] = films.pick(conn, changes["film"], iso, format)
-            return view(
-                root, edit_roll(conn, root, roll_id, changes, refresh=not remote)
-            )
+            fields = sorted(name for name in changes if not name.endswith("_seen"))
+            roll = edit_roll(conn, root, roll_id, changes, refresh=not remote)
+        if fields:
+            track(request, "roll_edited", fields=fields, place="form")
+        return view(root, roll)
 
     @app.post("/api/rolls/{roll_id}/status")
-    def change_status(roll_id: str, body: Status, root: Root):
+    def change_status(roll_id: str, body: Status, request: Request, root: Root):
         with connect(root) as conn:
             roll = rolls.set_status(conn, roll_id, body.status)
+        track(request, "roll_status_changed", to=roll.status, trigger="button")
         if not remote:
             refresh_sheet(root, roll)
         return view(root, roll)
@@ -376,13 +441,14 @@ def create_app(root: Path, port: int, settings=None):
             return shelf(conn)
 
     @app.post("/api/stock")
-    def add_stock(body: NewStock, root: Root):
+    def add_stock(body: NewStock, request: Request, root: Root):
         with connect(root) as conn:
             stock.add(conn, picked(conn, body), body.quantity, body.comment)
+            track(request, "film_stocked", quantity=body.quantity, method="form")
             return shelf(conn)
 
     @app.post("/api/cameras")
-    def add_camera(body: NewCamera, root: Root):
+    def add_camera(body: NewCamera, request: Request, root: Root):
         with connect(root) as conn:
             with transaction(conn):
                 if body.new and dictionaries.find(conn, "cameras", body.name):
@@ -400,10 +466,12 @@ def create_app(root: Path, port: int, settings=None):
                         interchangeable=body.interchangeable,
                         mount=body.mount if body.interchangeable else None,
                     )
+            event = "equipment_added" if body.new else "equipment_edited"
+            track(request, event, kind="camera")
             return shelf(conn)
 
     @app.post("/api/lenses")
-    def add_lens(body: NewLens, root: Root):
+    def add_lens(body: NewLens, request: Request, root: Root):
         with connect(root) as conn:
             # One transaction: a refused duplicate leaves the camera as it was.
             with transaction(conn):
@@ -415,27 +483,30 @@ def create_app(root: Path, port: int, settings=None):
                 equipment.ensure_lens(
                     conn, body.name, body.focal, body.aperture, mount, new=True
                 )
+            track(request, "equipment_added", kind="lens")
             return shelf(conn)
 
     @app.post("/api/lenses/mount")
-    def lens_mount(body: LensMount, root: Root):
+    def lens_mount(body: LensMount, request: Request, root: Root):
         with connect(root) as conn:
             if body.with_camera:
                 equipment.fit_lens(conn, body.lens, body.with_camera)
             else:
                 equipment.set_lens_mount(conn, body.lens, body.mount)
+            track(request, "equipment_edited", kind="lens")
             return shelf(conn)
 
     @app.post("/api/adapters")
-    def add_adapter(body: NewAdapter, root: Root):
+    def add_adapter(body: NewAdapter, request: Request, root: Root):
         with connect(root) as conn:
             equipment.ensure_adapter(
                 conn, body.lens_mount, body.camera_mount, body.name, new=True
             )
+            track(request, "equipment_added", kind="adapter")
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}")
-    def change_stock(item_id: int, body: StockEdit, root: Root):
+    def change_stock(item_id: int, body: StockEdit, request: Request, root: Root):
         with connect(root) as conn:
             with transaction(conn):
                 if body.restock is not None:
@@ -446,11 +517,17 @@ def create_app(root: Path, port: int, settings=None):
                     stock.set_quantity(conn, item_id, body.quantity, body.expected)
                 if "comment" in body.model_fields_set:
                     stock.set_comment(conn, item_id, body.comment)
+            if body.restock is not None:
+                track(request, "film_stocked", quantity=body.restock, method="plus_one")
+            fields = sorted(body.model_fields_set & {"quantity", "comment"})
+            if fields:
+                track(request, "stock_edited", fields=fields)
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}/load")
-    def load(item_id: int, body: Load, root: Root):
+    def load(item_id: int, body: Load, request: Request, root: Root):
         with connect(root) as conn:
+            facts = roll_facts(conn, body)
             roll = rolls.load_from_stock(
                 conn,
                 item_id,
@@ -460,43 +537,90 @@ def create_app(root: Path, port: int, settings=None):
                 comment=None if body.keep_comment else "",
                 lenses=body.lenses,
             )
-            return view(root, roll)
+        track(request, "roll_created", method="stock", **facts)
+        return view(root, roll)
 
     if remote:
+        data_root = root
+
+        @app.post("/api/analytics")
+        def analytics_consent(body: Consent, request: Request, root: Root):
+            user = request.state.user
+            if not analytics.offered(user):
+                raise HTTPException(404, "Analytics is off.")
+            with connect(root) as conn:
+                total = len(rolls.list_all(conn))
+                used = total or any(
+                    items(conn)
+                    for items in (
+                        stock.items,
+                        equipment.cameras,
+                        equipment.lenses,
+                        equipment.adapters,
+                    )
+                )
+            with closing(accounts.connect(data_root)) as conn:
+                user, first = accounts.set_analytics_consent(conn, user.id, body.allow)
+            if first:
+                # Dated now. What came before stays unknown: in_use says there was something.
+                analytics.track(
+                    user,
+                    "analytics_started",
+                    catalog="in_use" if used else "empty",
+                    rolls_total=total,
+                )
+            analytics.visit(user)
+            return dict(analytics=analytics.state(user))
+
+        @app.post("/api/usage")
+        def usage(
+            body: Annotated[
+                SheetPrepared | SectionOpened | ArchiveSearched,
+                Field(discriminator="event"),
+            ],
+            request: Request,
+        ):
+            track(request, **body.model_dump(exclude_none=True))
+            return {}
 
         @app.post("/api/rolls/{roll_id}/sheet")
-        def upload_sheet(roll_id: str, body: SheetUpload, root: Root):
+        def upload_sheet(roll_id: str, body: SheetUpload, request: Request, root: Root):
             data = base64.b64decode(body.image, validate=True)
             with connect(root) as conn:
-                return view(
-                    root,
-                    server_catalog.store(
-                        conn, root, data, lambda c: server_catalog.processed(c, roll_id)
-                    ),
+                before = rolls.get(conn, roll_id)
+                replaced = server_catalog.sheet_file(root, roll_id).is_file()
+                roll = server_catalog.store(
+                    conn, root, data, lambda c: server_catalog.processed(c, roll_id)
                 )
+            if roll.status != before.status:
+                track(request, "roll_status_changed", to=roll.status, trigger="sheet")
+            method = "replace" if replaced else "attach"
+            track(request, "contact_sheet_saved", method=method)
+            return view(root, roll)
 
         @app.post("/api/import")
-        def import_sheet(body: NewSheetRoll, root: Root):
+        def import_sheet(body: NewSheetRoll, request: Request, root: Root):
             data = base64.b64decode(body.image, validate=True)
             fields = body.model_dump(include={"name", "loaded_at", "camera", "lenses"})
             tags = [tag for tag in body.tags.split(",") if tag.strip()]
             with connect(root) as conn:
                 fields["film"] = picked(conn, body)
-                return view(
+                facts = roll_facts(conn, body)
+                roll = server_catalog.store(
+                    conn,
                     root,
-                    server_catalog.store(
-                        conn,
-                        root,
-                        data,
-                        lambda c: rolls.create(
-                            c, status="processed", keywords=tags, **fields
-                        ),
+                    data,
+                    lambda c: rolls.create(
+                        c, status="processed", keywords=tags, **fields
                     ),
                 )
+            track(request, "roll_created", method="import", **facts)
+            track(request, "contact_sheet_saved", method="import")
+            return view(root, roll)
 
         from roll.web import admin
 
-        auth.install(app, root, settings, mount_assets(app))
+        auth.install(app, root, settings, mount_assets(app), analytics)
         admin.install(app, root, settings)
         return app
 

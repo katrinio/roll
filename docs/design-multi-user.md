@@ -40,7 +40,7 @@ flowchart LR
 
 | Table | Fields | Rules |
 |---|---|---|
-| `users` | `id`, `telegram_sub`, `telegram_id`, `name`, `username`, `created_at`, `approved_at`, `disabled_at` | `id` is a UUID and names the archive folder, so it is never reused. `telegram_sub` and `telegram_id` are unique. Active means approved and not disabled. |
+| `users` | `id`, `telegram_sub`, `telegram_id`, `name`, `username`, `created_at`, `approved_at`, `disabled_at`, `analytics_consent`, `analytics_consent_at`, `analytics_id` | `id` is a UUID and names the archive folder, so it is never reused. `telegram_sub` and `telegram_id` are unique. Active means approved and not disabled. The last three belong to [analytics](analytics.md). |
 | `invitations` | `digest`, `expires_at` | SHA-256 of the code only. One day, one use. Expired rows are deleted when a new code is issued. |
 | `settings` | `registration` | One row: `open`, `invite` or `closed`; `invite` by default. |
 

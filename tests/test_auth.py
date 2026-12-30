@@ -134,6 +134,26 @@ class LoginTests(ServerAuthCase):
             with self.assertRaisesRegex(ValueError, "32 characters"):
                 auth.Settings.from_env(PUBLIC)
 
+    def test_analytics_settings_are_off_by_default(self):
+        env = dict(
+            ROLL_SECRET="s" * 32,
+            ROLL_TELEGRAM_CLIENT_ID="1",
+            ROLL_TELEGRAM_CLIENT_SECRET="x",
+        )
+        with patch.dict(os.environ, env, clear=True):
+            settings = auth.Settings.from_env(PUBLIC)
+        self.assertEqual((settings.posthog_key, settings.analytics_exclude), ("", ()))
+        env |= dict(ROLL_POSTHOG_KEY=" phc_x ", ROLL_ANALYTICS_EXCLUDE="5, 6,")
+        with patch.dict(os.environ, env, clear=True):
+            settings = auth.Settings.from_env(PUBLIC)
+        self.assertEqual(
+            (settings.posthog_key, settings.analytics_exclude), ("phc_x", (5, 6))
+        )
+        env |= dict(ROLL_ANALYTICS_EXCLUDE="5,@tester")
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(ValueError, "ROLL_ANALYTICS_EXCLUDE"):
+                auth.Settings.from_env(PUBLIC)
+
 
 class IsolationTests(ServerAuthCase):
     def test_users_see_only_their_own_rolls_and_a_disabled_user_is_out(self):
