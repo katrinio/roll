@@ -831,4 +831,6 @@ def serve_remote(root: Path, port: int, public_url: str):
         host="0.0.0.0",
         port=port,
         proxy_headers=False,
+        # It writes whole addresses: invitation codes and the OAuth code and state.
+        access_log=False,
     )
