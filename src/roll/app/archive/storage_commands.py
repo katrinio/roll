@@ -117,12 +117,7 @@ def scans(path: Path | None) -> None:
         pass
     if path is None or roll.status == "failed":
         return
-    try:
-        complete = sheets.is_current(folder, sheets.Settings())
-    except OSError:
-        complete = False  # already reported
     with closing(db.connect(archive)) as conn:
-        if complete:
-            roll = rolls.finish(conn, roll.id)[0]
-    message = Msg.SCANS_ARCHIVED if complete else Msg.SCANS_NO_SHEET
-    typer.echo(str(message).format(status=roll.status))
+        done = sheets.finish(conn, roll.id, folder)
+    message = Msg.SCANS_ARCHIVED if done else Msg.SCANS_NO_SHEET
+    typer.echo(str(message).format(status=(done or roll).status))

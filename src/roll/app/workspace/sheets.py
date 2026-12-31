@@ -121,6 +121,17 @@ def is_current(folder: Path, settings: Settings) -> bool:
     return bool(state and state.photos and not needs_update(folder, state, False))
 
 
+def finish(conn, roll_id: str, folder: Path | None) -> rolls.Roll | None:
+    """The user added scans or asked for the sheet: a complete sheet of exactly the scans in
+    the folder archives the roll. None: there is no such sheet, and the status stays."""
+    try:
+        if folder is None or not is_current(folder, Settings()):
+            return None
+    except (OSError, ValueError):
+        return None
+    return rolls.finish(conn, roll_id)[0]
+
+
 def thumbnail(path: Path, size: tuple[int, int]) -> Image.Image:
     with Image.open(path, formats=["JPEG", "PNG", "TIFF"]) as photo:
         photo.draft("RGB", (min(size), min(size)))

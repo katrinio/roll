@@ -46,7 +46,6 @@ from roll.app.workspace import (
 from roll.app.workspace.db import transaction
 from roll.app.workspace.lock import ArchiveBusy
 from roll.app.workspace.statuses import allowed
-from roll.messages import Storage
 
 
 log = logging.getLogger(__name__)
@@ -506,22 +505,7 @@ def create_app(root: Path, port: int, settings=None):
     @app.post("/api/cameras")
     def add_camera(body: NewCamera, request: Request, root: Root):
         with connect(root) as conn:
-            with transaction(conn):
-                if body.new and dictionaries.find(conn, "cameras", body.name):
-                    raise ValueError(
-                        str(Storage.EQUIPMENT_EXISTS).format(value=body.name)
-                    )
-                if body.with_camera and body.interchangeable is not False:
-                    equipment.share_lenses(conn, body.name, body.with_camera)
-                elif body.interchangeable is None:
-                    dictionaries.ensure(conn, "cameras", body.name)
-                else:
-                    equipment.set_camera(
-                        conn,
-                        body.name,
-                        interchangeable=body.interchangeable,
-                        mount=body.mount if body.interchangeable else None,
-                    )
+            equipment.save_camera(conn, **body.model_dump())
             event = "equipment_added" if body.new else "equipment_edited"
             track(request, event, kind="camera")
             return shelf(conn)
