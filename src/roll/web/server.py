@@ -1,6 +1,7 @@
 import base64
 from dataclasses import asdict
 import io
+import logging
 import secrets
 import sqlite3
 import socket
@@ -45,6 +46,7 @@ from roll.app.workspace.lock import ArchiveBusy
 from roll.messages import Storage
 
 
+log = logging.getLogger(__name__)
 # A base64 contact sheet at the size limit plus room for the other fields.
 MAX_BODY = server_catalog.MAX_SHEET_BYTES * 4 // 3 + 2**16
 
@@ -359,10 +361,14 @@ def create_app(root: Path, port: int, settings=None):
             return JSONResponse(
                 {"detail": "Roll not found.", "reason": "conflict"}, 404
             )
-        except (OSError, ValueError, sqlite3.Error) as exc:
-            # Refused input is a ValueError; the others are a failing disk or database.
-            reason = "validation" if isinstance(exc, ValueError) else "server"
-            return JSONResponse({"detail": str(exc), "reason": reason}, 400)
+        except ValueError as exc:
+            return JSONResponse({"detail": str(exc), "reason": "validation"}, 400)
+        except (OSError, sqlite3.Error) as exc:
+            detail = str(exc)
+            if remote:  # the text may name a path of the server and the user's id
+                log.error("%s %s failed", request.method, path, exc_info=exc)
+                detail = "The server could not do this. Try again."
+            return JSONResponse({"detail": detail, "reason": "server"}, 400)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
         )

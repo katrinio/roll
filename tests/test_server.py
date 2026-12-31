@@ -75,6 +75,20 @@ class ServerCase(unittest.TestCase):
 
 
 class ServerModeTests(ServerCase):
+    def test_a_failing_disk_is_logged_and_not_described_to_the_user(self):
+        roll_id = self.new_roll().json()["id"]
+        sheets = server_catalog.folder(self.root)
+        sheets.rename(sheets.with_name("moved"))
+        sheets.touch()  # a file in place of the folder
+        with self.assertLogs("roll.web.server", "ERROR") as logged:
+            answer = self.attach(roll_id, jpeg("blue"))
+        self.assertEqual(answer.status_code, 400)
+        self.assertEqual(
+            answer.json(),
+            {"detail": "The server could not do this. Try again.", "reason": "server"},
+        )
+        self.assertIn(str(sheets), logged.output[0])
+
     def test_public_host_origin_and_no_server_paths(self):
         listed = self.client.get("/api/rolls").json()
         self.assertEqual((listed["remote"], listed["root"]), (True, None))

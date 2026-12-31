@@ -66,6 +66,13 @@ class WebCase(unittest.TestCase):
 
 
 class WebTests(WebCase):
+    def test_a_missing_database_is_named_on_your_own_computer(self):
+        path = db.db_path(self.root)
+        path.rename(path.with_suffix(".moved"))
+        answer = self.client.get("/api/rolls")
+        self.assertEqual(answer.status_code, 400)
+        self.assertIn(str(path), answer.json()["detail"])
+
     def test_local_only_and_static(self):
         self.assertIn("Search archive", self.client.get("/").text)
         self.assertEqual(self.listed(), [])
