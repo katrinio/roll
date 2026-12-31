@@ -377,8 +377,8 @@ function mountData(form) {
 document.addEventListener('change', (e) => {
   if (e.target.name === 'mount_choice') e.target.form.querySelector('.mount-other').hidden = e.target.value !== 'other';
 });
-const menu = (label, action) =>
-  `<div class="card-actions"><details class="menu"><summary aria-label="More for ${esc(label)}">•••</summary>
+const menu = (label, action, step) =>
+  `<div class="card-actions">${step ? `<p class="step">${step}</p>` : ''}<details class="menu"><summary aria-label="More for ${esc(label)}">•••</summary>
     <div><button data-act="edit">${action}</button></div></details></div>`;
 
 function renderEquipment() {
@@ -416,6 +416,15 @@ function cameraCard(camera, list, page = false) {
   const own = rolls.filter((r) => r.camera === name);
   const last = own[0];
   const archivedCount = own.filter((r) => r.sheet).length;
+  const date = last?.loaded_at.slice(0, 10);
+  const unnamed = last?.name.startsWith(date + ' · '); // rolls.label: date, film and camera
+  const step = archivedCount
+    ? `<a href="#" data-camera="${esc(name)}">${plural(archivedCount, 'roll')} in the archive</a>`
+    : page
+      ? ''
+      : own.length
+        ? 'Not in the archive yet. Find its rolls in the <a href="#fridge">Fridge</a>.'
+        : 'Load a film into it from the <a href="#fridge">Fridge</a>.';
   const lens =
     interchangeable === null
       ? 'Lens type not set: <button data-type="0">Fixed</button> · <button data-type="1">Interchangeable</button>'
@@ -426,15 +435,8 @@ function cameraCard(camera, list, page = false) {
   li.innerHTML = `<div class="card">${page ? '' : `<div class="card-head"><h2 title="${esc(name)}"><a href="${esc(cameraLink(name))}">${esc(name)}</a></h2>
         <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>`}
       <p class="technical">${lens}</p>
-      ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at.slice(0, 10)) ? '' : ' · ' + esc(last.loaded_at.slice(0, 10))}` : 'No rolls yet'}</p>`}
-      ${page && !archivedCount ? '' : `<p class="step">${
-        archivedCount
-          ? `<a href="#" data-camera="${esc(name)}">${plural(archivedCount, 'roll')} in the archive</a>`
-          : own.length
-            ? 'Not in the archive yet. Find its rolls in the <a href="#fridge">Fridge</a>.'
-            : 'Load a film into it from the <a href="#fridge">Fridge</a>.'
-      }</p>`}
-      ${menu(name, 'Edit lens type')}</div>
+      ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(unnamed ? date : last.name)}</a>${last.name.includes(date) ? '' : ' · ' + esc(date)}` : 'No rolls yet'}</p>`}
+      ${menu(name, 'Edit lens type', step)}</div>
       <form hidden>
         <label class="check"><input name="interchangeable" type="checkbox"${interchangeable ? ' checked' : ''}>Interchangeable lens</label>
         <div class="mount">${mountField('Takes lenses of', mount || '', name)}</div>
@@ -507,8 +509,7 @@ function renderLenses(lenses) {
         <span class="count${own ? '' : ' none'}" aria-label="${plural(own, 'roll')}">${own}</span></div>
       <p class="technical">${lens.mount ? esc(lens.mount) : 'Mount not set'}</p>
       <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit fit to say which cameras it fits.')}</p>
-      ${archivedCount ? `<p class="step"><a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a></p>` : ''}
-      ${menu(lens.label, 'Edit fit')}</div>
+      ${menu(lens.label, 'Edit fit', archivedCount && `<a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a>`)}</div>
       <form hidden>
         <div class="mount">${mountField('Fits', lens.mount || '')}</div>
         <button class="primary">Save</button></form>`;
