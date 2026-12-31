@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 
 import typer
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app import root_commands
 
 

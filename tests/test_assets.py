@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.web.assets import mount_assets
 
 
