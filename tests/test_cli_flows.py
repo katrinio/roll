@@ -11,9 +11,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from roll.app.archive import sheets
 from roll.app.archive.normalize_cli import _photo_folders
-from roll.app.workspace import db, rolls, scans, stock
+from roll.app.workspace import db, rolls, scans, sheets, stock
 from roll.cli import app
 from roll.web.server import create_app
 from tests.support import scan
@@ -31,8 +30,8 @@ class CliCase(unittest.TestCase):
         config_dir = home / ".config" / "roll"
         config_file = config_dir / "config.toml"
         patches = [
-            patch("roll.app.workspace.config.CONFIG_DIR", config_dir),
-            patch("roll.app.workspace.config.CONFIG_FILE", config_file),
+            patch("roll.app.config.CONFIG_DIR", config_dir),
+            patch("roll.app.config.CONFIG_FILE", config_file),
             patch("roll.app.root_commands.CONFIG_DIR", config_dir),
             patch("roll.app.root_commands.CONFIG_FILE", config_file),
             patch("roll.app.diagnostics.diagnostics.CONFIG_FILE", config_file),

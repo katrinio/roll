@@ -13,9 +13,12 @@ Shared instructions for AI coding agents. `roll` is a small Python CLI (`rl`) an
 
 ## Project layout
 
-- `src/roll/cli.py` only wires Typer commands. Put logic in `app/workspace/` (stores), `app/flows/` (interactive flows), `app/archive/` (archive-wide commands, sheets, web imports) or `app/diagnostics/`.
+- `src/roll/app/workspace/` is Core: data, rules, contact sheets. It imports no Typer, Click, prompt-toolkit, FastAPI or Pydantic, and nothing from the web or the CLI. A rule about data lives here once.
+- `src/roll/cli.py` only wires Typer commands. The logic of the CLI is in `app/flows/` (interactive flows), `app/archive/` (archive-wide commands), `app/diagnostics/` and `app/config.py`.
+- The web and the CLI do not import each other; only `rl web` and `rl serve` start the web. `tests/test_borders.py` checks these borders.
+- Design a feature for the server web. A CLI version is not required: add a command only for import, export, backup, diagnostics or automation.
 - User-facing CLI strings live in `src/roll/messages/`, not inline.
-- `src/roll/web/` is the local viewer: FastAPI plus vanilla JS in `static/`. No frontend build step, no external assets.
+- `src/roll/web/` is the web, on the server and local: FastAPI plus vanilla JS in `static/`. No frontend build step, no external assets.
 - Tests are in `tests/`, written with `unittest`.
 - Architecture, file formats and exact rules: [docs/architecture.md](docs/architecture.md), [docs/reference.md](docs/reference.md).
 

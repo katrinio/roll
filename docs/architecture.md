@@ -48,7 +48,7 @@ The archive CLI checks sheets before dispatching archive commands and on bare `r
 
 - `app/archive/sheet_cli.py` resolves configured archives and handles localized output.
 - `app/archive/sheet_watch.py` reads the linked folders from the database on every pass and polls them. Startup and continuous watching share the same checks, including changes made offline.
-- `app/archive/sheets.py` reads the roll's status, date, film and camera from the database, sorts scans, renders one thumbnail at a time and publishes the sheet. Pass a `Settings` instance to `sync_sheets` to change columns, cell size, gap or JPEG quality.
+- `app/workspace/sheets.py` reads the roll's status, date, film and camera from the database, sorts scans, renders one thumbnail at a time and publishes the sheet. Pass a `Settings` instance to `sync_sheets` to change columns, cell size, gap or JPEG quality.
 
 The JPEG comment stores a versioned SHA-256 signature of the settings, displayed title, relative paths and file stats (size, modification and change times in nanoseconds, inode). This avoids rereading every scan on startup. Filesystems that preserve all these values on edits may require `--force`. A non-blocking POSIX directory lock serializes writers. The service checks the snapshot again before replacing the JPEG with a temporary file from the same directory.
 
@@ -60,11 +60,11 @@ The JPEG comment stores a versioned SHA-256 signature of the settings, displayed
 
 The Fridge and roll pages call the same services as the CLI: `stock.add`, `stock.restock`, `stock.set_quantity` and `stock.set_comment` for the Fridge, `rolls.load_from_stock` and `rolls.create` for new rolls, `rolls.update`, `rolls.set_status` and `scans.attach` for a roll. A used-up position or a changed quantity answers 409, and the page reloads the Fridge.
 
-`app/archive/web_rolls.py` describes rolls, saves roll edits in one transaction, refreshes the sheet after a change of its title, scans or status, and runs single-folder imports through the same services as the CLI: `scans.check_new` for the preview, `scans.import_new` for the import. A copied folder is staged in `.roll/tmp/`; the roll, its `scans_dir` and the planned move are written in one transaction before the folder is moved into place. `rl doctor --fix` finishes a move that a crash interrupted.
+`web/web_rolls.py` describes rolls, saves roll edits in one transaction, refreshes the sheet after a change of its title, scans or status, and runs single-folder imports through the same services as the CLI: `scans.check_new` for the preview, `scans.import_new` for the import. A copied folder is staged in `.roll/tmp/`; the roll, its `scans_dir` and the planned move are written in one transaction before the folder is moved into place. `rl doctor --fix` finishes a move that a crash interrupted.
 
 ## Server mode
 
-`rl serve --archive DIR --public-url URL [--port N]` runs the same app for remote browsers behind a reverse proxy, without opening a browser. `DIR` is the data folder: `auth.db` (`app/workspace/accounts.py`, its own schema files in `accounts_schema/`) and a catalog per user in `users/<user id>/`. Users sign in with Telegram (`web/auth.py` with `hub_kit.auth.telegram` from [hub-kit](https://github.com/katrinio/hub-kit), the `server` extra); the middleware resolves the session to the user's catalog for every request, and the routes receive it as a dependency, so services never see more than one catalog. `web/admin.py` is the admin API for cockpit, with a bearer token instead of a session. `web/analytics.py` sends named events of users who agreed to PostHog, and only the routes of server mode call it: [analytics.md](analytics.md). Host and origin checks use the public URL. Routes that take a server path or read scans are not registered, and `scans_dir` is never read. `app/archive/server_catalog.py` stores contact sheets made in the browser as `.roll/sheets/<uuid>.jpg`, recovers interrupted saves at startup and builds the catalog folder for `rl publish`. Deployment: [deployment.md](deployment.md).
+`rl serve --archive DIR --public-url URL [--port N]` runs the same app for remote browsers behind a reverse proxy, without opening a browser. `DIR` is the data folder: `auth.db` (`app/workspace/accounts.py`, its own schema files in `accounts_schema/`) and a catalog per user in `users/<user id>/`. Users sign in with Telegram (`web/auth.py` with `hub_kit.auth.telegram` from [hub-kit](https://github.com/katrinio/hub-kit), the `server` extra); the middleware resolves the session to the user's catalog for every request, and the routes receive it as a dependency, so services never see more than one catalog. `web/admin.py` is the admin API for cockpit, with a bearer token instead of a session. `web/analytics.py` sends named events of users who agreed to PostHog, and only the routes of server mode call it: [analytics.md](analytics.md). Host and origin checks use the public URL. Routes that take a server path or read scans are not registered, and `scans_dir` is never read. `app/workspace/server_catalog.py` stores contact sheets made in the browser as `.roll/sheets/<uuid>.jpg`, recovers interrupted saves at startup and builds the catalog folder for `rl publish`. Deployment: [deployment.md](deployment.md).
 
 ## Command Effects
 
@@ -168,11 +168,15 @@ rl doctor --fix
 | Path | Area |
 |---|---|
 | `filesystem.py` | archive tree and file discovery |
-| `app/workspace/` | config, database, lock, services for rolls, stock, dictionaries and scans folders, migration |
+| `app/workspace/` | Core: database, lock, services for rolls, stock, dictionaries and scans folders, contact sheets, server catalog, migration |
+| `web/` | web interface, server and local |
+| `app/config.py` | global config of the CLI |
 | `app/flows/` | interactive flows |
 | `app/archive/` | search, stats, batch, selection, normalization |
 | `app/diagnostics/` | doctor |
 | `messages/` | localized user-facing text |
+
+Core imports neither the web nor the CLI, and these two do not import each other. `tests/test_borders.py` checks this by reading the import statements. It does not see dynamic imports (`importlib.import_module`, `__import__`) or code run in another process: do not use them to cross a border. Reasons: [design-web-first.md](design-web-first.md).
 
 ## Principles
 

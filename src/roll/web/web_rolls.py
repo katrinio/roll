@@ -3,8 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from roll.app.archive import sheets
-from roll.app.workspace import dictionaries, films, rolls, scans
+from roll.app.workspace import dictionaries, films, rolls, scans, sheets
 from roll.app.workspace.db import transaction
 from roll.app.workspace.statuses import WITH_SHEET, allowed
 from roll.filesystem import SHEET_NAME, contact_sheet

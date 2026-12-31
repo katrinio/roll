@@ -12,8 +12,8 @@ import typer
 from roll.app.diagnostics.diagnostics import run_doctor
 from roll.app.diagnostics import diagnostics as diagnostics_module
 from roll.app.diagnostics.doctor_output import render_doctor
-from roll.app.workspace import config as config_module
-from roll.app.workspace.config import Config, load_config, save_config, set_lang
+from roll.app import config as config_module
+from roll.app.config import Config, load_config, save_config, set_lang
 from roll.app.workspace.archive_db import create_archive
 from roll.helpers.guards import require_archive, require_current_archive
 from roll.messages import Msg
