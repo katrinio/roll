@@ -1,6 +1,27 @@
+import logging
 from collections.abc import Iterable
 
 import typer
+
+from roll.app.workspace import db
+from roll.messages import Storage
+
+
+class _UpgradeNotice(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        text = str(Storage.DB_UPGRADED)
+        typer.echo(
+            text.format(old=record.old, new=record.new, backup=record.copy), err=True
+        )
+
+
+_upgrade_notice = _UpgradeNotice()  # one: a logger takes the same handler only once
+
+
+def show_upgrades() -> None:
+    """Tell the user on stderr when an archive database is upgraded."""
+    db.log.setLevel(logging.INFO)
+    db.log.addHandler(_upgrade_notice)
 
 
 def echo_lines(lines: Iterable[str]) -> None:

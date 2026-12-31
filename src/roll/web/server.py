@@ -395,7 +395,7 @@ def create_app(root: Path, port: int, settings=None):
         except (OSError, sqlite3.Error) as exc:
             detail = str(exc)
             if remote:  # the text may name a path of the server and the user's id
-                log.error("%s %s failed", request.method, path, exc_info=exc)
+                log.error("Request failed", exc_info=exc)
                 detail = "The server could not do this. Try again."
             return JSONResponse({"detail": detail, "reason": "server"}, 400)
         response.headers["Content-Security-Policy"] = (
@@ -675,6 +675,7 @@ def create_app(root: Path, port: int, settings=None):
             moved(request, steps, "sheet")
             method = "replace" if replaced else "attach"
             track(request, "contact_sheet_saved", method=method)
+            log.info("Contact sheet saved", extra={"roll_id": roll.id})
             return view(root, roll)
 
         @app.post("/api/import")
@@ -695,6 +696,7 @@ def create_app(root: Path, port: int, settings=None):
                 )
             track(request, "roll_created", method="import", **facts)
             track(request, "contact_sheet_saved", method="import")
+            log.info("Roll imported", extra={"roll_id": roll.id})
             return view(root, roll)
 
         from roll.web import admin
@@ -805,20 +807,26 @@ def prepare(data: Path, settings) -> None:
 
 
 def serve_remote(root: Path, port: int, public_url: str):
+    from roll.web import logs
     from roll.web.auth import Settings
 
+    logs.setup()
     set_language("en")
-    url = urlsplit(public_url)
-    if url.scheme not in ("http", "https") or not url.netloc or url.path.strip("/"):
-        raise ValueError("Give the public URL as https://host, without a path.")
-    settings = Settings.from_env(public_url)
-    prepare(root, settings)
-    print(f"Serving {root} as {public_url} on port {port}", flush=True)
+    try:
+        url = urlsplit(public_url)
+        if url.scheme not in ("http", "https") or not url.netloc or url.path.strip("/"):
+            raise ValueError("Give the public URL as https://host, without a path.")
+        settings = Settings.from_env(public_url)
+        prepare(root, settings)
+    except ValueError as exc:
+        log.critical("Server cannot start", extra={"reason": str(exc)})
+        raise SystemExit(1) from None
     uvicorn.run(
-        create_app(root, port, settings),
+        logs.RequestLog(create_app(root, port, settings)),
         host="0.0.0.0",
         port=port,
         proxy_headers=False,
+        log_config=None,  # its own would replace logs.setup()
         # It writes whole addresses: invitation codes and the OAuth code and state.
         access_log=False,
     )

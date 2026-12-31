@@ -240,9 +240,38 @@ The same version of Roll starts and upgrades `auth.db` again. An earlier version
 
 ## Logs and health
 
-- `docker compose logs -f roll`: requests and errors. Logs rotate at 3 × 10 MB and carry the `com.katrin.logs.app=roll` label for Alloy.
+- `docker compose logs -f roll`: one JSON record per line. Logs rotate at 3 × 10 MB and carry the `com.katrin.logs.app=roll` label for Alloy.
 - `docker compose ps` shows the healthcheck. From the host: `curl -H 'Host: roll.finpipe.net' http://127.0.0.1:8020/health`.
 - `https://roll.finpipe.net/health` answers without a password, for Uptime Kuma; it shows only `{"status": "ok"}`.
+
+`rl serve` writes its logs with [hub-kit](https://github.com/katrinio/hub-kit/blob/main/docs/logging.md). Every record has `timestamp`, `level`, `service`, `version`, `component` and `message`; the records of one request share its `request_id`, which the answer carries as `X-Request-ID`. `LOG_LEVEL` is `INFO` by default.
+
+| `message` | Level | Fields |
+|---|---|---|
+| `Request finished` | INFO | `method`, `route`, `status`, `duration_ms`; not written for a successful `/health` |
+| `Request failed` | ERROR | `stack`: a database or disk error |
+| `Exception in ASGI application` | ERROR | `stack`: an unexpected error |
+| `Server cannot start` | CRITICAL | `reason`: a refused setting or database |
+| `Database upgraded` | INFO | `database` (`accounts` or `catalog`), `old`, `new`, `copy` |
+| `Interrupted contact sheet finished`, `Interrupted contact sheet removed` | WARNING | `roll_id` |
+| `Roll imported`, `Contact sheet saved` | INFO | `roll_id` |
+| `Telegram sign-in failed` | WARNING | `reason`: `state` or the kind of the error |
+| `Sign-in refused` | WARNING | `reason`: `closed`, `invite`, `pending`, `disabled` |
+
+A record never holds a real address, a code, a cookie, a secret, a name, a Telegram ID or what a user typed. The id of a user in a path is written as `<user>`. New records keep to this: a constant `message`, and counts, fixed words or a `roll_id` in fields.
+
+- **Find failures by `level`, not by `status`.** Roll answers 400 when the disk or a database fails.
+- **`route` is a template,** such as `/invite/{code}`. Requests refused before routing (401, 403) and static files have `<unmatched>`.
+
+```sh
+docker compose logs --no-log-prefix roll | grep -E '"level": "(ERROR|CRITICAL)"'
+docker compose logs --no-log-prefix roll | grep '"request_id": "<id>"'
+docker compose logs --no-log-prefix roll | grep '"level": "ERROR"' | tail -1 | python3 -m json.tool
+```
+
+### Logs of a failed deployment
+
+The output of a deployment is public on GitHub, so `scripts/healthcheck.sh` does not print the logs of a version that does not start. It saves them on the server before the rollback removes the container, and prints only the path: `.roll-failed/<UTC time>-<commit>.log` in the checkout. Only the owner can read the folder (`700`) and the files (`600`). They are kept for 14 days: `scripts/backup.sh`, which runs daily and before every deployment, deletes older ones.
 
 ## Frontend assets and icons
 

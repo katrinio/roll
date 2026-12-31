@@ -52,4 +52,9 @@ done
 mv "$partial" "$backups/$stamp"
 trap - EXIT
 find "$backups" -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime +"$keep_days" -exec rm -rf {} +
+# The logs that healthcheck.sh kept of versions that did not start.
+failed="$(dirname "$0")/../.roll-failed"
+if [[ -d "$failed" ]]; then
+  find "$failed" -type f -name '*.log' -mtime +13 -delete
+fi
 echo "$backups/$stamp"

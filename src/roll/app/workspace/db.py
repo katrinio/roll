@@ -1,8 +1,8 @@
 """SQLite access for one archive: connections, transactions and schema."""
 
+import logging
 import os
 import sqlite3
-import sys
 from time import monotonic, sleep
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from roll.messages import Storage
 
+log = logging.getLogger(__name__)
 DB_NAME = "roll.db"
 
 
@@ -76,10 +77,7 @@ def connect(archive: Path) -> sqlite3.Connection:
         if version < LATEST:
             copy = backup(conn, path, version)
             upgrade(conn, archive=archive)
-            print(
-                str(Storage.DB_UPGRADED).format(old=version, new=LATEST, backup=copy),
-                file=sys.stderr,
-            )
+            log_upgrade("catalog", version, LATEST, copy)
     except BaseException:
         conn.close()
         raise
@@ -114,6 +112,14 @@ def upgrade(
                         (from_processed(archive, roll_id, scans_dir), roll_id),
                     )
             conn.execute(f"PRAGMA user_version = {version}")
+
+
+def log_upgrade(database: str, old: int, new: int, copy: Path) -> None:
+    """The CLI shows this record to its user, see helpers.output.show_upgrades."""
+    log.info(
+        "Database upgraded",
+        extra={"database": database, "old": old, "new": new, "copy": str(copy)},
+    )
 
 
 def _statements(sql: str):

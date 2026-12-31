@@ -71,7 +71,13 @@ class Settings:
             raise ValueError(
                 "ROLL_ANALYTICS_EXCLUDE takes numeric Telegram IDs, not usernames."
             )
-        number = lambda name, default: int(os.environ.get(name, "").strip() or default)  # noqa: E731
+
+        def number(name: str, default: int) -> int:
+            value = os.environ.get(name, "").strip()
+            if value and not value.isdecimal():
+                raise ValueError(f"{name} takes a number.")
+            return int(value or default)
+
         return cls(
             public_url=public_url.rstrip("/"),
             secret=os.environ["ROLL_SECRET"].strip(),
@@ -183,6 +189,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
             or not code
             or not hmac.compare_digest(parts[0].encode(), state.encode())
         ):
+            log.warning("Telegram sign-in failed", extra={"reason": "state"})
             return redirect("/login?message=telegram")
         _, nonce, verifier = parts
         try:
@@ -201,7 +208,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
                 if isinstance(exc, telegram.TelegramIdentityError)
                 else type(exc).__name__
             )
-            log.warning("Telegram sign-in failed: %s", reason)
+            log.warning("Telegram sign-in failed", extra={"reason": reason})
             return redirect("/login?message=telegram")
         name = (claims.get("name") or claims.get("given_name") or "").strip()
         owner = claims["id"] == settings.owner_id
@@ -219,13 +226,14 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
                     owner=owner,
                 )
             except accounts.RegistrationRefused as refused:
+                log.warning("Sign-in refused", extra={"reason": refused.args[0]})
                 response = redirect(f"/login?message={refused.args[0]}")
                 response.delete_cookie(INVITE)
                 return response
-        if user.disabled_at:
-            response = redirect("/login?message=disabled")
-        elif not user.approved_at:
-            response = redirect("/login?message=pending")
+        if not user.active:
+            reason = "disabled" if user.disabled_at else "pending"
+            log.warning("Sign-in refused", extra={"reason": reason})
+            response = redirect(f"/login?message={reason}")
         else:
             accounts.archive(data, user, owner)
             analytics.track(user, "signed_in")
