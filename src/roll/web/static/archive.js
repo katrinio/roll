@@ -152,7 +152,7 @@ function nextStep(roll) {
   if (roll.status === 'loaded') return 'In the camera' + (roll.sheet ? ' · Has a contact sheet' : '');
   if (roll.status === 'failed')
     return ['Failed', roll.failed_from && 'was ' + statusTitle(roll.failed_from), esc(roll.failed_comment)].filter(Boolean).join(' · ');
-  if (roll.sheet) return 'Contact sheet ready. Move it to the archive';
+  if (roll.sheet) return 'Has a contact sheet. Check it and move the roll to the archive';
   if (remote) return 'Add a contact sheet';
   return roll.scans ? 'Build the contact sheet' : 'Add scans';
 }
@@ -767,8 +767,8 @@ function showRoll(roll, typed) {
         ? `<button data-act="attach">${roll.sheet ? 'Replace' : 'Add'} contact sheet</button>`
         : !roll.scans
           ? '<button data-act="scans">Add scans</button>'
-        : roll.status !== 'failed' && !roll.sheet
-          ? '<button data-act="sheet">Build contact sheet</button>'
+        : roll.status !== 'failed' && !(isArchived(roll) && roll.sheet)
+          ? `<button data-act="sheet">${roll.sheet ? 'Rebuild' : 'Build'} contact sheet</button>`
           : ''
     }<button data-act="edit">Edit roll</button></div>
     <form class="scans" hidden><label>Scan folder<input name="path" placeholder="/path/to/scans" required></label>

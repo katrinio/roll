@@ -205,6 +205,21 @@ class RollStatusTests(BrowserCase):
         expect(status.locator("summary")).to_have_text("Failed")
         self.assertEqual(self.saved(roll), ("failed", "processing", "Light leak"))
 
+    def test_an_incomplete_sheet_can_be_built_again(self):
+        roll = self.roll(status="processing", scans_dir="2025/06-02")
+        scan(self.archive / "2025/06-02/01.jpg")
+        broken = self.archive / "2025/06-02/02.jpg"
+        broken.write_bytes(b"truncated")
+        status = self.show(roll)
+        build = self.page.get_by_role("button", name="contact sheet")
+        build.click()
+        expect(self.page.get_by_text("no complete contact sheet")).to_be_visible()
+        expect(status.locator("summary")).to_have_text("Processing")
+        scan(broken)
+        build.click()
+        expect(status.locator("summary")).to_have_text("Archived")
+        self.assertEqual(self.saved(roll), ("archived", None, None))
+
     def test_touch_on_a_360_px_screen(self):
         self.page = self.open_page(
             viewport={"width": 360, "height": 740}, has_touch=True, is_mobile=True
@@ -231,13 +246,17 @@ class RollStatusTests(BrowserCase):
 
 
 class SectionTests(BrowserCase):
+    def fridge(self):
+        # The page asks for the shelf twice; the second answer would replace an open menu.
+        self.page.goto(self.url + "#fridge", wait_until="networkidle")
+
     def test_each_roll_is_listed_under_its_status(self):
         for status in ("loaded", "processing", "archived", "failed"):
             self.roll(
                 status=status, name=f"A {status} roll", scans_dir=f"2025/{status}"
             )
             scan(self.archive / f"2025/{status}/contact-sheet.jpg")
-        self.page.goto(self.url + "#fridge")
+        self.fridge()
         for status in ("loaded", "processing", "failed"):
             expect(self.page.locator(f"#{status} > li")).to_have_count(1)
             expect(self.page.locator(f"#{status}")).to_contain_text(f"A {status} roll")
@@ -248,7 +267,7 @@ class SectionTests(BrowserCase):
 
     def test_stock_fails_one_film_at_a_time_and_comes_back(self):
         stock.add(self.conn, "Gold", 3, "Expired")
-        self.page.goto(self.url + "#fridge")
+        self.fridge()
         shelf, failed = (
             self.page.locator("#positions"),
             self.page.locator("#failed-stock"),
@@ -266,7 +285,7 @@ class SectionTests(BrowserCase):
 
     def test_loading_from_the_status_asks_for_the_camera(self):
         stock.add(self.conn, "Gold", 1)
-        self.page.goto(self.url + "#fridge")
+        self.fridge()
         shelf = self.page.locator("#positions")
         shelf.locator(".status summary").click()
         shelf.locator("[data-to=loaded]").click()

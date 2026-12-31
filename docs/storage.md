@@ -125,6 +125,7 @@ What stops working or works differently after 0.23:
 - A failed roll goes back only to the stage it failed at, with `rl stock restore`, not always to `loaded`. `processing` goes back to `loaded`, `archived` to `processing`.
 - `rl scans PATH`, **Add scans** and **Build contact sheet** archive a loaded or processing roll once its sheet is complete. Until now they left a loaded roll loaded.
 - The web archive shows archived rolls, not every roll with a sheet. A processed roll that has scans but no sheet at the moment of the upgrade becomes `processing`: Roll builds its sheet but does not archive it. To archive such rolls together, check them with `rl search --status processing` and run `rl batch --status processing --set-status archived`.
+- `POST /api/rolls/{id}/status` of the web server requires `expected`, the status the page showed. Reload pages left open during the upgrade.
 - `rl status`, `rl stats` and `rl search` print the new statuses. `rl status` also counts available film.
 - `rl export` writes format 4, which earlier versions do not read.
 - An earlier Roll refuses the upgraded database. The copy made before the upgrade is the way back.

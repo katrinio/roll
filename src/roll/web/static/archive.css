@@ -848,6 +848,7 @@ form button {
 }
 .card .status summary {
   display: inline-block;
+  outline-offset: 0;
   border: 0;
   padding: 11px 0;
 }
