@@ -52,31 +52,31 @@ def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
     )
 
 
-def refresh_sheet(root: Path, roll: rolls.Roll, added: bool = False) -> bool:
+def refresh_sheet(root: Path, roll: rolls.Roll, added: bool = False) -> None:
     """Build or retitle a roll's sheet now, as the CLI startup check would.
 
     added: the user has just added scans or asked for the sheet, so a loaded roll gets one
-    too. False unless a complete sheet of these scans is in place; the change that led here
-    is already saved."""
+    too. A sheet that cannot be built is left out: the change that led here is saved."""
     wanted = roll.status in WITH_SHEET or (added and roll.status != "failed")
     if not wanted or not roll.scans_dir:
-        return False
+        return
     folder, cfg = root / roll.scans_dir, sheets.Settings()
     try:
         state = sheets.inspect(folder, cfg)
         if state and sheets.needs_update(folder, state, force=False):
             sheets.rebuild(folder, state, cfg, lambda *_: None)
-        return sheets.is_current(folder, cfg)
     except (OSError, ValueError, sheets.SnapshotChanged):
-        return False
+        pass
 
 
 def add_sheet(conn, root: Path, roll: rolls.Roll) -> dict:
     """Build the sheet the user asked for. Only a complete one archives the roll."""
     if roll.status == "failed":
         return describe(root, roll)
-    if refresh_sheet(root, roll, added=True):
-        return describe(root, rolls.finish(conn, roll.id)[0])
+    refresh_sheet(root, roll, added=True)
+    folder = root / roll.scans_dir if roll.scans_dir else None
+    if done := sheets.finish(conn, roll.id, folder):
+        return describe(root, done)
     return describe(root, roll) | {
         "notice": "The scans are saved, but there is no complete contact sheet of them, "
         "so the status stays as it is. Check the scans."

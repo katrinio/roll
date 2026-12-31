@@ -203,6 +203,35 @@ def set_camera(
         )
 
 
+def save_camera(
+    conn: sqlite3.Connection,
+    name: str,
+    *,
+    interchangeable: bool | None = None,
+    mount: str | None = None,
+    with_camera: str | None = None,
+    new: bool = False,
+) -> None:
+    """Add or change a camera as its form says.
+
+    interchangeable None: the lens type stays as it is. with_camera: it takes the same
+    lenses as this one, unless its own lens is fixed. new: an existing camera is refused."""
+    with transaction(conn):
+        if new and dictionaries.find(conn, "cameras", name):
+            raise ValueError(str(Storage.EQUIPMENT_EXISTS).format(value=name))
+        if with_camera and interchangeable is not False:
+            share_lenses(conn, name, with_camera)
+        elif interchangeable is None:
+            dictionaries.ensure(conn, "cameras", name)
+        else:
+            set_camera(
+                conn,
+                name,
+                interchangeable=interchangeable,
+                mount=mount if interchangeable else None,
+            )
+
+
 def camera_mount(
     conn: sqlite3.Connection, camera: str, fallback: str | None = None
 ) -> str:
