@@ -5,15 +5,12 @@ import textwrap
 
 import typer
 from prompt_toolkit import prompt
-from prompt_toolkit.completion import FuzzyCompleter, WordCompleter
 
 from roll.app.archive.batch import batch_rolls
 from roll.app.archive.selection import split_csv, split_statuses
 from roll.app.workspace import db, films, rolls
-from roll.app.workspace.db import transaction
 from roll.app.workspace.dictionaries import Choices
 from roll.app.workspace.stock import StockItem
-from roll.app.workspace.statuses import allowed
 from roll.helpers.autocomplete import autocomplete_many_prompt
 from roll.helpers.output import echo_lines
 from roll.helpers.guards import require_archive, require_config
@@ -124,114 +121,6 @@ def film_details(conn, film: str):
             return films.check(film, iso, format)
         except ValueError as exc:
             typer.echo(str(exc))
-
-
-def _prompt_enum(label: Msg, values: list[str], current: str) -> str:
-    selected = _prompt_choice_panel(str(label), values, current)
-    return selected if selected is not None else current
-
-
-def _prompt_roll_metadata(conn, roll: rolls.Roll) -> dict:
-    film = _prompt_optional_autocomplete(
-        Msg.ROLL_EDIT_FILM, Choices(conn, "films"), roll.film
-    )
-    if film != roll.film:
-        film = film_details(conn, film)
-    camera = _prompt_optional_autocomplete(
-        Msg.ROLL_EDIT_CAMERA, Choices(conn, "cameras"), roll.camera
-    )
-    status = _prompt_enum(
-        Msg.ROLL_EDIT_STATUS,
-        [roll.status, *allowed(roll.status, roll.failed_from)],
-        roll.status,
-    )
-    features = _prompt_optional_many(
-        Msg.ROLL_EDIT_FEATURES, Choices(conn, "features"), roll.features
-    )
-    keywords = _prompt_optional_many(
-        Msg.ROLL_EDIT_KEYWORDS, Choices(conn, "keywords"), roll.keywords
-    )
-    original_source = _prompt_enum(
-        Msg.ROLL_EDIT_ORIGINAL_SOURCE,
-        ["negative", "slide", "print", "digital", "unknown"],
-        roll.original_source,
-    )
-    digital_copy = _prompt_enum(
-        Msg.ROLL_EDIT_DIGITAL_COPY,
-        ["scan", "photo", "none", "unknown"],
-        roll.digital_copy,
-    )
-    original_status = _prompt_enum(
-        Msg.ROLL_EDIT_ORIGINAL_STATUS,
-        ["present", "lost", "unknown"],
-        roll.original_status,
-    )
-    return {
-        "film": film,
-        "camera": camera,
-        "status": status,
-        "features": features,
-        "keywords": keywords,
-        "original_source": original_source,
-        "digital_copy": digital_copy,
-        "original_status": original_status,
-    }
-
-
-def _apply(conn, roll: rolls.Roll, changes: dict) -> rolls.Roll:
-    """Save the edited fields of one roll in one transaction."""
-    changes = dict(changes)
-    status = changes.pop("status")
-    terms = {kind: changes.pop(kind) for kind in ("features", "keywords")}
-    with transaction(conn):
-        rolls.update(conn, roll.id, **changes)
-        if status != roll.status:
-            rolls.set_status(conn, roll.id, status)
-        for kind, values in terms.items():
-            rolls.add_terms(conn, roll.id, kind, values)
-        return rolls.get(conn, roll.id)
-
-
-def _prompt_optional_autocomplete(label: Msg, dictionary, current: str) -> str:
-    value = prompt(f"{label} [{current}]: ", complete_while_typing=True).strip()
-    if not value:
-        return current
-
-    choices = dictionary.read()
-    for existing in choices:
-        if existing.casefold() == value.casefold():
-            return existing
-
-    return dictionary.add(value)
-
-
-def _prompt_optional_many(label: Msg, dictionary, current: list[str]) -> list[str]:
-    choices = dictionary.read()
-    value = prompt(
-        f"{label} [{', '.join(current)}]: ",
-        completer=FuzzyCompleter(
-            WordCompleter(choices, ignore_case=True, sentence=True, match_middle=True)
-        ),
-        complete_while_typing=True,
-    ).strip()
-    if not value:
-        return current
-
-    selected: list[str] = []
-    for token in [item.strip() for item in value.split(",") if item.strip()]:
-        for existing in choices:
-            if existing.casefold() == token.casefold():
-                token = existing
-                break
-        else:
-            token = dictionary.add(token)
-        if token not in selected:
-            selected.append(token)
-    merged = list(current)
-    for token in selected:
-        if token not in merged:
-            merged.append(token)
-    return merged
 
 
 def _prompt_choice(title: str, choices: list[str]) -> str:
