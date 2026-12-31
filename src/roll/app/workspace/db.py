@@ -138,9 +138,14 @@ def backup(conn: sqlite3.Connection, path: Path, version: int) -> Path:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     target = folder / f"{path.stem}-{stamp}-v{version}.db"
     partial = folder / f".{target.name}.partial"
-    with closing(sqlite3.connect(partial)) as copy:
-        conn.backup(copy)
-    os.replace(partial, target)
+    try:
+        # Only the owner may read a copy: auth.db names people.
+        os.close(os.open(partial, os.O_CREAT | os.O_EXCL, 0o600))
+        with closing(sqlite3.connect(partial)) as copy:
+            conn.backup(copy)
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
     return target
 
 

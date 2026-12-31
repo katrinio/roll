@@ -1,5 +1,7 @@
+import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import unittest
 from contextlib import closing
@@ -109,6 +111,26 @@ class UpgradeTests(AccountsCase):
         self.assertEqual(content(copy), self.before)
         self.start(self.GOOD)
         self.assertEqual(content(self.path)[0], self.NEXT)
+
+    def test_only_the_owner_can_read_a_copy_from_its_first_byte(self):
+        modes = []
+
+        def replace(source, target):
+            modes.append(stat.S_IMODE(source.stat().st_mode))
+            os.rename(source, target)
+
+        self.addCleanup(os.umask, os.umask(0))
+        with patch.object(db.os, "replace", replace):
+            self.start(self.GOOD)
+        (copy,) = self.backups.iterdir()
+        self.assertEqual([*modes, stat.S_IMODE(copy.stat().st_mode)], [0o600, 0o600])
+
+    def test_a_failed_copy_leaves_no_file_and_no_upgrade(self):
+        with patch.object(db.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.start(self.GOOD)
+        self.assertEqual([*self.backups.iterdir()], [])
+        self.assertEqual(content(self.path), self.before)
 
     def test_without_a_copy_nothing_is_upgraded(self):
         self.backups.write_text("a file where the folder should be")

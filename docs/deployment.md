@@ -200,7 +200,7 @@ Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the 
 
 ## Backups and restore
 
-`scripts/backup.sh` copies `auth.db` and then every catalog with the SQLite backup API, checks each copy, and hard-links each catalog's sheets next to it: `auth.db`, `users/<user id>/roll.db` and `users/<user id>/sheets/`. A catalog not yet moved to its owner keeps the earlier layout, `roll.db` and `sheets/` at the top, which the `restore.sh` of earlier versions reads. Taking a database before its sheets means every roll in the copy finds its sheet. It runs before every deployment and daily from the timer, and keeps snapshots for 30 days (`ROLL_BACKUP_DAYS`). Snapshots on the same disk do not survive its loss. Until the off-site backup in `the-hub-infra` exists, copy them from your computer now and then: `rsync -a the-hub:/srv/backups/roll/ ~/roll-backups/`.
+`scripts/backup.sh` copies `auth.db` and then every catalog with the SQLite backup API, checks each copy, and hard-links each catalog's sheets next to it: `auth.db`, `users/<user id>/roll.db` and `users/<user id>/sheets/`. A catalog not yet moved to its owner keeps the earlier layout, `roll.db` and `sheets/` at the top, which the `restore.sh` of earlier versions reads. Taking a database before its sheets means every roll in the copy finds its sheet. It runs before every deployment and daily from the timer, and keeps snapshots, which only their owner can read, for 30 days (`ROLL_BACKUP_DAYS`). Snapshots on the same disk do not survive its loss. Until the off-site backup in `the-hub-infra` exists, copy them from your computer now and then: `rsync -a the-hub:/srv/backups/roll/ ~/roll-backups/`.
 
 To restore:
 
@@ -216,15 +216,25 @@ The script checks the snapshot, stops the container, moves the current data asid
 If only `auth.db` has to go back, use the copy made before its upgrade. Everything in it returns to that moment: later sign-ups, invitations, approvals and answers about analytics are lost. Someone who signed up since gets a new, empty catalog; the old one stays in `users/`.
 
 ```sh
-cd /srv/data/roll
-copy=backups/auth-<time>-v<old>.db
-sqlite3 "$copy" 'PRAGMA integrity_check; PRAGMA user_version;'   # ok and the old version
-(cd /home/katrin/projects/roll && docker compose stop roll)
-aside="auth-before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir "$aside" && mv auth.db* "$aside"/   # with auth.db-journal: it would damage the restored file
-cp "$copy" auth.db
-(cd /home/katrin/projects/roll && docker compose start roll && scripts/healthcheck.sh)
+(
+  set -eu
+  cd /srv/data/roll
+  copy=backups/auth-TIME-vOLD.db
+  test -s "$copy"
+  test "$(sqlite3 "$copy" 'PRAGMA integrity_check;')" = ok
+  sqlite3 "$copy" 'SELECT count(*) FROM users;'
+  cp "$copy" auth.restored
+  aside="auth-before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir "$aside"
+  (cd /home/katrin/projects/roll && docker compose stop roll)
+  mv auth.db* "$aside"/
+  mv auth.restored auth.db
+  (cd /home/katrin/projects/roll && docker compose start roll && scripts/healthcheck.sh)
+  echo Restored
+)
 ```
+
+Put the name of the copy into the fourth line. The block stops at the first error and has worked only if it ends with `Restored`. The copy is checked before the container stops. `auth.db*` takes `auth.db-journal` along, which would damage the restored file.
 
 The same version of Roll starts and upgrades `auth.db` again. An earlier version needs its catalogs too, so for it restore the whole snapshot.
 

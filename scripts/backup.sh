@@ -5,6 +5,7 @@
 # an older restore.sh reads), and users/<id>/roll.db + sheets/ for each user's catalog.
 # Usage: scripts/backup.sh   prints the snapshot folder
 set -euo pipefail
+umask 077 # auth.db names people: only the owner may read a snapshot
 
 data="${ROLL_DATA:-/srv/data/roll}"
 backups="${ROLL_BACKUPS:-/srv/backups/roll}"

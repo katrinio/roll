@@ -1,0 +1,120 @@
+import os
+import re
+import shutil
+import sqlite3
+import stat
+import subprocess
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+from roll.app.workspace import accounts, archive_db
+
+ROOT = Path(__file__).parents[1]
+SHELLS = [shell for shell in ("bash", "zsh") if shutil.which(shell)]
+
+
+@unittest.skipUnless(SHELLS and shutil.which("sqlite3"), "needs a shell and sqlite3")
+class ServerScriptTests(unittest.TestCase):
+    """What an operator runs on the server, with a stand-in for docker."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.data, self.site = self.root / "data", self.root / "site"
+        self.calls = self.root / "calls"
+        self.program("bin/docker", 'echo "$2" >> "$CALLS"; [ "$2" != "$BROKEN" ]')
+        self.program("site/scripts/healthcheck.sh", "true")
+        self.data.mkdir()
+        with closing(accounts.create(self.data)) as conn:
+            conn.execute(
+                "INSERT INTO users (id, name, created_at) VALUES ('u', 'Ann', '2025')"
+            )
+        (self.data / "backups").mkdir()
+        self.copy = self.data / "backups/auth-20250101-v1.db"
+        shutil.copy(self.data / "auth.db", self.copy)
+        with closing(sqlite3.connect(self.data / "auth.db")) as conn, conn:
+            conn.execute("UPDATE users SET name = 'Later'")
+
+    def program(self, name, code):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"#!/bin/sh\n{code}\n")
+        path.chmod(0o755)
+
+    def run_in(self, *command, **env):
+        env = {"CALLS": str(self.calls), "BROKEN": "", **env}
+        env["PATH"] = f"{self.root / 'bin'}:{os.environ['PATH']}"
+        return subprocess.run(command, env=env, text=True, capture_output=True)
+
+    def restore(self, shell, copy=None, **env):
+        """The steps of docs/deployment.md as they are written there."""
+        text = (ROOT / "docs/deployment.md").read_text(encoding="utf-8")
+        steps = re.search(r"### Only the accounts.*?```sh\n(.*?)```", text, re.S)[1]
+        steps = steps.replace("/srv/data/roll", str(self.data))
+        steps = steps.replace("/home/katrin/projects/roll", str(self.site))
+        if copy:
+            steps = steps.replace("auth-TIME-vOLD.db", copy)
+        self.calls.write_text("")
+        return self.run_in(shell, "-c", steps, **env)
+
+    def name(self):
+        with closing(sqlite3.connect(self.data / "auth.db")) as conn:
+            return conn.execute("SELECT name FROM users").fetchone()[0]
+
+    def test_a_mistake_or_a_bad_copy_touches_nothing(self):
+        backups = self.data / "backups"
+        (backups / "empty.db").touch()
+        (backups / "damaged.db").write_bytes(b"no database" * 99)
+        archive_db.create_archive(self.root)
+        shutil.copy(self.root / ".roll/roll.db", backups / "catalog.db")
+        for shell in SHELLS:
+            for copy in (None, "missing.db", "empty.db", "damaged.db", "catalog.db"):
+                with self.subTest(shell=shell, copy=copy):
+                    done = self.restore(shell, copy)
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertNotIn("Restored", done.stdout)
+                    self.assertEqual(self.calls.read_text(), "")
+                    self.assertEqual(self.name(), "Later")
+
+    def test_a_container_that_does_not_stop_keeps_its_accounts(self):
+        for shell in SHELLS:
+            with self.subTest(shell):
+                done = self.restore(shell, self.copy.name, BROKEN="stop")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(self.calls.read_text(), "stop\n")
+                self.assertEqual(self.name(), "Later")
+                (aside,) = self.data.glob("auth-before-restore-*")
+                aside.rmdir()  # empty; the next shell may need the same name
+
+    def test_the_copy_comes_back_and_the_rest_is_kept_aside(self):
+        journal = self.data / "auth.db-journal"
+        journal.write_text("left by a crash")
+        done = self.restore(SHELLS[0], self.copy.name)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stdout.endswith("Restored\n"))
+        self.assertEqual(self.calls.read_text(), "stop\nstart\n")
+        self.assertEqual(self.name(), "Ann")
+        self.assertFalse(journal.exists())
+        (aside,) = self.data.glob("auth-before-restore-*")
+        self.assertEqual(
+            {path.name for path in aside.iterdir()}, {"auth.db", "auth.db-journal"}
+        )
+
+    def test_only_the_owner_can_read_a_snapshot(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        done = self.run_in(
+            str(ROOT / "scripts/backup.sh"),
+            ROLL_DATA=str(self.data),
+            ROLL_BACKUPS=str(self.root / "snapshots"),
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        snapshot = Path(done.stdout.strip())
+        for path, mode in ((snapshot, 0o700), (snapshot / "auth.db", 0o600)):
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+
+
+if __name__ == "__main__":
+    unittest.main()
