@@ -10,6 +10,7 @@ import unittest
 from importlib.util import resolve_name
 from pathlib import Path
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 import roll
 
 SRC = Path(roll.__file__).parent.parent

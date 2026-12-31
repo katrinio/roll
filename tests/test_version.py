@@ -5,6 +5,7 @@ from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from unittest.mock import patch
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.version import get_update_hint, get_version, is_outdated
 
 

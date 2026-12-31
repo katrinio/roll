@@ -10,6 +10,7 @@ import os
 
 from types import SimpleNamespace
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app.config import Config
 from roll.app.archive.normalization import (
     apply_normalization_plan,

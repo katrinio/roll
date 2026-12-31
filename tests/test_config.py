@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import typer
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app.diagnostics.diagnostics import run_doctor
 from roll.app.diagnostics import diagnostics as diagnostics_module
 from roll.app.diagnostics.doctor_output import render_doctor
