@@ -21,20 +21,20 @@ The server web is the product. Core holds the rules, the CLI is a helper. This d
 
 ## Order and dependencies
 
-1. **Roll log fix.** The access log of uvicorn is turned off. A separate small change, already in work outside #35.
-2. **Nginx log fix.** A separate change in `the-hub-infra`: [the-hub-infra#14](https://github.com/katrinio/the-hub-infra/issues/14).
-3. **#35, steps 1–3,** after #28 is confirmed stable.
+1. **Roll log fix: done** in 0.24.1, [#38](https://github.com/katrinio/roll/pull/38). The access log of uvicorn is off, and a test guards it.
+2. **Nginx log fix: open.** A separate change in `the-hub-infra`: [the-hub-infra#14](https://github.com/katrinio/the-hub-infra/issues/14).
+3. **#35, steps 1–3,** after both log fixes and after production is confirmed stable with #28.
 4. **[#37](https://github.com/katrinio/roll/issues/37):** structured logs with Hub Kit v1.4.0.
 5. **Review of priorities:** steps 4–6 of #35 and the product issues #29–#34.
 
 | Work | Depends on | Notes |
 |---|---|---|
-| **Roll log fix** | nothing | `access_log=False`, no Hub Kit |
+| **Roll log fix** | nothing | Done in 0.24.1: `access_log=False`, no Hub Kit |
 | **Nginx log fix** | nothing | Independent of the Roll fix: each of the two writes its own log |
-| **Step 1** | #28 stable; both log fixes | Moves files, so no other branch should be open on them |
+| **Step 1** | the Nginx log fix; production confirmed stable | Moves files, so no other branch should be open on them |
 | **Step 2** | 1 | Shared rules go to their final place |
 | **Step 3** | 1 | Independent of step 2 |
-| **#37** | Roll log fix; steps 1–3 | Takes over F6 below |
+| **#37** | steps 1–3 | Takes over F6 below |
 | **Steps 4, 5, 6** | 1; the review | Independent of each other. 4 is easier after 2 |
 | **Python 3.15** | a shared task of The Hub | [What is known](#python-315) |
 
@@ -42,7 +42,7 @@ The server web is the product. Core holds the rules, the CLI is a helper. This d
 
 Some addresses of Roll carry short-lived values, such as the code of an invitation. They must not be stored in logs.
 
-- **Between the log fix and #37** Roll writes no line per request. Errors and warnings stay.
+- **From 0.24.1 until #37** Roll writes no line per request. Startup, warnings and errors stay.
 - **#37** brings requests back without real addresses: Hub Kit writes the route template, such as `/invite/{code}`, and a request ID. Only `rl serve` uses it. The CLI and `rl web` write for people and work without the `server` extra.
 - **The upgrade notice** (F6) moves to #37: Core reports it through `logging`, the CLI still shows the versions and the path of the copy.
 - **Open residual risk:** the `error_log` of Nginx. Its format cannot be changed, and it can hold the address of a request that failed. This is not accepted yet; it is tracked in the Nginx issue.
@@ -103,7 +103,7 @@ No repositories, service classes, ORM or event bus: nothing in the audit needs t
 
 | Status | Commands | Purpose |
 |---|---|---|
-| **Supported** | `init`, `migrate`, `config`, `update`, `web`, `serve` | Setup and starting the web |
+| **Supported** | `init`, `migrate`, `config`, `config lang`, `update`, `web`, `serve` | Setup and starting the web |
 | **Supported** | `backup`, `export`, `import`, `publish` | Safety and moving of data |
 | **Supported** | `doctor`, `normalize`, `sheet`, `scans` | Local folders, which the server never sees |
 | **Supported** | `search`, `batch`, `batch process`, `status` | Automation and bulk changes |
@@ -173,7 +173,7 @@ No new package is needed. **Risk:** a page opened before the deploy, or a form t
 
 ## Steps
 
-Each step is one pull request that can be released and reverted alone. None changes the schema, the export format, the commands or the pages.
+Each step is one pull request that can be released and reverted alone. None changes the schema, the export format or the set of commands. What users can notice is listed [below](#compatibility-releases-and-way-back).
 
 ### 1. Borders
 
