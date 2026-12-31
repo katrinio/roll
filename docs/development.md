@@ -32,6 +32,8 @@ ruff check .
 PYTHONPATH=src python -m unittest discover -s tests
 ```
 
+`tests/test_browser.py` drives the installed Google Chrome with Playwright; no other browser is downloaded. Without Chrome these tests are skipped locally and fail in CI.
+
 ## CLI Map
 
 | Flow | Command | Reads | Writes | Auto-fix |
@@ -40,7 +42,7 @@ PYTHONPATH=src python -m unittest discover -s tests
 | Config | `rl config`, `rl config lang`, `rl config lang EN`, `rl config lang RU` | global config | global config | yes, via `rl doctor --fix` |
 | Stock | `rl stock add`, `rl stock list` | database | stock | no |
 | Roll creation | `rl load`, `rl load --manual` | database | roll, stock | no |
-| Roll status | `rl stock process`, `rl stock failed`, `rl batch process` | database | roll | no |
+| Roll status | `rl stock process`, `rl stock archive`, `rl stock failed`, `rl stock restore`, `rl batch process` | database | roll, stock | no |
 | Metadata | `rl features add`, `rl tags add`, `rl batch` | database | roll, dictionaries | no |
 | Scans | `rl scans [PATH]` | database, selected folder | roll folder, copied scans, derived JPEG | no |
 | Browser | `rl web` | database, selected folder | stock, roll, copied scans, derived JPEG | on confirmation |
