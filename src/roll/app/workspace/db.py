@@ -43,10 +43,10 @@ def _open(path: Path, mode: str) -> sqlite3.Connection:
     return conn
 
 
-def create(path: Path, schema: str = "schema") -> sqlite3.Connection:
-    """Build a new database at path. For archives only init and migrate call this."""
+def create(path: Path) -> sqlite3.Connection:
+    """Build a new archive database at path. Only init and migrate call this."""
     conn = _open(path, "rwc")
-    upgrade(conn, schema)
+    upgrade(conn)
     return conn
 
 
@@ -132,11 +132,11 @@ def _statements(sql: str):
 
 
 def backup(conn: sqlite3.Connection, path: Path, version: int) -> Path:
-    """Copy the open database into .roll/backups: for rl backup and before a migration."""
+    """Copy the open database into backups/ next to it: for rl backup and before a migration."""
     folder = path.parent / "backups"
     folder.mkdir(exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    target = folder / f"roll-{stamp}-v{version}.db"
+    target = folder / f"{path.stem}-{stamp}-v{version}.db"
     partial = folder / f".{target.name}.partial"
     with closing(sqlite3.connect(partial)) as copy:
         conn.backup(copy)

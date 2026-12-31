@@ -256,6 +256,11 @@ class UpgradeTests(unittest.TestCase):
         with closing(sqlite3.connect(db.db_path(self.archive))) as conn:
             count = "SELECT count(*) FROM rolls WHERE status = 'processed'"
             self.assertEqual(conn.execute(count).fetchone()[0], 4)
+            before = [*conn.iterdump()]
+        (copy,) = (self.archive / ".roll/backups").iterdir()
+        with closing(sqlite3.connect(copy)) as conn:
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual([*conn.iterdump()], before)
         self.assertEqual(self.statuses(), self.expected)
 
     def test_parallel_and_repeated_starts_upgrade_once(self):

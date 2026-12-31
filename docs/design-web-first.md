@@ -1,6 +1,6 @@
 # Web-first architecture design
 
-Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026. Steps 1 and 2 are implemented; steps 3–6 are not started. Audited version: 0.24.0.
+Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026. Steps 1–3 are implemented; steps 4–6 are not started. Audited version: 0.24.0.
 
 The server web is the product. Core holds the rules, the CLI is a helper. This document records the audit, the decisions, the steps and what they depend on.
 
@@ -206,9 +206,9 @@ Each step is one pull request that can be released and reverted alone. None chan
 
 **Done when**
 
-- [ ] An upgrade that fails in the middle leaves a copy that opens with the same data.
-- [ ] The restore test passes, and the way back was rehearsed once on a copy of a server backup, with `scripts/restore.sh`.
-- [ ] A start without a pending upgrade makes no copy.
+- [x] An upgrade that fails in the middle leaves a copy that opens with the same data.
+- [x] The restore test passes, and the way back was rehearsed once on a copy of a server backup, with `scripts/restore.sh`: on 31 December 2026, 0.14.3 → step 3 → 0.14.3.
+- [x] A start without a pending upgrade makes no copy.
 
 ### Review of priorities
 
