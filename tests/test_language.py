@@ -74,31 +74,82 @@ class RussianConfigTests(unittest.TestCase):
         self.addCleanup(web.terminate)
         url = web.stdout.readline().strip()
         film = dict(film="Gold", film_iso=200, film_format="35mm")
-        for path, data in (
-            ("cameras", dict(name=" ")),
-            ("cameras", dict(name="F3", new=True)),
-            ("cameras", dict(name="F3", with_camera="F3")),
-            ("lenses", dict(name=" ")),
-            ("adapters", dict(lens_mount="M42", camera_mount="M42")),
-            ("equipment/delete", dict(kind="cameras", name="F3")),
-            ("equipment/delete", dict(kind="lenses", name="Missing")),
-            ("stock", film | dict(quantity=0)),
-            ("stock", film | dict(film="A · B", quantity=1)),
-            ("stock", dict(film="New film", quantity=1)),
-            ("stock/missing/load", dict(camera="F3", loaded_at="2025-06-02")),
-            ("rolls", film | dict(camera="F3", loaded_at="tomorrow")),
-            (f"rolls/{roll}", dict(loaded_at="tomorrow")),
-            (f"rolls/{roll}", dict(film="Unknown film")),
-            (f"rolls/{roll}/status", dict(status="archived", expected="loaded")),
-            (f"rolls/{roll}/status", dict(status="processing", expected="failed")),
-            (f"rolls/{roll}/scans", dict(path=str(self.archive / "missing"))),
-            (f"rolls/{roll}/scans", dict(path=str(self.archive))),
-            ("rolls/missing/status", dict(status="failed", expected="loaded")),
-            ("preview", dict(path=str(self.archive / "missing"))),
-            ("preview", dict(path=str(self.archive))),
+        load = dict(camera="F3", loaded_at="2025-06-02")
+        no_folder = "Enter the full path of an existing scan folder."
+        no_archive = "Choose a single roll folder, not an archive."
+        new_film = "“New film” is a new film. Give its ISO and format."
+        date = "Use the YYYY-MM-DD date format."
+        here, missing = str(self.archive), str(self.archive / "missing")
+        for path, data, detail in (
+            ("cameras", dict(name=" "), "cameras is required."),
+            ("cameras", dict(name="F3", new=True), "F3 already exists."),
+            ("cameras", dict(name="F3", with_camera="F3"), "Choose another camera."),
+            ("lenses", dict(name=" "), "name is required."),
+            (
+                "adapters",
+                dict(lens_mount="M42", camera_mount="M42"),
+                "An adapter needs two different mounts.",
+            ),
+            (
+                "equipment/delete",
+                dict(kind="cameras", name="F3"),
+                "F3 cannot be deleted. Rolls that use it: 1.",
+            ),
+            (
+                "equipment/delete",
+                dict(kind="lenses", name="Missing"),
+                "Value not found: Missing",
+            ),
+            ("stock", film | dict(quantity=0), "Quantity must be positive."),
+            (
+                "stock",
+                film | dict(film="A · B", quantity=1),
+                "A film name cannot contain “·”.",
+            ),
+            ("stock", dict(film="New film", quantity=1), new_film),
+            ("rolls", film | load | dict(loaded_at="tomorrow"), date),
+            (f"rolls/{roll}", dict(loaded_at="tomorrow"), date),
+            (f"rolls/{roll}", dict(film="New film"), new_film),
+            (
+                f"rolls/{roll}/status",
+                dict(status="archived", expected="loaded"),
+                "Cannot change status from loaded to archived.",
+            ),
+            (f"rolls/{roll}/scans", dict(path=missing), no_folder),
+            (f"rolls/{roll}/scans", dict(path=here), no_archive),
+            ("preview", dict(path=missing), no_folder),
+            ("preview", dict(path=here), no_archive),
         ):
             with self.subTest(path=path, data=data):
-                self.assertNotRegex(self.refusal(url + "api/" + path, data), RUSSIAN)
+                self.assertEqual(
+                    self.refusal(url + "api/" + path, data),
+                    (400, {"detail": detail, "reason": "validation"}),
+                )
+        for path, data, status, detail in (
+            (
+                f"rolls/{roll}/status",
+                dict(status="processing", expected="failed"),
+                409,
+                "This roll changed meanwhile: it is loaded now. Check and try again.",
+            ),
+            (
+                "rolls/missing/status",
+                dict(status="failed", expected="loaded"),
+                404,
+                "Roll not found.",
+            ),
+            (
+                "stock/999/load",
+                load,
+                409,
+                "This stock position is used up. Choose a film again.",
+            ),
+        ):
+            with self.subTest(path=path, data=data):
+                self.assertEqual(
+                    self.refusal(url + "api/" + path, data),
+                    (status, {"detail": detail, "reason": "conflict"}),
+                )
 
     def refusal(self, url, data):
         headers = {"Content-Type": "application/json", "X-Roll": "1"}
@@ -107,7 +158,7 @@ class RussianConfigTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as caught:
             urlopen(request, timeout=10)
         with caught.exception as answer:
-            return json.dumps(json.load(answer), ensure_ascii=False)
+            return answer.code, json.load(answer)
 
     def test_rl_serve_is_english_from_its_start(self):
         self.addCleanup(set_language, "en")
