@@ -564,9 +564,10 @@ function renderLens() {
     e.preventDefault();
     run(form.querySelector('.primary'), async () => {
       const result = await api('lenses/' + lens.id, { ...Object.fromEntries(new FormData(form)), ...mountData(form) });
-      // Rolls name their lenses by label, which may have changed.
+      // Rolls and open roll forms name a lens by its label, which may have changed.
       const { label } = result.equipment.lenses.find((l) => l.id === lens.id);
       for (const roll of rolls) roll.lenses = roll.lenses.map((l) => (l === lens.label ? label : l));
+      for (const box of document.querySelectorAll('.lenses input')) if (box.value === lens.label) box.value = label;
       setupFilters();
       form.hidden = true;
       if (edit) history.replaceState(null, '', '#lens/' + id);
