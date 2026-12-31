@@ -1,6 +1,8 @@
 import json
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -10,9 +12,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from roll.app.workspace import archive_db, db, rolls
-from roll.messages import Storage, set_language
-from roll.web.server import serve_remote
+from roll.app.workspace import accounts, archive_db, db, rolls
+from tests.test_lifecycle import version_4_archive
 
 RL = [sys.executable, "-c", "from roll.cli import app; app()"]
 RUSSIAN = re.compile("[А-Яа-яЁё]")
@@ -161,11 +162,47 @@ class RussianConfigTests(unittest.TestCase):
             return answer.code, json.load(answer)
 
     def test_rl_serve_is_english_from_its_start(self):
-        self.addCleanup(set_language, "en")
-        set_language("RU")
-        with self.assertRaises(ValueError):
-            serve_remote(self.archive, 0, "not a url")
-        self.assertNotRegex(str(Storage.DB_MISSING), RUSSIAN)
+        self.age(db.LATEST + 1)
+        with closing(accounts.create(self.archive)) as conn:
+            conn.execute(
+                "INSERT INTO users (id, name, created_at) VALUES ('u', 'Ann', 't')"
+            )
+        folder = self.archive / "users/u"
+        folder.mkdir(parents=True)
+        (self.archive / ".roll").rename(folder / ".roll")
+        self.env |= {
+            "ROLL_SECRET": "test-secret-" * 4,
+            "ROLL_TELEGRAM_CLIENT_ID": "1",
+            "ROLL_TELEGRAM_CLIENT_SECRET": "client-secret",
+        }
+        public = ("--public-url", "https://roll.example.test")
+        refusal = json.loads(self.rl("serve", "--archive", str(self.archive), *public))
+        self.assertIn("version", refusal["reason"])
+        self.assertNotRegex(refusal["reason"], RUSSIAN)
+
+    def age(self, version):
+        with closing(sqlite3.connect(db.db_path(self.archive))) as conn:
+            conn.execute(f"PRAGMA user_version = {version}")
+
+    def test_the_cli_tells_once_about_an_upgrade_in_its_language(self):
+        config = Path(self.env["HOME"]) / ".config/roll/config.toml"
+        russian = config.read_text()
+        for language, text in (
+            ("RU", "База архива обновлена с версии {} до {}. Копия до обновления: "),
+            ("EN", "Archive database upgraded from version {} to {}. Copy before the "
+                   "upgrade: "),
+        ):  # fmt: skip
+            with self.subTest(language):
+                shutil.rmtree(self.archive / ".roll")
+                config.write_text(russian.replace("RU", language))
+                version_4_archive(self.archive)
+                done = subprocess.run(
+                    [*RL, "status"], env=self.env, text=True, capture_output=True
+                )
+                (copy,) = (self.archive / ".roll/backups").iterdir()
+                notice = text.format(4, db.LATEST) + str(copy)
+                self.assertEqual(done.stderr.splitlines()[0], notice)
+                self.assertEqual((done.stdout + done.stderr).count(str(copy)), 1)
 
 
 if __name__ == "__main__":

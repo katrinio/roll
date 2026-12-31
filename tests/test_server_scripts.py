@@ -5,6 +5,7 @@ import sqlite3
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -102,6 +103,54 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(
             {path.name for path in aside.iterdir()}, {"auth.db", "auth.db-journal"}
         )
+
+    def test_the_log_of_a_failed_version_stays_on_the_server(self):
+        shutil.copy(ROOT / "scripts/healthcheck.sh", self.site / "scripts")
+        self.program("bin/docker", 'echo "PRIVATE $2"')
+        self.program("bin/curl", "exit 1")
+        self.program("bin/sleep", "true")
+        self.addCleanup(os.umask, os.umask(0))
+        done = self.run_in(
+            str(self.site / "scripts/healthcheck.sh"), ROLL_TAG="abc", COLUMNS="80"
+        )
+        self.assertEqual(done.returncode, 1)
+        folder = self.site / ".roll-failed"
+        (log,) = folder.iterdir()
+        self.assertRegex(log.name, r"^\d{8}T\d{6}Z-abc\.log$")
+        self.assertEqual(log.read_text(), "PRIVATE logs\n")
+        self.assertNotIn("PRIVATE logs", done.stdout + done.stderr)
+        self.assertTrue(done.stdout.endswith(f"/.roll-failed/{log.name}\n"))
+        for path, mode in ((folder, 0o700), (log, 0o600)):
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+
+        # A folder and a log that were already there, open to everyone.
+        old = folder / "20260101T000000Z-old.log"
+        old.touch()
+        old.chmod(0o644)
+        folder.chmod(0o755)
+        self.run_in(str(self.site / "scripts/healthcheck.sh"), ROLL_TAG="next")
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        logs = {
+            log.name[17:]: stat.S_IMODE(log.stat().st_mode) for log in folder.iterdir()
+        }
+        self.assertEqual(logs, dict.fromkeys(("abc.log", "next.log", "old.log"), 0o600))
+
+    def test_the_daily_snapshot_deletes_logs_after_two_weeks(self):
+        shutil.copy(ROOT / "scripts/backup.sh", self.site / "scripts")
+        folder = self.site / ".roll-failed"
+        folder.mkdir()
+        for days in (13, 14, 15):
+            log = folder / f"{days}.log"
+            log.touch()
+            made = time.time() - days * 86400 - 60
+            os.utime(log, (made, made))
+        done = self.run_in(
+            str(self.site / "scripts/backup.sh"),
+            ROLL_DATA=str(self.data),
+            ROLL_BACKUPS=str(self.root / "snapshots"),
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([path.name for path in folder.iterdir()], ["13.log"])
 
     def test_only_the_owner_can_read_a_snapshot(self):
         self.addCleanup(os.umask, os.umask(0o022))

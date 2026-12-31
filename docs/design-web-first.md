@@ -24,7 +24,7 @@ The server web is the product. Core holds the rules, the CLI is a helper. This d
 1. **Roll log fix: done** in 0.24.1, [#38](https://github.com/katrinio/roll/pull/38). The access log of uvicorn is off, and a test guards it.
 2. **Nginx log fix: done** on 31 December 2026, [the-hub-infra#14](https://github.com/katrinio/the-hub-infra/issues/14).
 3. **#35, steps 1–3.** They are merged into `next` after review. They are released only after production has been stable for 24 hours: checkpoint on 1 January 2027, 16:00 UTC.
-4. **[#37](https://github.com/katrinio/roll/issues/37):** structured logs with Hub Kit v1.4.0.
+4. **[#37](https://github.com/katrinio/roll/issues/37):** structured logs with Hub Kit v1.4.0. Implemented.
 5. **Review of priorities:** steps 4–6 of #35 and the product issues #29–#34.
 
 | Work | Depends on | Notes |
@@ -43,8 +43,8 @@ The server web is the product. Core holds the rules, the CLI is a helper. This d
 Some addresses of Roll carry short-lived values, such as the code of an invitation. They must not be stored in logs.
 
 - **From 0.24.1 until #37** Roll writes no line per request. Startup, warnings and errors stay.
-- **#37** brings requests back without real addresses: Hub Kit writes the route template, such as `/invite/{code}`, and a request ID. Only `rl serve` uses it. The CLI and `rl web` write for people and work without the `server` extra.
-- **The upgrade notice** (F6) moves to #37: Core reports it through `logging`, the CLI still shows the versions and the path of the copy.
+- **#37** brought requests back without real addresses: Hub Kit writes the route template, such as `/invite/{code}`, and a request ID. Only `rl serve` uses it. The CLI and `rl web` write for people and work without the `server` extra.
+- **The upgrade notice** (F6) moved in #37: Core reports it through `logging`, the CLI still shows the versions and the path of the copy.
 - **Open residual risk:** the `error_log` of Nginx. Its format cannot be changed, and it can hold the address of a request that failed. It is limited to rare critical failures for now. It goes away if Roll stops carrying codes in addresses: [#43](https://github.com/katrinio/roll/issues/43).
 - **Old logs are not deleted.** How long to keep them is decided separately, after looking at what they hold and how long it stays valid.
 

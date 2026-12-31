@@ -7,6 +7,7 @@ sheet whose roll exists and deletes one whose roll does not.
 """
 
 import io
+import logging
 import os
 import shutil
 import sqlite3
@@ -21,6 +22,7 @@ from roll.app.workspace.db import transaction
 from roll.filesystem import contact_sheet, stored_sheet as sheet_file
 from roll.messages import Storage
 
+log = logging.getLogger(__name__)
 MAX_SHEET_BYTES = 15 * 2**20
 MAX_SHEET_SIDE = 20_000
 PENDING = ".jpg.new"
@@ -82,8 +84,10 @@ def recover(conn: sqlite3.Connection, root: Path) -> None:
                 rolls.finish(conn, roll_id)
         except (LookupError, ValueError):
             pending.unlink()  # the transaction that named it never committed
+            log.warning("Interrupted contact sheet removed", extra={"roll_id": roll_id})
             continue
         os.replace(pending, sheet_file(root, roll_id))
+        log.warning("Interrupted contact sheet finished", extra={"roll_id": roll_id})
 
 
 def publish(archive: Path, target: Path) -> tuple[int, int, int]:

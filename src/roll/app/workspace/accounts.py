@@ -58,9 +58,10 @@ def create(data: Path) -> sqlite3.Connection:
             raise ValueError(
                 f"Accounts database version {version} is not supported. Update roll."
             )
-        if 0 < version < LATEST:
-            db.backup(conn, path, version)
+        copy = db.backup(conn, path, version) if 0 < version < LATEST else None
         db.upgrade(conn, SCHEMA)
+        if copy:
+            db.log_upgrade("accounts", version, LATEST, copy)
     except BaseException:
         conn.close()
         raise

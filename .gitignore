@@ -222,3 +222,4 @@ BACKLOG.md
 # rl serve deployment state on the VPS
 .roll-current
 .roll-previous
+.roll-failed/
