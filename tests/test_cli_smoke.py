@@ -8,6 +8,8 @@ from pathlib import Path
 import unittest
 
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
+
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 CLI_ENTRY = "from roll.cli import app; app()"

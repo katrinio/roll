@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app.workspace import accounts, db
 
 

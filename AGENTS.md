@@ -59,7 +59,23 @@ Python 3.12 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 - Add a regression test for every fixed defect. Confirm it fails without the fix.
 - Use real temporary directories and files. Mock only system boundaries such as a folder picker or a failing disk.
 - Never edit a test only to turn CI green. Fix the code or explain why the expectation was wrong.
-- Tests must not touch real user data, `~/.config/roll` or a real archive. Build a temporary archive instead.
+
+### Isolation
+
+Any run of Roll that is not the user's own use of it, a test, an experiment, a benchmark or a check by hand, must not reach real user data: `~/.config/roll`, a real archive, its backups.
+
+- Set all three for every run: a temporary `HOME`, a temporary `XDG_CONFIG_HOME` inside it, and an archive built in a temporary folder. `rl` started without them reads and writes the config of the user.
+- A script sets them in its first lines, with `set -eu`, before it writes any file. Never write to `$HOME/...` in a script that has not set `HOME` itself. Check it after every edit of the script.
+- Parallel runs get a home and an archive each.
+- To check with a real archive, copy it first and work only with the copy. Compare checksums of the original before and after.
+- The package `tests` sets a temporary home before Roll is loaded. Every test module imports it, and the run stops if Roll came first. Do not work around it.
+
+```sh
+set -eu
+tmp="$(mktemp -d)"
+export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config"
+mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
+```
 
 ## Data integrity
 

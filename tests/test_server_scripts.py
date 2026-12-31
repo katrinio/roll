@@ -10,6 +10,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app.workspace import accounts, archive_db
 
 ROOT = Path(__file__).parents[1]
