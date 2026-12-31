@@ -102,9 +102,33 @@ class LoginTests(ServerAuthCase):
         self.settings = server_settings(limit=0)
         client = self.start()
         self.mode("open")
-        answer = self.telegram_login(client)
+        with self.assertLogs("roll.web.auth", "WARNING") as logs:
+            answer = self.telegram_login(client)
         self.assertEqual(answer.headers["location"], "/login?message=pending")
+        self.assertEqual([r.reason for r in logs.records], ["pending"])
         self.assertEqual(client.get("/api/rolls").status_code, 401)
+
+    def test_a_refused_sign_in_leaves_its_reason_in_the_log(self):
+        client = self.start()
+        sign_in(self.data, client, self.settings, sub="sub-1", telegram_id=42)
+        with closing(accounts.connect(self.data)) as conn:
+            accounts.disable(conn, accounts.users(conn)[0].id)
+        for telegram_id, mode, reason in (
+            (42, "open", "disabled"),
+            (43, "closed", "closed"),
+            (43, "invite", "invite"),
+        ):
+            with self.subTest(reason):
+                self.mode(mode)
+                with self.assertLogs("roll.web.auth", "WARNING") as logs:
+                    answer = self.telegram_login(
+                        self.start(), telegram_id, f"sub-{telegram_id - 41}"
+                    )
+                self.assertEqual(answer.headers["location"], f"/login?message={reason}")
+                self.assertEqual(
+                    [(r.getMessage(), r.reason) for r in logs.records],
+                    [("Sign-in refused", reason)],
+                )
 
     def test_cross_site_requests_reach_only_navigation_pages(self):
         client = self.start()

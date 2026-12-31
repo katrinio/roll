@@ -23,6 +23,7 @@ from roll.app.root_commands import version as root_version
 from roll.app.flows.stock import app as stock_app
 from roll.app.flows.stock import edit_batch, edit_list_field, load as load_roll
 from roll.helpers.guards import require_archive, require_config
+from roll.helpers.output import show_upgrades
 from roll.messages import Msg, Normalize, Storage
 
 app = typer.Typer(help=Msg.CLI_INITIALIZED)
@@ -51,6 +52,8 @@ def main(
 ) -> None:
     if version:
         root_version()
+    if ctx.invoked_subcommand != "serve":  # it writes the same record as JSON
+        show_upgrades()
     # migrate skips the sheet check: a dry run must not write into the archive.
     # serve never reads roll folders: the server has no scans.
     if ctx.invoked_subcommand not in {
@@ -237,11 +240,7 @@ def serve(
 ) -> None:
     from roll.web.server import serve_remote
 
-    try:
-        serve_remote(archive.resolve(), port, public_url)
-    except ValueError as exc:
-        typer.echo(str(exc))
-        raise typer.Exit(code=1)
+    serve_remote(archive.resolve(), port, public_url)
 
 
 @app.command("web", help="Browse the local photo archive.")

@@ -18,6 +18,7 @@ services:
     # Secrets come from Infisical prod /roll through scripts/compose.sh. They are optional here so
     # that compose commands without them still work; rl serve refuses to start if one is missing.
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ROLL_PUBLIC_URL: ${ROLL_PUBLIC_URL:-https://roll.finpipe.net}
       ROLL_SECRET: ${ROLL_SECRET:-}
       ROLL_TELEGRAM_CLIENT_ID: ${ROLL_TELEGRAM_CLIENT_ID:-}
