@@ -176,7 +176,7 @@ rl doctor --fix
 | `app/diagnostics/` | doctor |
 | `messages/` | localized user-facing text |
 
-Core imports neither the web nor the CLI, and these two do not import each other. `tests/test_borders.py` checks this. Reasons: [design-web-first.md](design-web-first.md).
+Core imports neither the web nor the CLI, and these two do not import each other. `tests/test_borders.py` checks this by reading the import statements. It does not see dynamic imports (`importlib.import_module`, `__import__`) or code run in another process: do not use them to cross a border. Reasons: [design-web-first.md](design-web-first.md).
 
 ## Principles
 
