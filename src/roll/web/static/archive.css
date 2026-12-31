@@ -243,9 +243,15 @@ sup {
 .cards form select {
   field-sizing: fixed; /* a long mount label must not widen the card */
 }
-.cards form .primary,
-.cards form [data-act='delete'] {
+.cards form .primary {
   align-self: flex-start;
+}
+/* Save and Delete sit at opposite ends, so one is not hit for the other. */
+.cards form .actions {
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  max-width: 320px; /* still one group on the wide lens and camera pages */
 }
 .cards form [data-act='delete'] {
   color: var(--red);
