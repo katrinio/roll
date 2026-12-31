@@ -75,7 +75,7 @@ def connect(archive: Path) -> sqlite3.Connection:
             raise ValueError(str(Storage.DB_VERSION).format(version=version))
         if version < LATEST:
             copy = backup(conn, path, version)
-            upgrade(conn)
+            upgrade(conn, archive=archive)
             print(
                 str(Storage.DB_UPGRADED).format(old=version, new=LATEST, backup=copy),
                 file=sys.stderr,
@@ -86,8 +86,12 @@ def connect(archive: Path) -> sqlite3.Connection:
     return conn
 
 
-def upgrade(conn: sqlite3.Connection, schema: str = "schema") -> None:
-    """Apply each pending migration in its own transaction. Safe to run again or in parallel."""
+def upgrade(
+    conn: sqlite3.Connection, schema: str = "schema", archive: Path | None = None
+) -> None:
+    """Apply each pending migration in its own transaction. Safe to run again or in parallel.
+
+    archive is the folder of an existing database: version 5 looks for contact sheets there."""
     for version, sql in migrations(schema):
         # BEGIN IMMEDIATE lets one process at a time check the version and migrate.
         with transaction(conn):
@@ -99,6 +103,16 @@ def upgrade(conn: sqlite3.Connection, schema: str = "schema") -> None:
                 from roll.app.workspace.equipment import normalize_lenses
 
                 normalize_lenses(conn)
+            if (schema, version) == ("schema", 5) and archive:
+                from roll.app.workspace.statuses import from_processed
+
+                for roll_id, scans_dir in conn.execute(
+                    "SELECT id, scans_dir FROM rolls WHERE status = 'processing'"
+                ).fetchall():
+                    conn.execute(
+                        "UPDATE rolls SET status = ? WHERE id = ?",
+                        (from_processed(archive, roll_id, scans_dir), roll_id),
+                    )
             conn.execute(f"PRAGMA user_version = {version}")
 
 

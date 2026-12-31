@@ -1,4 +1,4 @@
-"""Contact sheets for processed rolls. No persistent state outside the JPEG."""
+"""Contact sheets of rolls that left the camera. No persistent state outside the JPEG."""
 
 import hashlib
 import io
@@ -83,7 +83,7 @@ def roll_for(folder: Path):
 
 def inspect(folder: Path, settings: Settings, lookup=roll_for) -> Snapshot | None:
     roll = lookup(folder)
-    if not roll or roll.status != "processed":
+    if not roll:
         return None
     title = "   /   ".join(
         str(v) for v in (roll.loaded_at, roll.film, roll.camera) if v
@@ -113,6 +113,12 @@ def needs_update(folder: Path, state: Snapshot, force: bool) -> bool:
         except OSError:
             pass
     raise FileExistsError(target)
+
+
+def is_current(folder: Path, settings: Settings) -> bool:
+    """Whether the folder has a complete Roll sheet of exactly the scans it holds now."""
+    state = inspect(folder, settings)
+    return bool(state and state.photos and not needs_update(folder, state, False))
 
 
 def thumbnail(path: Path, size: tuple[int, int]) -> Image.Image:

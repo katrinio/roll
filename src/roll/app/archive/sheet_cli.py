@@ -6,6 +6,7 @@ import typer
 from roll.app.archive.sheet_watch import sync_sheets
 from roll.app.archive.sheets import roll_for
 from roll.app.workspace.config import load_config
+from roll.app.workspace.statuses import WITH_SHEET
 from roll.helpers.guards import require_config
 from roll.messages import Msg
 
@@ -40,7 +41,7 @@ def sheet(
             raise typer.BadParameter(str(error)) from error
         if (
             not index
-            or index.status != "processed"
+            or index.status not in WITH_SHEET
             or not year.name.isdigit()
             or len(year.name) != 4
             or selected.name.startswith(".")

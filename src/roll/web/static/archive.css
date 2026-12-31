@@ -110,13 +110,13 @@ sup {
   /* A card takes two rows: its body, equally high in the whole list, and its form. */
   grid-auto-rows: 1fr auto;
 }
-.cards li {
+.cards > li {
   grid-row: span 2;
   display: grid;
   grid-template-columns: 100%;
   grid-template-rows: subgrid;
 }
-.cards li:not(:last-child) {
+.cards > li:not(:last-child) {
   margin-bottom: 22px;
 }
 .card {
@@ -201,7 +201,9 @@ sup {
 }
 #fridge .cards + h3,
 #fridge .cards + div > h3,
-#unarchived-section + h3 {
+#fridge > div + h3,
+#fridge > div + div > h3,
+#failed:not(:empty) + ul:not(:empty) {
   margin-top: 56px;
 }
 .rolls a:hover h2 {
@@ -227,7 +229,7 @@ sup {
   padding: 8px 16px;
   margin-right: auto;
 }
-.cards form {
+.cards > li > form {
   flex-direction: column;
   align-items: stretch;
   gap: 14px;
@@ -236,7 +238,7 @@ sup {
   border: 1px solid #6b685f;
   border-top: 0;
 }
-.cards form::before {
+.cards > li > form::before {
   content: '';
   border-top: 1px solid var(--rule);
 }
@@ -726,6 +728,151 @@ form button {
   }
   .line {
     margin-top: 12px;
+  }
+}
+/* The status of a film: a menu with its lifecycle. */
+.status > div {
+  width: 320px;
+  padding: 6px 0;
+}
+.status summary {
+  font: 13px/1.65 var(--mono);
+  letter-spacing: 0.035em;
+  padding: 11px 14px;
+  border: 1px solid #6b685f;
+}
+.status summary::after {
+  content: '▾';
+  margin-left: 10px;
+  color: var(--grey);
+}
+.status.failed summary {
+  border-color: var(--red);
+}
+.status ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.status button.stage {
+  display: grid;
+  grid-template-columns: 12px 1fr;
+  column-gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  text-align: left;
+  padding: 7px 18px;
+  position: relative;
+}
+.status button.stage:hover {
+  text-decoration: none;
+  background: #2b2b27;
+}
+.status button.stage:focus-visible {
+  outline-offset: -2px;
+}
+.status .dot {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--grey);
+  border-radius: 50%;
+  background: #22221f;
+  z-index: 1;
+}
+.status li:not(:last-child) .stage::before {
+  content: '';
+  position: absolute;
+  left: 23px;
+  top: 50%;
+  height: 100%;
+  border-left: 1px solid #53534c;
+}
+.status .stage small {
+  margin: 0;
+}
+.status .stage:disabled {
+  cursor: default;
+  color: var(--grey);
+  background: none;
+}
+.status .stage:disabled .dot {
+  border-color: #53534c;
+}
+.status .now,
+.status .now:disabled {
+  color: var(--ink);
+}
+.status .now .dot,
+.status .now:disabled .dot {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.status .fail {
+  border-top: 1px solid var(--rule);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.status .fail .dot,
+.status .fail .stage:disabled .dot {
+  border-color: var(--red);
+  border-radius: 0;
+}
+.status .fail .now .dot,
+.status .fail .now:disabled .dot {
+  background: var(--red);
+}
+.status form {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 10px 18px 14px;
+}
+.status form input,
+.status form button {
+  min-height: 44px;
+}
+.status form input {
+  outline-offset: 0;
+}
+.status form .row {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+}
+.status .why {
+  padding: 2px 18px 10px 44px;
+  color: #bbb7ad;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.card .status summary {
+  display: inline-block;
+  border: 0;
+  padding: 11px 0;
+}
+.card .status.failed summary {
+  color: var(--red);
+}
+.card .status > div {
+  left: 0;
+  right: auto;
+  width: min(320px, calc(90vw - 48px));
+}
+.card-status {
+  margin: -10px 0 -14px;
+}
+@media (max-width: 720px) {
+  .roll-status {
+    flex-basis: 100%;
+  }
+  .roll-status summary {
+    display: inline-block;
+  }
+  .roll-status .status > div {
+    left: 0;
+    right: auto;
+    width: min(320px, 90vw);
   }
 }
 /* No room in the header; the logo opens the archive too */

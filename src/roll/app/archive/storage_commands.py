@@ -5,10 +5,12 @@ import typer
 import sqlite3
 from contextlib import closing
 
+from roll.app.archive import sheets
 from roll.app.archive.sheet_cli import report
 from roll.app.archive.sheet_watch import sync_sheets
 from roll.app.workspace import archive_db, db, rolls, scans as folders
 from roll.app.workspace.lock import ArchiveBusy
+from roll.app.workspace.statuses import STAGES, WITH_SHEET
 from roll.helpers.guards import require_archive, require_config, select_archive
 from roll.helpers.output import echo_section
 from roll.messages import Msg, Storage
@@ -110,6 +112,18 @@ def scans(path: Path | None) -> None:
             typer.echo(str(exc))
             raise typer.Exit(code=1)
     typer.echo(str(Storage.SCANS_FOLDER).format(path=folder))
-    if roll.status == "processed":
-        for _ in sync_sheets([archive], selected=folder, warn=report):
-            pass
+    # Scans added on purpose: a loaded roll gets its sheet too, and a complete one archives it.
+    statuses = STAGES if path else WITH_SHEET
+    for _ in sync_sheets([archive], selected=folder, warn=report, statuses=statuses):
+        pass
+    if path is None or roll.status == "failed":
+        return
+    try:
+        complete = sheets.is_current(folder, sheets.Settings())
+    except OSError:
+        complete = False  # already reported
+    with closing(db.connect(archive)) as conn:
+        if complete:
+            roll = rolls.finish(conn, roll.id)[0]
+    message = Msg.SCANS_ARCHIVED if complete else Msg.SCANS_NO_SHEET
+    typer.echo(str(message).format(status=roll.status))

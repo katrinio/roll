@@ -1,4 +1,7 @@
-"""Film stock: quantities of unused film, one position per film and comment."""
+"""Film stock: quantities of unused film, one position per film and comment.
+
+Failed film that was never loaded is stock too: a position per film, comment and reason.
+It can only be restored."""
 
 import sqlite3
 from dataclasses import dataclass
@@ -22,37 +25,56 @@ class StockItem:
     film: str
     quantity: int
     comment: str | None
+    failed: bool = False
+    failed_comment: str | None = None
 
 
 SELECT = (
-    f"SELECT s.id, {films.LABEL}, s.quantity, s.comment FROM stock s "
+    f"SELECT s.id, {films.LABEL}, s.quantity, s.comment, s.failed, "
+    "s.failed_comment FROM stock s "
     "JOIN films f ON f.id = s.film_id"
 )
 
 
 def items(conn: sqlite3.Connection) -> list[StockItem]:
-    rows = conn.execute(SELECT + " ORDER BY f.key, coalesce(s.comment, ''), s.id")
-    return [StockItem(*row) for row in rows]
+    """Every position, the available ones first."""
+    rows = conn.execute(
+        SELECT + " ORDER BY s.failed, f.key, coalesce(s.comment, ''), s.id"
+    )
+    return [_item(row) for row in rows]
+
+
+def available(conn: sqlite3.Connection) -> list[StockItem]:
+    return [item for item in items(conn) if not item.failed]
 
 
 def get(conn: sqlite3.Connection, item_id: int) -> StockItem:
     row = conn.execute(SELECT + " WHERE s.id = ?", (item_id,)).fetchone()
     if row is None:
         raise StockGone(str(Msg.STOCK_USED_UP))
-    return StockItem(*row)
+    return _item(row)
 
 
 def add(
-    conn: sqlite3.Connection, film, quantity: int, comment: str | None = None
+    conn: sqlite3.Connection,
+    film,
+    quantity: int,
+    comment: str | None = None,
+    failed: bool = False,
+    failed_comment: str | None = None,
 ) -> StockItem:
-    """Add to the position with the same film and comment, or open a new one."""
+    """Add to the position with the same film and comment, or open a new one.
+
+    For failed film the reason must be the same too, so different ones never mix."""
     _check_quantity(quantity)
     comment = (comment or "").strip() or None
+    failed_comment = (failed_comment or "").strip() or None
     with transaction(conn):
         film_id = films.ref(conn, film)
         row = conn.execute(
-            "SELECT id FROM stock WHERE film_id = ? AND comment IS ?",
-            (film_id, comment),
+            "SELECT id FROM stock WHERE film_id = ? AND comment IS ? AND failed = ? "
+            "AND failed_comment IS ?",
+            (film_id, comment, failed, failed_comment),
         ).fetchone()
         if row:
             item_id = row[0]
@@ -62,8 +84,9 @@ def add(
             )
         else:
             item_id = conn.execute(
-                "INSERT INTO stock (film_id, quantity, comment) VALUES (?, ?, ?)",
-                (film_id, quantity, comment),
+                "INSERT INTO stock (film_id, quantity, comment, failed, failed_comment) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (film_id, quantity, comment, failed, failed_comment),
             ).lastrowid
         return get(conn, item_id)
 
@@ -72,7 +95,7 @@ def restock(conn: sqlite3.Connection, item_id: int, quantity: int) -> StockItem:
     """Add quantity to a position: a delta, so a stale view cannot undo a load."""
     _check_quantity(quantity)
     with transaction(conn):
-        get(conn, item_id)
+        _open(conn, item_id)
         conn.execute(
             "UPDATE stock SET quantity = quantity + ? WHERE id = ?", (quantity, item_id)
         )
@@ -85,7 +108,7 @@ def set_quantity(
     """Set the quantity, only if it is still the expected one the user saw."""
     _check_quantity(quantity)
     with transaction(conn):
-        item = get(conn, item_id)
+        item = _open(conn, item_id)
         if item.quantity != expected:
             raise StockChanged(
                 str(Msg.STOCK_CHANGED).format(film=item.film, quantity=item.quantity)
@@ -100,9 +123,9 @@ def set_comment(
     """Change the note. Film and note identify a position, so a duplicate is refused."""
     comment = (comment or "").strip() or None
     with transaction(conn):
-        get(conn, item_id)
+        _open(conn, item_id)
         if conn.execute(
-            "SELECT 1 FROM stock WHERE comment IS ? AND id != ? AND film_id = "
+            "SELECT 1 FROM stock WHERE NOT failed AND comment IS ? AND id != ? AND film_id = "
             "(SELECT film_id FROM stock WHERE id = ?)",
             (comment, item_id, item_id),
         ).fetchone():
@@ -115,17 +138,50 @@ def take(conn: sqlite3.Connection, item_id: int, quantity: int = 1) -> StockItem
     """Remove quantity from a position and return it as it was before."""
     _check_quantity(quantity)
     with transaction(conn):
+        return _remove(conn, _open(conn, item_id), quantity)
+
+
+def fail(
+    conn: sqlite3.Connection, item_id: int, failed_comment: str | None = None
+) -> StockItem:
+    """Move one available film to the failed ones. Its note stays, the reason is apart."""
+    with transaction(conn):
+        item = take(conn, item_id)
+        return add(conn, item.film, 1, item.comment, True, failed_comment)
+
+
+def restore(conn: sqlite3.Connection, item_id: int) -> StockItem:
+    """Move one failed film back to the position with its film and note."""
+    with transaction(conn):
         item = get(conn, item_id)
-        if item.quantity < quantity:
-            raise ValueError(str(Msg.STOCK_INSUFFICIENT))
-        if item.quantity == quantity:
-            conn.execute("DELETE FROM stock WHERE id = ?", (item_id,))
-        else:
-            conn.execute(
-                "UPDATE stock SET quantity = quantity - ? WHERE id = ?",
-                (quantity, item_id),
-            )
-        return item
+        if not item.failed:
+            raise StockGone(str(Msg.STOCK_USED_UP))
+        _remove(conn, item, 1)
+        return add(conn, item.film, 1, item.comment)
+
+
+def _item(row) -> StockItem:
+    return StockItem(*row[:4], bool(row[4]), row[5])
+
+
+def _open(conn, item_id):
+    # An id belongs to one position for good, so a failed one was never the user's choice.
+    item = get(conn, item_id)
+    if item.failed:
+        raise StockGone(str(Msg.STOCK_USED_UP))
+    return item
+
+
+def _remove(conn, item, quantity):
+    if item.quantity < quantity:
+        raise ValueError(str(Msg.STOCK_INSUFFICIENT))
+    if item.quantity == quantity:
+        conn.execute("DELETE FROM stock WHERE id = ?", (item.id,))
+    else:
+        conn.execute(
+            "UPDATE stock SET quantity = quantity - ? WHERE id = ?", (quantity, item.id)
+        )
+    return item
 
 
 def _check_quantity(quantity):

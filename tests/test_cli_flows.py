@@ -101,12 +101,9 @@ class NewArchiveTests(CliCase):
         self.assertEqual(
             (folder / "01.jpg").read_bytes(), (source / "01.jpg").read_bytes()
         )
-        self.assertIn("Processed", self.rl("stock", "process", answers=["1"]))
-        out = self.rl("search", "--status", "processed")
-        self.assertIn(str(folder), out)
-        self.assertTrue(
-            (folder / "contact-sheet.jpg").is_file()
-        )  # built by the startup check
+        self.assertTrue((folder / "contact-sheet.jpg").is_file())
+        # Scans with a complete sheet finish the roll.
+        self.assertIn(str(folder), self.rl("search", "--status", "archived"))
 
         self.rl("tags", "add", answers=["1", "night"])
         self.rl("batch", "--year", "2025", "--add-feature", "push +1", input="y\n")
@@ -123,7 +120,7 @@ class NewArchiveTests(CliCase):
         roll = rolls.list_all(self.connect(archive))[0]
         self.assertEqual(
             (roll.status, roll.keywords, roll.features, roll.scans_dir),
-            ("processed", ["CITY", "NIGHT"], ["push +1"], "2025/06-02"),
+            ("archived", ["CITY", "NIGHT"], ["push +1"], "2025/06-02"),
         )
         rolls.create(
             self.connect(archive), film="HP5", camera="F3", loaded_at="2025-06-02"
@@ -155,11 +152,11 @@ class MigratedArchiveTests(CliCase):
         self.assertEqual(len(old), 8)
 
         self.rl("stock", "process", answers=["1"])  # the only loaded roll: 2024/12-24
-        out = self.rl("search", "--status", "processed")
+        out = self.rl("search", "--status", "processing")
         self.assertIn(str(archive / "2024/12-24"), out)
         self.assertIn(str(archive / "2025/06-02"), out)
         out = self.rl("status")
-        self.assertIn("processed 2", out)
+        self.assertIn("processing 2", out)
         self.assertIn("loaded 0", out)
         self.rl("tags", "add", answers=["2", "snow"])  # Kyoto comes first, by date
         self.assertIn(str(archive / "2024/12-24"), self.rl("search", "snow"))
@@ -322,7 +319,7 @@ class SheetCommandTests(CliCase):
         )
         self.rl("sheet", str(folder), code=2)  # loaded rolls have no sheet
         self.assertFalse((folder / "contact-sheet.jpg").exists())
-        rolls.set_status(conn, roll.id, "processed")
+        rolls.set_status(conn, roll.id, "processing")
         rendered = []
 
         def render(state, *args):
@@ -337,6 +334,7 @@ class SheetCommandTests(CliCase):
         self.assertEqual(rendered, ["2025-06-02   /   Gold   /   F3"])
         self.assertTrue((folder / "contact-sheet.jpg").is_file())
         self.assertFalse((folder / "roll.toml").exists())
+        self.assertEqual(rolls.get(conn, roll.id).status, "processing")
 
 
 class CliToWebTests(CliCase):
@@ -365,15 +363,14 @@ class CliToWebTests(CliCase):
         shown = self.listed(client)[roll_id]
         self.assertEqual((shown["status"], shown["sheet"]), ("loaded", False))
 
-        self.rl("scans", str(source), answers=["1"])
         self.rl("stock", "process", answers=["1"])
+        self.rl("scans", str(source), answers=["1"])
         self.rl("tags", "add", answers=["1", "night"])
-        self.rl("status")  # its startup check builds the sheet of the processed roll
 
         shown = self.listed(client)[roll_id]
         self.assertEqual(
             (shown["status"], shown["keywords"], shown["sheet"]),
-            ("processed", ["NIGHT"], True),
+            ("archived", ["NIGHT"], True),
         )
         image = client.get(f"/api/sheet/{roll_id}").content
         self.assertEqual(image, (archive / "2025/06-02/contact-sheet.jpg").read_bytes())
@@ -402,10 +399,9 @@ class CliToWebTests(CliCase):
         self.assertEqual(roll["comment"], "Expired 2022")
         post("rolls/" + roll["id"], comment="Expired 2022, pushed +1")
         later = post(f"rolls/{roll['id']}/scans", path=str(card))
-        processed = post(f"rolls/{roll['id']}/status", status="processed")
 
         self.assertEqual(later["id"], roll["id"])
-        self.assertTrue(processed["sheet"])
+        self.assertEqual((later["status"], later["sheet"]), ("archived", True))
         out = self.rl("stock", "list")
         self.assertIn("Color · ISO 100 · 35mm ×2", out)
         self.assertNotIn("Expired", out)
@@ -414,7 +410,7 @@ class CliToWebTests(CliCase):
         self.assertIn("Note: Expired 2022, pushed +1", out)
         self.assertIn(str(archive / "2025/06-02"), out)
         (stored,) = rolls.list_all(self.connect(archive))
-        self.assertEqual((stored.id, stored.status), (roll["id"], "processed"))
+        self.assertEqual((stored.id, stored.status), (roll["id"], "archived"))
 
     def test_migrated_archive(self):
         archive = legacy_archive(self.root)
@@ -428,7 +424,7 @@ class CliToWebTests(CliCase):
         self.rl("stock", "process", answers=["1"])  # 2024/12-24, the only loaded roll
 
         shown = {r["name"]: r for r in self.listed(self.web(archive)).values()}
-        self.assertEqual(shown["2024-12-24"]["status"], "processed")
+        self.assertEqual(shown["2024-12-24"]["status"], "processing")
         self.assertEqual(shown["Kyoto"]["keywords"], ["CITY", "NIGHT"])
         self.assertIn(
             'status = "loaded"', (archive / "2024/12-24/roll.toml").read_text()

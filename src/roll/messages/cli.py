@@ -49,8 +49,8 @@ class Message(str):
 class Headers:
     SHEET_ROLL = Message(
         "cli.sheet_roll",
-        "Путь к папке проявленной катушки",
-        "Path to a processed roll folder",
+        "Путь к папке плёнки в статусе processing или archived",
+        "Path to the folder of a processing or archived roll",
     )
     SHEET_FORCE = Message(
         "cli.sheet_force",
@@ -122,6 +122,41 @@ class Msg(Headers):
         "cli.no_stats_data", "Нет данных для статистики.", "No statistics data."
     )
     NO_ROLLS = Message("cli.no_rolls", "Нет роллов.", "No rolls.")
+    HELP_PROCESS = Message(
+        "cli.help_process",
+        "Съёмка закончена: loaded → processing.",
+        "Finish shooting: loaded → processing.",
+    )
+    HELP_ARCHIVE = Message(
+        "cli.help_archive",
+        "Обработка закончена: processing → archived.",
+        "Finish processing: processing → archived.",
+    )
+    HELP_FAILED = Message(
+        "cli.help_failed",
+        "Пометить плёнку испорченной, в том числе из запаса.",
+        "Mark a roll or one film from stock as failed.",
+    )
+    HELP_RESTORE = Message(
+        "cli.help_restore",
+        "Вернуть испорченную плёнку в прежний статус.",
+        "Return a failed film to its previous status.",
+    )
+    PROMPT_FAILED_COMMENT = Message(
+        "cli.prompt_failed_comment",
+        "Что случилось? Enter — пропустить",
+        "What happened? Enter to skip",
+    )
+    SCANS_ARCHIVED = Message(
+        "cli.scans_archived",
+        "Контактный лист готов. Статус: {status}",
+        "The contact sheet is ready. Status: {status}",
+    )
+    SCANS_NO_SHEET = Message(
+        "cli.scans_no_sheet",
+        "Сканы сохранены, но полного контактного листа нет. Статус прежний: {status}",
+        "The scans are saved, but there is no complete contact sheet. Status unchanged: {status}",
+    )
     NO_LOADED_ROLLS = Message(
         "cli.no_loaded_rolls", "Нет загруженных пленок.", "No loaded films."
     )
@@ -172,7 +207,6 @@ class Msg(Headers):
         "Папка сканов появится по команде rl scans.",
         "Run rl scans to create the scans folder.",
     )
-    PROCESS_SUCCESS = Message("cli.process_success", "Обработано:", "Processed:")
     FAILED_SUCCESS = Message(
         "cli.failed_success", "Помечено как failed:", "Marked as failed:"
     )
@@ -239,9 +273,7 @@ class Msg(Headers):
     BATCH_WILL_PROCESS = Message(
         "cli.batch_will_process", "Будет обработано:", "Will process:"
     )
-    BATCH_CONFIRM = Message(
-        "cli.batch_confirm", "Пометить все как processed?", "Mark all as processed?"
-    )
+    BATCH_CONFIRM = Message("cli.batch_confirm", "Применить ко всем?", "Apply to all?")
     BATCH_PROCESSED = Message("cli.batch_processed", "Обработано:", "Processed:")
     BATCH_NEEDS_FILTERS = Message(
         "cli.batch_needs_filters",

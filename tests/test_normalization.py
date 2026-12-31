@@ -180,16 +180,17 @@ class NormalizationTests(unittest.TestCase):
             ],
         )
 
-    def test_count_roll_statuses_groups_loaded_processed_failed(self) -> None:
+    def test_count_roll_statuses_groups_by_status(self) -> None:
         from roll.app.archive.stats import _count_statuses
 
         rolls = [
             SimpleNamespace(status=status)
-            for status in ("loaded", "processed", "failed", "processed")
+            for status in ("loaded", "archived", "failed", "archived")
         ]
 
         self.assertEqual(
-            _count_statuses(rolls), {"loaded": 1, "processed": 2, "failed": 1}
+            _count_statuses(rolls),
+            {"loaded": 1, "processing": 0, "archived": 2, "failed": 1},
         )
 
     def test_build_archive_tree_lists_years_and_rolls(self) -> None:

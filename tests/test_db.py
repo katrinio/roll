@@ -109,29 +109,6 @@ class RollTests(ArchiveCase):
         self.assertEqual(roll.original_source, "unknown")
         self.assertEqual(len(roll.id), 36)
 
-    def test_status_transitions(self):
-        stock.add(self.conn, "Gold", 1)
-        for old, new, allowed in [
-            ("loaded", "processed", True),
-            ("loaded", "failed", True),
-            ("processed", "loaded", True),
-            ("failed", "loaded", True),
-            ("failed", "processed", False),
-            ("processed", "failed", False),
-            ("loaded", "loaded", False),
-        ]:
-            with self.subTest(f"{old} -> {new}"):
-                roll = make_roll(self.conn, status=old, scans_dir=f"2025/{old}-{new}")
-                if allowed:
-                    changed = rolls.set_status(self.conn, roll.id, new)
-                    self.assertEqual(
-                        (changed.status, changed.scans_dir), (new, roll.scans_dir)
-                    )
-                else:
-                    with self.assertRaises(ValueError):
-                        rolls.set_status(self.conn, roll.id, new)
-        self.assertEqual([i.quantity for i in stock.items(self.conn)], [1])
-
     def test_update_validates_fields(self):
         roll = make_roll(self.conn)
         updated = rolls.update(
@@ -144,7 +121,7 @@ class RollTests(ArchiveCase):
             with self.subTest(value), self.assertRaises(ValueError):
                 rolls.update(self.conn, roll.id, loaded_at=value)
         with self.assertRaises(TypeError):
-            rolls.update(self.conn, roll.id, status="processed")
+            rolls.update(self.conn, roll.id, status="processing")
 
     def test_terms_can_be_added_and_removed(self):
         roll = make_roll(self.conn, keywords=["city"])

@@ -273,7 +273,7 @@ class ExportImportTests(TempCase):
             film="Ильфорд HP5",
             camera="F3",
             loaded_at="2025-06-02",
-            status="processed",
+            status="archived",
             name="Киото",
             comment="Rainy",
             keywords=["city"],

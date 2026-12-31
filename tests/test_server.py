@@ -128,7 +128,7 @@ class ServerModeTests(ServerCase):
         made = self.new_roll(first, tags="city, CITY").json()
         self.assertEqual(
             (made["status"], made["sheet"], made["scans"], made["keywords"]),
-            ("processed", True, False, ["CITY"]),
+            ("archived", True, False, ["CITY"]),
         )
         self.assertEqual(self.served(made["id"]), first)
         for image in ["not base64!", encoded(b"\x89PNG not a jpeg")]:
@@ -154,7 +154,7 @@ class ServerModeTests(ServerCase):
             loaded_at="2025-07-01",
         ).json()
         attached = self.attach(loaded["id"], jpeg("blue")).json()
-        self.assertEqual((attached["status"], attached["sheet"]), ("processed", True))
+        self.assertEqual((attached["status"], attached["sheet"]), ("archived", True))
 
         second = jpeg("green")
         self.attach(made["id"], second)
@@ -183,7 +183,7 @@ class ServerModeTests(ServerCase):
             film="Gold",
             camera="F3",
             loaded_at="2025-06-02",
-            status="processed",
+            status="archived",
             scans_dir="2025/06-02",
         )
         [listed] = self.client.get("/api/rolls").json()["rolls"]
@@ -225,7 +225,7 @@ class ServerModeTests(ServerCase):
         (sheets / ".tmp123.part").write_bytes(b"half")  # while writing
         server_catalog.recover(self.conn, self.root)
         self.assertEqual(self.sheet_files(), [f"{loaded.id}.jpg"])
-        self.assertEqual(rolls.get(self.conn, loaded.id).status, "processed")
+        self.assertEqual(rolls.get(self.conn, loaded.id).status, "archived")
 
 
 class PublishTests(unittest.TestCase):
@@ -245,7 +245,7 @@ class PublishTests(unittest.TestCase):
                     film="Gold",
                     camera="F3",
                     loaded_at="2025-06-02",
-                    status="processed",
+                    status="archived",
                     scans_dir="2025/06-02",
                 )
                 loaded = rolls.create(

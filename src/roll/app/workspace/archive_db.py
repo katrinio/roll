@@ -106,7 +106,7 @@ def migrate(archive: Path, dry_run: bool = False) -> Report:
 
 def import_archive(archive: Path, folder: Path) -> int:
     """Load an export into an empty database. Returns the number of rolls."""
-    source = legacy.read_export(folder)
+    source = legacy.read_export(folder, archive)
     if source.errors:
         raise ValueError("\n".join(source.errors))
     conn = db.connect(archive)

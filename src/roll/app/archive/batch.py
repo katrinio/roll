@@ -12,7 +12,7 @@ from roll.messages import Msg
 
 
 def process_archives(archives: list[Path]) -> int:
-    return batch_rolls(archives, statuses=["loaded"], status="processed")
+    return batch_rolls(archives, statuses=["loaded"], status="processing")
 
 
 def batch_rolls(

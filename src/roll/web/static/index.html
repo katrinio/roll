@@ -13,6 +13,7 @@
   <script defer src="/api.js"></script>
   <script defer src="/sheet.js"></script>
   <script defer src="/search.js"></script>
+  <script defer src="/status.js"></script>
   <script defer src="/archive.js"></script>
   <header>
     <a class="logo" href="#">Roll<span>.</span></a>
@@ -23,7 +24,7 @@
       <summary id="add">＋ Add roll</summary>
       <div>
         <a href="#new">Roll without stock<small>Create a loaded roll. The fridge stays as it is.</small></a>
-        <a href="#add">Import scans<small>Add a processed roll from a folder of scans.</small></a>
+        <a href="#add">Import scans<small>Add an archived roll from a folder of scans.</small></a>
       </div>
     </details>
     <form id="logout" method="post" action="/logout" hidden><button>Sign out</button></form>
@@ -72,11 +73,16 @@
         <button class="primary">Add to fridge</button>
       </form>
       <ul id="positions" class="cards"></ul>
-      <h3>In the camera <span id="loaded-count"></span></h3>
+      <h3>Loaded <span id="loaded-count"></span></h3>
       <ul id="loaded" class="cards rolls"></ul>
-      <div id="unarchived-section" hidden>
-        <h3>Not in the archive <span id="unarchived-count"></span></h3>
-        <ul id="unarchived" class="cards rolls"></ul>
+      <div id="processing-section" hidden>
+        <h3>Processing <span id="processing-count"></span></h3>
+        <ul id="processing" class="cards rolls"></ul>
+      </div>
+      <div id="failed-section" hidden>
+        <h3>Failed <span id="failed-count"></span></h3>
+        <ul id="failed" class="cards rolls"></ul>
+        <ul id="failed-stock" class="cards"></ul>
       </div>
       <h3>Film statistics <span id="film-stats-count"></span></h3>
       <ul id="film-stats" class="cards"></ul>

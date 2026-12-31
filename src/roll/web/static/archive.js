@@ -62,8 +62,9 @@ function values(roll, key) {
   return [roll[key]];
 }
 
-// The archive shows finished rolls only; the fridge lists every roll.
-const archived = () => rolls.filter((r) => r.sheet);
+// The archive shows archived rolls, with a contact sheet or not; the fridge lists the rest.
+const isArchived = (roll) => roll.status === 'archived';
+const archived = () => rolls.filter(isArchived);
 
 function setupFilters() {
   const previous = Object.fromEntries([...filters.children].map((s) => [s.name, s.value]));
@@ -88,9 +89,9 @@ function sheet(roll) {
     ? 'No contact sheet yet.'
     : !roll.scans
       ? 'No scans yet.'
-    : roll.status === 'processed'
-      ? 'No contact sheet yet. Build it from the roll page or run rl sheet.'
-      : 'Contact sheets are built for processed rolls.';
+    : roll.status === 'failed'
+      ? 'Contact sheets are not built for failed rolls.'
+      : 'No contact sheet yet. Build it from the roll page.';
   return `<div class="missing">${reason}</div>`;
 }
 
@@ -117,6 +118,7 @@ async function loadShelf(data) {
     if (form.querySelector('.lenses')) syncLenses(form);
   }
   renderShelf();
+  renderRolls();
   renderEquipment();
   if (!cameraView.hidden) renderCamera();
   if (!lensView.hidden) renderLens();
@@ -146,37 +148,43 @@ function filmLabel(form) {
 }
 
 function nextStep(roll) {
-  if (roll.sheet) return 'In the archive';
-  if (roll.status === 'loaded') return 'In the camera';
-  if (roll.status === 'failed') return 'Failed';
+  if (isArchived(roll)) return 'In the archive';
+  if (roll.status === 'loaded') return 'In the camera' + (roll.sheet ? ' · Has a contact sheet' : '');
+  if (roll.status === 'failed')
+    return ['Failed', roll.failed_from && 'was ' + statusTitle(roll.failed_from), esc(roll.failed_comment)].filter(Boolean).join(' · ');
+  if (roll.sheet) return 'Contact sheet ready. Move it to the archive';
   if (remote) return 'Add a contact sheet';
   return roll.scans ? 'Build the contact sheet' : 'Add scans';
 }
 
+const pieces = (items) => items.reduce((sum, item) => sum + item.quantity, 0);
 const padded = (n) => (n ? String(n).padStart(2, '0') : '');
 // The title of a roll without a name is this date already.
 const loadedOn = (roll) => (roll.custom_name ? `<time>${esc(roll.loaded_at)}</time>` : '');
-const rollCard = (roll, step) => `<li${roll.sheet ? '' : ' class="pending"'}><a class="card" href="#${roll.id}">
+const rollCard = (roll, step) => `<li${isArchived(roll) ? '' : ' class="pending"'}><a class="card" href="#${roll.id}">
       <div class="card-head"><h2 title="${esc(roll.name)}">${esc(roll.name)}</h2>${loadedOn(roll)}</div>
       <p class="technical">${[roll.camera, roll.lenses.map(lensText).join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
       ${step ? `<p class="step">${step}</p>` : ''}</a></li>`;
 
-// In the camera: loaded rolls. Not in the archive: rolls out of the camera without a
-// contact sheet, the only place they are listed. Then the films shot, from the rolls.
+// The rolls by status, all but the archived ones. Then the films shot, from the rolls.
 function renderRolls() {
   const loaded = rolls.filter((r) => r.status === 'loaded');
   $('#loaded-count').textContent = padded(loaded.length);
   $('#loaded').innerHTML = loaded.length
     ? loaded.map((roll) => rollCard(roll, roll.sheet ? nextStep(roll) : '')).join('')
     : '<li class="empty">No film in a camera. Choose Load into camera on a film above.</li>';
-  const waiting = rolls.filter((r) => r.status !== 'loaded' && !r.sheet);
-  $('#unarchived-section').hidden = !waiting.length;
-  $('#unarchived-count').textContent = padded(waiting.length);
-  $('#unarchived').innerHTML = waiting.map((roll) => rollCard(roll, nextStep(roll))).join('');
+  const spoiled = shelf.stock.filter((item) => item.failed);
+  for (const [status, extra] of [['processing', 0], ['failed', pieces(spoiled)]]) {
+    const own = rolls.filter((r) => r.status === status);
+    $(`#${status}-section`).hidden = !own.length && !extra;
+    $(`#${status}-count`).textContent = padded(own.length + extra);
+    $('#' + status).innerHTML = own.map((roll) => rollCard(roll, nextStep(roll))).join('');
+  }
+  $('#failed-stock').replaceChildren(...spoiled.map(failedCard));
   renderFilmStats();
 }
 
-// Rolls that left the camera (processed or failed), grouped by film. A roll names its film
+// Rolls that are not in a camera, grouped by film. A roll names its film
 // by label, and labels are unique per film (films.key), so the label finds the film's id.
 function filmStats() {
   const byLabel = new Map(shelf.films.map((film) => [film.label, film]));
@@ -193,8 +201,7 @@ function filmStats() {
       film,
       shot: own.length,
       last: own.reduce((max, r) => (r.loaded_at > max ? r.loaded_at : max), '').slice(0, 10),
-      // The archive filtered by this film shows all its rolls with a sheet, loaded or not.
-      archived: rolls.filter((r) => r.film === film.label && r.sheet).length,
+      archived: archived().filter((r) => r.film === film.label).length,
     }))
     .sort((a, b) => b.shot - a.shot || naturalOrder.compare(a.film.name, b.film.name) || naturalOrder.compare(a.film.label, b.film.label));
 }
@@ -235,13 +242,15 @@ function shelfAction(button, action) {
     try {
       await action();
     } catch (error) {
-      if (error.status === 409) {
-        await loadShelf();
-        error.message += ' The fridge is up to date now.';
-      }
+      await shelfChanged(error);
       throw error;
     }
   });
+}
+async function shelfChanged(error) {
+  if (error.status !== 409) return;
+  await loadShelf();
+  error.message += ' The fridge is up to date now.';
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -293,14 +302,13 @@ function syncLenses(form, chosen = checkedLenses(form)) {
 function openCardForm(list, li, form) {
   const show = form.hidden;
   const top = li.getBoundingClientRect().top;
-  for (const other of list.querySelectorAll('li')) {
+  for (const other of list.children) {
     other.classList.remove('open');
-    other.querySelectorAll('form').forEach((f) => (f.hidden = true));
+    other.querySelectorAll(':scope > form').forEach((f) => (f.hidden = true));
   }
   form.hidden = !show;
   li.classList.toggle('open', show);
-  const menu = li.querySelector('details');
-  if (menu) menu.open = false;
+  for (const menu of li.querySelectorAll('details')) menu.open = false;
   scrollBy(0, li.getBoundingClientRect().top - top); // a form closed above must not move the chosen card
   if (show) form.elements[0].focus();
 }
@@ -400,7 +408,7 @@ const cameraLink = (name) => '#camera/' + encodeURIComponent(name);
 const lensTitle = (lens) =>
   `<h2 title="${esc(lens.name)}"><a href="#lens/${lens.id}">${esc(lens.name)}</a></h2>`; // by id: a link outlives a rename
 
-// Counts cover every roll; the archive link shows only rolls with a contact sheet, as the archive does.
+// Counts cover every roll; the archive link shows only archived ones, as the archive does.
 function renderCameras(cameras) {
   const list = $('#camera-list');
   list.replaceChildren();
@@ -414,7 +422,7 @@ function cameraCard(camera, list, page = false) {
   const { name, interchangeable, mount } = camera;
   const own = rolls.filter((r) => r.camera === name);
   const last = own[0];
-  const archivedCount = own.filter((r) => r.sheet).length;
+  const archivedCount = own.filter(isArchived).length;
   const step = archivedCount
     ? `<a href="#" data-camera="${esc(name)}">${plural(archivedCount, 'roll')} in the archive</a>`
     : page
@@ -493,7 +501,7 @@ function renderCamera() {
 
 const shotWith = (lens) => rolls.filter((r) => r.lenses.includes(lens.label));
 function lensMenu(lens) {
-  const count = shotWith(lens).filter((r) => r.sheet).length;
+  const count = shotWith(lens).filter(isArchived).length;
   const link = `<a href="#" data-lenses="${esc(lens.label)}">${plural(count, 'roll')} in the archive</a>`;
   return menu(lensText(lens.label), 'Edit lens', count ? link : '');
 }
@@ -582,17 +590,17 @@ function renderLenses(lenses) {
 function renderShelf() {
   const list = $('#positions');
   list.replaceChildren();
-  const count = shelf.stock.reduce((sum, item) => sum + item.quantity, 0);
-  $('#shelf-count').textContent = count ? String(count).padStart(2, '0') : '';
-  if (!shelf.stock.length) {
+  const available = shelf.stock.filter((item) => !item.failed);
+  $('#shelf-count').textContent = padded(pieces(available));
+  if (!available.length) {
     list.innerHTML = '<li class="empty">No film in stock. Choose ＋ Add film to stock it.</li>';
     return;
   }
-  for (const item of shelf.stock) {
+  for (const item of available) {
     const li = document.createElement('li');
     li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
       <span class="count" aria-label="${item.quantity} in stock">×${item.quantity}</span></div>
-      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}
+      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}<div class="card-status"></div>
       <div class="card-actions"><button class="primary" data-act="load">Load into camera</button>
         <button data-act="restock" aria-label="Add one ${esc(item.film)}">+1</button>
         <details class="menu"><summary aria-label="More for ${esc(item.film)}">•••</summary>
@@ -607,12 +615,14 @@ function renderShelf() {
         <label>Quantity<input name="quantity" type="number" min="1" required value="${item.quantity}"></label>
         <label>Note<input name="comment" maxlength="512" value="${esc(item.comment || '')}"></label>
         <button class="primary">Save</button></form>`;
-    const [loadForm, editForm] = li.querySelectorAll('form');
+    const [loadForm, editForm] = li.querySelectorAll(':scope > form');
     const open = (form) => openCardForm(list, li, form);
-    li.querySelector('[data-act="load"]').onclick = () => {
+    const load = () => {
       open(loadForm);
       if (!loadForm.hidden) track('section_opened', { section: 'load' });
     };
+    li.querySelector('[data-act="load"]').onclick = load;
+    stockStatus(li, item, load);
     li.querySelector('[data-act="edit"]').onclick = () => open(editForm);
     li.querySelector('[data-act="restock"]').onclick = (e) =>
       shelfAction(e.target, async () => loadShelf(await api('stock/' + item.id, { restock: 1 })));
@@ -647,10 +657,42 @@ function renderShelf() {
   }
 }
 
-// Menus close on a click elsewhere, like the native ones.
+// The status of a stock position. A move takes one film; loading needs a camera, so it opens the form.
+function stockStatus(li, item, load) {
+  li.dataset.stock = item.id;
+  statusControl(li.querySelector('.card-status'), item, async (to, failed_comment) => {
+    if (to === 'loaded') return load();
+    try {
+      await loadShelf(await api(`stock/${item.id}/${to === 'failed' ? 'fail' : 'restore'}`, { failed_comment }));
+    } catch (error) {
+      await shelfChanged(error);
+      throw error;
+    }
+    $(`[data-stock="${item.id}"] .status summary`)?.focus({ preventScroll: true });
+  });
+}
+
+// Film that failed before it was loaded: one card per film, note and reason.
+function failedCard(item) {
+  const li = document.createElement('li');
+  li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
+      <span class="count" aria-label="${item.quantity} failed">×${item.quantity}</span></div>
+      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}
+      <div class="card-status"></div><p class="step">${['Never loaded', esc(item.failed_comment || '')].filter(Boolean).join(' · ')}</p></div>`;
+  stockStatus(li, item);
+  return li;
+}
+
+// Menus close on a click elsewhere, like the native ones, and on Escape.
 document.addEventListener('click', (event) => {
   for (const menu of document.querySelectorAll('details.menu[open]'))
     if (!menu.contains(event.target)) menu.open = false;
+});
+document.addEventListener('keydown', (event) => {
+  const menu = event.key === 'Escape' && document.querySelector('details.menu[open]');
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector('summary').focus();
 });
 
 document.addEventListener(
@@ -696,23 +738,23 @@ function browse() {
           (name ? `<h3>${esc(group.value === 'lenses' ? lensText(name) : name)}</h3>` : '') + `<div class="grid">${items.map(entry).join('')}</div>`,
       )
       .join('') ||
-    `<p class="empty">${archived().length ? 'No matching rolls. Try another search or filter.' : rolls.length ? 'No contact sheets yet. Rolls without one are in the <a href="#fridge">Fridge</a>.' : 'Your archive is empty. Add a roll to begin.'}</p>`;
+    `<p class="empty">${archived().length ? 'No matching rolls. Try another search or filter.' : rolls.length ? 'Nothing is archived yet. Your rolls are in the <a href="#fridge">Fridge</a>.' : 'Your archive is empty. Add a roll to begin.'}</p>`;
 }
 
-function showRoll(roll) {
+function showRoll(roll, typed) {
   const metadata = {
     Date: roll.loaded_at,
     Camera: roll.camera,
     Lenses: roll.lenses.map(lensText).join(', '),
     'Film stock': roll.film,
-    Status: roll.status,
+    'Why it failed': roll.failed_comment,
     Note: roll.comment,
     Features: roll.features.join(', '),
     Original: roll.original_source,
     'Original status': roll.original_status,
     'Digital copy': roll.digital_copy,
   };
-  detail.innerHTML = `<div class="bar"><h1>${esc(roll.name)}</h1>
+  detail.innerHTML = `<div class="bar"><h1>${esc(roll.name)}</h1><div class="roll-status"></div>
     ${roll.sheet ? '<div class="zoom"><button aria-label="Zoom out">−</button><span>100%</span><button aria-label="Zoom in">+</button></div>' : ''}</div>
     <div class="viewer" tabindex="0">${sheet(roll)}</div>
     <div class="info"><dl>${Object.entries(metadata)
@@ -721,15 +763,11 @@ function showRoll(roll) {
       .join('')}</dl>
     <div><div class="tags"></div><form class="tag-form"><input aria-label="New tag" placeholder="Add a tag" required maxlength="512"><button>Add tag</button></form>
     <div class="actions">${
-      roll.status === 'loaded'
-        ? '<button data-status="processed">Mark processed</button><button data-status="failed">Mark failed</button>'
-        : '<button data-status="loaded">Return to loaded</button>'
-    }${
       remote
         ? `<button data-act="attach">${roll.sheet ? 'Replace' : 'Add'} contact sheet</button>`
         : !roll.scans
           ? '<button data-act="scans">Add scans</button>'
-        : roll.status === 'processed' && !roll.sheet
+        : roll.status !== 'failed' && !roll.sheet
           ? '<button data-act="sheet">Build contact sheet</button>'
           : ''
     }<button data-act="edit">Edit roll</button></div>
@@ -795,14 +833,32 @@ function showRoll(roll) {
     run(button, async () => {
       keep(await api(`rolls/${roll.id}${path}`, data));
       if (data.film_iso) await loadShelf(); // the new film joins the suggestions
-      showRoll(rolls.find((r) => r.id === roll.id));
+      const now = rolls.find((r) => r.id === roll.id);
+      showRoll(now);
+      if (now.notice) notify(now.notice);
     });
-  for (const button of detail.querySelectorAll('[data-status]'))
-    button.onclick = () => {
-      const status = button.dataset.status;
-      if (status !== 'loaded' || confirm('Return this roll to loaded? Its scans and the fridge stay as they are.'))
-        change(button, '/status', { status });
-    };
+  statusControl(
+    $('#detail .roll-status'),
+    roll,
+    async (status, failed_comment) => {
+      try {
+        keep(await api(`rolls/${roll.id}/status`, { status, expected: roll.status, failed_comment }));
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        // Changed elsewhere meanwhile: show the roll as it is now, with what was typed.
+        ({ rolls } = await api('rolls'));
+        setupFilters();
+        const now = rolls.find((r) => r.id === roll.id);
+        const again = now.next.includes('failed') && failed_comment;
+        showRoll(now, again);
+        if (!again) $('#detail .status summary').focus();
+        throw error;
+      }
+      showRoll(rolls.find((r) => r.id === roll.id));
+      $('#detail .status summary').focus({ preventScroll: true });
+    },
+    typed,
+  );
   const scansForm = $('#detail .scans'),
     editForm = $('#detail .edit');
   const attachForm = $('#detail .attach'),
@@ -817,7 +873,8 @@ function showRoll(roll) {
       const preview = attachForm.querySelector('img');
       preview.src = attachCanvas.toDataURL('image/jpeg', 0.7);
       preview.hidden = false;
-      if (roll.status === 'loaded') attachForm.querySelector('.technical').textContent += ' · Saving marks the roll processed';
+      if (!isArchived(roll) && roll.status !== 'failed')
+        attachForm.querySelector('.technical').textContent += ' · Saving moves the roll to the archive';
     }).then(() => (attachForm.querySelector('.primary').disabled = !attachCanvas));
   attachForm.onsubmit = (e) => {
     e.preventDefault();
@@ -900,9 +957,7 @@ function route() {
   if (roll) showRoll(roll);
   else if (!fridgeView.hidden) {
     renderRolls();
-    loadShelf()
-      .then(renderRolls)
-      .catch((error) => notify(error.message));
+    loadShelf().catch((error) => notify(error.message));
   }
   else if (!equipmentView.hidden) {
     renderEquipment();

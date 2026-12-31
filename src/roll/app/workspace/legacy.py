@@ -12,20 +12,29 @@ import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
 from roll.app.workspace import dictionaries, equipment, rolls, stock
-from roll.app.workspace.statuses import VALID_STATUSES
+from roll.app.workspace.statuses import VALID_STATUSES, from_processed
 from roll.filesystem import find_roll_folders
 from roll.messages import Storage
 from roll.version import get_version
 
-# 2 adds equipment.toml and the lenses of a roll, 3 the macro and comment of a lens.
-FORMAT = 3
+# 2 adds equipment.toml and the lenses of a roll, 3 the macro and comment of a lens, 4 the
+# lifecycle: processing and archived instead of processed, and what is known of failed film.
+FORMAT = 4
+OLD_STATUSES = ("loaded", "processed", "failed")
 KINDS = ("films", "cameras", "features", "keywords")
 # equipment.toml; format 1 has none of them.
 EQUIPMENT = ("mounts", "cameras", "lenses", "adapters")
 TEXT = ("name", "comment", "original_source", "digital_copy", "original_status")
 LISTS = ("keywords", "features", "lenses")
 LEGACY_FIELDS = {"status", "film", "camera", "loaded_at", *LISTS, *TEXT}
-EXPORT_FIELDS = LEGACY_FIELDS | {"id", "scans_dir", "created_at", "updated_at"}
+EXPORT_FIELDS = LEGACY_FIELDS | {
+    "id",
+    "scans_dir",
+    "created_at",
+    "updated_at",
+    "failed_from",
+    "failed_comment",
+}
 
 
 @dataclass
@@ -37,7 +46,10 @@ class Record:
 @dataclass
 class Source:
     rolls: list[Record] = field(default_factory=list)
-    stock: list[tuple[str, int, str | None]] = field(default_factory=list)
+    # film, quantity, comment, failed, failed_comment
+    stock: list[tuple[str, int, str | None, bool, str | None]] = field(
+        default_factory=list
+    )
     vocabulary: dict[str, list[str]] = field(
         default_factory=lambda: {k: [] for k in KINDS}
     )
@@ -82,12 +94,14 @@ def read_legacy(archive: Path) -> Source:
                 source,
                 LEGACY_FIELDS,
                 folder.relative_to(archive).as_posix(),
+                old_in=archive,
             )
     _report_merges(source)
     return source
 
 
-def read_export(path: Path) -> Source:
+def read_export(path: Path, archive: Path) -> Source:
+    """archive is where the export goes: its contact sheets sort out processed rolls."""
     source = Source()
     manifest = _load(path / "manifest.toml", "manifest.toml", source)
     if manifest is None:
@@ -105,7 +119,8 @@ def read_export(path: Path) -> Source:
         where = f"rolls/{index.name}"
         text = _read_text(index, where, source)
         if text is not None:
-            _read_roll(text, where, source, EXPORT_FIELDS)
+            old_in = archive if manifest["format"] < 4 else None
+            _read_roll(text, where, source, EXPORT_FIELDS, old_in=old_in)
     expected = manifest.get("counts", {})
     if manifest["format"] == 1:
         expected = {f"equipment.{kind}": 0 for kind in EQUIPMENT} | expected
@@ -149,8 +164,8 @@ def write(conn: sqlite3.Connection, source: Source) -> None:
         equipment.ensure_adapter(
             conn, adapter["lens_mount"], adapter["camera_mount"], adapter["name"]
         )
-    for film, quantity, comment in source.stock:
-        stock.add(conn, film, quantity, comment)
+    for position in source.stock:
+        stock.add(conn, *position)
     for record in source.rolls:
         values = dict(record.fields)
         rolls.create(conn, roll_id=values.pop("id", None), **values)
@@ -191,11 +206,12 @@ def verify(conn: sqlite3.Connection, source: Source) -> list[str]:
             problems.append(str(Storage.DATA_DIFFERS).format(where=record.where))
 
     expected = Counter()
-    for film, quantity, comment in source.stock:
-        expected[dictionaries.key(film), (comment or "").strip() or None] += quantity
+    for film, quantity, *rest in source.stock:
+        expected[dictionaries.key(film), *rest] += quantity
     found = Counter()
     for item in stock.items(conn):
-        found[dictionaries.key(item.film), item.comment] += item.quantity
+        position = item.comment, item.failed, item.failed_comment
+        found[dictionaries.key(item.film), *position] += item.quantity
     if expected != found:
         problems.append(str(Storage.DATA_DIFFERS).format(where="stock"))
 
@@ -246,6 +262,10 @@ def export(conn: sqlite3.Connection, target: Path) -> None:
         entry["quantity"] = item.quantity
         if item.comment is not None:
             entry["comment"] = item.comment
+        if item.failed:
+            entry["failed"] = True
+        if item.failed_comment is not None:
+            entry["failed_comment"] = item.failed_comment
         entries.append(entry)
     _write(target / "stock.toml", tomlkit.dumps({"items": entries}) if items else "")
 
@@ -286,6 +306,8 @@ def roll_fields(roll: rolls.Roll) -> dict:
         "id": roll.id,
         "name": roll.name,
         "status": roll.status,
+        "failed_from": roll.failed_from,
+        "failed_comment": roll.failed_comment,
         "film": roll.film,
         "camera": roll.camera,
         "loaded_at": roll.loaded_at,
@@ -315,6 +337,8 @@ def _comparable(values: dict, lens_keys: dict[str, str]) -> dict:
 
     return {
         "status": values["status"],
+        "failed_from": values.get("failed_from"),
+        "failed_comment": values.get("failed_comment"),
         "film": dictionaries.key(values["film"]),
         "camera": dictionaries.key(values["camera"]),
         "loaded_at": values["loaded_at"],
@@ -334,7 +358,8 @@ def _comparable(values: dict, lens_keys: dict[str, str]) -> dict:
     }
 
 
-def _read_roll(text, where, source, allowed, scans_dir=None):
+def _read_roll(text, where, source, allowed, scans_dir=None, old_in=None):
+    """old_in is the archive of a source that still says processed."""
     try:
         plain, doc = tomllib.loads(text), tomlkit.parse(text)
     except (tomllib.TOMLDecodeError, TOMLKitError) as exc:
@@ -366,7 +391,7 @@ def _read_roll(text, where, source, allowed, scans_dir=None):
 
     values = {"film": text_value("film", True), "camera": text_value("camera", True)}
     status = plain.get("status")
-    if status not in VALID_STATUSES:
+    if status not in (OLD_STATUSES if old_in else VALID_STATUSES):
         invalid("status", missing=status is None)
     values["status"] = status
     loaded_at = _parse_date(plain.get("loaded_at"))
@@ -401,6 +426,8 @@ def _read_roll(text, where, source, allowed, scans_dir=None):
         scans_dir = plain.get("scans_dir")
         if scans_dir is not None and not _safe_relative(scans_dir):
             invalid("scans_dir")
+        for name in ("failed_from", "failed_comment"):
+            values[name] = text_value(name)
         for name in ("created_at", "updated_at"):
             if name in plain:
                 values[name] = str(plain[name])
@@ -420,6 +447,8 @@ def _read_roll(text, where, source, allowed, scans_dir=None):
     if errors:
         source.errors.extend(errors)
     else:
+        if status == "processed":
+            values["status"] = from_processed(old_in, values.get("id"), scans_dir)
         source.rolls.append(Record(where, values))
 
 
@@ -438,6 +467,8 @@ def _read_stock(path, source):
         film = item.get("film") if isinstance(item, dict) else None
         quantity = item.get("quantity") if isinstance(item, dict) else None
         comment = item.get("comment") if isinstance(item, dict) else None
+        failed = item.get("failed", False) if isinstance(item, dict) else False
+        reason = item.get("failed_comment") if isinstance(item, dict) else None
         if not isinstance(film, str) or not film.strip():
             source.errors.append(
                 str(Storage.FIELD_INVALID).format(where=where, field="film")
@@ -452,9 +483,23 @@ def _read_stock(path, source):
             source.errors.append(
                 str(Storage.FIELD_INVALID).format(where=where, field="comment")
             )
+        elif not isinstance(failed, bool):
+            source.errors.append(
+                str(Storage.FIELD_INVALID).format(where=where, field="failed")
+            )
+        elif reason is not None and not (failed and isinstance(reason, str)):
+            source.errors.append(
+                str(Storage.FIELD_INVALID).format(where=where, field="failed_comment")
+            )
         else:
             source.stock.append(
-                (film.strip(), quantity, (comment or "").strip() or None)
+                (
+                    film.strip(),
+                    quantity,
+                    (comment or "").strip() or None,
+                    failed,
+                    (reason or "").strip() or None,
+                )
             )
 
 
@@ -576,7 +621,7 @@ def _report_merges(source):
     for kind, values in source.vocabulary.items():
         for value in values:
             see(kind, value)
-    for film, _, _ in source.stock:
+    for film, *_ in source.stock:
         see("films", film)
     for record in source.rolls:
         see("films", record.fields["film"])

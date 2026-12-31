@@ -10,9 +10,11 @@ from roll.app.flows.stock_edit import (
 )
 from roll.app.flows.stock_lifecycle import (
     add as _add,
+    advance as _advance,
+    fail as _fail,
     load as _load,
     list_stock as _list_stock,
-    process as _process,
+    restore as _restore,
 )
 
 app = typer.Typer(help=Msg.STOCK_HEADER)
@@ -32,14 +34,24 @@ def load(
     _load(manual)
 
 
-@app.command("process")
+@app.command("process", help=Msg.HELP_PROCESS)
 def process() -> None:
-    _process("processed", "Processed")
+    _advance("loaded", "processing")
 
 
-@app.command("failed")
+@app.command("archive", help=Msg.HELP_ARCHIVE)
+def archive() -> None:
+    _advance("processing", "archived")
+
+
+@app.command("failed", help=Msg.HELP_FAILED)
 def failed() -> None:
-    _process("failed", "Marked as failed")
+    _fail()
+
+
+@app.command("restore", help=Msg.HELP_RESTORE)
+def restore() -> None:
+    _restore()
 
 
 @app.command("list")
