@@ -68,6 +68,7 @@ Python 3.12 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 - Write files atomically (temporary file, then replace). Keep file permissions.
 - Metadata lives only in `.roll/roll.db`; never read or write `roll.toml` outside `app/workspace/legacy.py` (migration and export). Keep unknown fields in `extra` with their TOML types.
 - Changing the on-disk format needs a migration path for existing archives and an update to the docs.
+- Migrations call live code (`db.upgrade`): before changing a function that one calls, put its old form next to the migration. An old database must get the same result in every release.
 
 ## Analytics
 

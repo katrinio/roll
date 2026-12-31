@@ -47,14 +47,23 @@ class RegistrationRefused(Exception):
 
 
 def create(data: Path) -> sqlite3.Connection:
-    """Open <data>/auth.db, creating or upgrading it. rl serve calls this once at startup."""
-    conn = db.create(data / DB_NAME, SCHEMA)
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version > LATEST:
+    """Open <data>/auth.db, creating or upgrading it. rl serve calls this once at startup.
+
+    An older version is copied to <data>/backups first; without the copy it stays as it is."""
+    path = data / DB_NAME
+    conn = db._open(path, "rwc")
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > LATEST:
+            raise ValueError(
+                f"Accounts database version {version} is not supported. Update roll."
+            )
+        if 0 < version < LATEST:
+            db.backup(conn, path, version)
+        db.upgrade(conn, SCHEMA)
+    except BaseException:
         conn.close()
-        raise ValueError(
-            f"Accounts database version {version} is not supported. Update roll."
-        )
+        raise
     return conn
 
 

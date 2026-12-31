@@ -19,6 +19,7 @@ Status: agreed. Steps 1–3 are implemented; the removal of Basic auth follows t
 ```
 <data>/
 ├── auth.db                       users, invitations, settings
+├── backups/                      auth.db before each upgrade
 ├── .roll/                        the single catalog of earlier versions, until the owner adopts it
 └── users/<user uuid>/.roll/      roll.db and sheets/: an ordinary server catalog
 ```
@@ -36,7 +37,7 @@ flowchart LR
 
 ## Data model
 
-`auth.db` uses the same `PRAGMA user_version` runner as `roll.db`, with its own files in `app/workspace/accounts_schema/`. A newer database is refused. Code: `app/workspace/accounts.py`.
+`auth.db` uses the same `PRAGMA user_version` runner as `roll.db`, with its own files in `app/workspace/accounts_schema/`. An older one is copied to `<data>/backups` before its upgrade, a newer one is refused. Code: `app/workspace/accounts.py`.
 
 | Table | Fields | Rules |
 |---|---|---|
