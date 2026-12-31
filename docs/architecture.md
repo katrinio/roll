@@ -6,7 +6,7 @@ Metadata lives in one SQLite database per archive. Scans and contact sheets stay
 
 | Layer | Path | Purpose |
 |---|---|---|
-| Global config | `~/.config/roll/config.toml` | archive list, UI language |
+| Global config | `~/.config/roll/config.toml` | archive list, CLI language |
 | Database | `<archive>/.roll/roll.db` | rolls, stock, dictionaries, unfinished folder moves |
 | Lock | `<archive>/.roll/archive.lock` | serializes folder operations |
 | Temporary data | `<archive>/.roll/tmp/` | scans being copied |
@@ -185,7 +185,7 @@ Core imports neither the web nor the CLI, and these two do not import each other
 - normalization and doctor fixes build a plan before changing anything;
 - `doctor` reports issues first and lists safe fixes in a separate block;
 - dictionaries grow automatically and can be exported as plain text;
-- dev-facing diagnostics stay in English; only user-facing UI is localized;
+- dev-facing diagnostics and the web stay in English; only the user-facing CLI is localized;
 - English is the default UI language.
 
 Quick start — see [docs/getting-started.md](getting-started.md). Environment setup and CI — see [docs/development.md](development.md). Terms and exact command behavior — see [docs/reference.md](reference.md).

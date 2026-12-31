@@ -124,7 +124,7 @@ The user only enters what can't be figured out automatically. Everything else co
 
 ## Language
 
-UI language stored in the global config. Use `rl config lang` to inspect it and `rl config lang EN` / `rl config lang RU` to change it. Missing or invalid values fall back to `EN`.
+Language of the CLI, stored in the global config. `rl web` and `rl serve` are always English. Use `rl config lang` to inspect it and `rl config lang EN` / `rl config lang RU` to change it. Missing or invalid values fall back to `EN`.
 
 Code, tests, and CI — see [docs/development.md](development.md).
 
