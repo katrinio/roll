@@ -1,28 +1,12 @@
 from __future__ import annotations
 
-import tomllib
-from pathlib import Path
+_language = "en"
 
 
-def detect_locale() -> str:
-    config_lang = _load_lang_from_config_file()
-    if config_lang in {"EN", "RU"}:
-        return config_lang.lower()
-    return "en"
-
-
-def _load_lang_from_config_file() -> str | None:
-    config_file = Path.home() / ".config" / "roll" / "config.toml"
-    if not config_file.exists():
-        return None
-
-    try:
-        data = tomllib.loads(config_file.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-
-    value = data.get("lang")
-    return str(value).upper() if isinstance(value, str) else None
+def set_language(language: str) -> None:
+    """The interface chooses it: the CLI from its config, the web is always English."""
+    global _language
+    _language = language.lower()
 
 
 class Message(str):
@@ -34,7 +18,7 @@ class Message(str):
         return obj
 
     def _value(self) -> str:
-        return self.en if detect_locale() == "en" and self.en is not None else self.ru
+        return self.ru if _language == "ru" else self.en
 
     def __str__(self) -> str:
         return self._value()
@@ -376,18 +360,18 @@ class Msg(Headers):
         "cli.uninitialized_notice",
         "\n".join(
             [
-                str(CLI_UNINITIALIZED),
+                CLI_UNINITIALIZED.ru,
                 "",
                 "Запусти:",
-                str(RUN_TO_INITIALIZE),
+                RUN_TO_INITIALIZE.ru,
             ]
         ),
         "\n".join(
             [
-                str(CLI_UNINITIALIZED),
+                CLI_UNINITIALIZED.en,
                 "",
                 "Run:",
-                str(RUN_TO_INITIALIZE),
+                RUN_TO_INITIALIZE.en,
             ]
         ),
     )

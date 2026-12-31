@@ -46,6 +46,7 @@ from roll.app.workspace import (
 from roll.app.workspace.db import transaction
 from roll.app.workspace.lock import ArchiveBusy
 from roll.app.workspace.statuses import allowed
+from roll.messages import set_language
 
 
 log = logging.getLogger(__name__)
@@ -772,6 +773,7 @@ def create_app(root: Path, port: int, settings=None):
 
 
 def serve(root: Path):
+    set_language("en")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -805,6 +807,7 @@ def prepare(data: Path, settings) -> None:
 def serve_remote(root: Path, port: int, public_url: str):
     from roll.web.auth import Settings
 
+    set_language("en")
     url = urlsplit(public_url)
     if url.scheme not in ("http", "https") or not url.netloc or url.path.strip("/"):
         raise ValueError("Give the public URL as https://host, without a path.")

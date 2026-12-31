@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from roll.app.archive.normalize_cli import _photo_folders
 from roll.app.workspace import db, rolls, scans, sheets, stock
 from roll.cli import app
+from roll.messages import set_language
 from roll.web.server import create_app
 from tests.support import scan
 from tests.test_archive_db import legacy_archive
@@ -35,7 +36,6 @@ class CliCase(unittest.TestCase):
             patch("roll.app.root_commands.CONFIG_DIR", config_dir),
             patch("roll.app.root_commands.CONFIG_FILE", config_file),
             patch("roll.app.diagnostics.diagnostics.CONFIG_FILE", config_file),
-            patch("roll.messages.cli.Path.home", return_value=home),
         ]
         for module in (
             "helpers.autocomplete",
@@ -47,6 +47,8 @@ class CliCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(os.chdir, os.getcwd())
+        self.addCleanup(set_language, "en")
+        set_language("en")
         self.answers = []
 
     def answer(self, text, *args, **kwargs):

@@ -54,7 +54,7 @@ PYTHONPATH=src python -m unittest discover -s tests
 
 `rl load --manual` creates a roll from the film dictionary without changing stock.
 For `rl features add` and `rl tags add` you can enter several values separated by commas. Autocomplete works per value, duplicates aren't written, `_` is allowed inside a value.
-`rl config lang` applies immediately in the current process because user-facing messages resolve the language at render time.
+`rl config lang` applies immediately in the current process because user-facing messages resolve the language at render time. The interface chooses it with `set_language`: the CLI from its config when `app/config.py` is imported, `rl web` and `rl serve` always English.
 `rl doctor` checks the global config, the archive database, roll folders and unfinished folder moves. Its diagnostics stay in English; only the user-facing UI is localized.
 Package version comes from git tags at build time. In a source checkout, `rl --version` falls back to the latest git tag if package metadata is not installed.
 `rl update` prints package manager update guidance. It does not reinstall the package.

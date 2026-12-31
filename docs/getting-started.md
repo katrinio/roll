@@ -34,7 +34,7 @@ sync between machines · cloud · image processing
 
 ## Notes
 
-- Run `rl config lang EN` or `rl config lang RU` to set the UI language.
+- Run `rl config lang EN` or `rl config lang RU` to set the language of the CLI.
 - Run `rl --version` to print the current version.
 - Run `rl update` to print package manager update guidance.
 - Run `rl normalize --photos` in the current archive to sort raw photo folders by dominant photo date.
