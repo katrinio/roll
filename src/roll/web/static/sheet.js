@@ -160,8 +160,9 @@ async function sheetData(canvas) {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.93));
   if (!blob) throw Error('Unable to make the contact sheet in this browser.');
   if (blob.size > SHEET_MAX_BYTES) {
-    track('sheet_prepared', { outcome: 'too_large' }); // in archive.js
-    throw Error('The contact sheet is larger than 15 MB. Split the roll into smaller folders.');
+    track('sheet_prepared', { outcome: 'too_large' }); // in api.js
+    const text = 'The contact sheet is larger than 15 MB. Split the roll into smaller folders.';
+    throw Object.assign(Error(text), { reason: 'too_large' });
   }
   const url = await new Promise((resolve, reject) => {
     const reader = new FileReader();

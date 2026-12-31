@@ -30,10 +30,14 @@ The server sends every event, after the change is saved. The browser talks only 
 | `roll_edited` | roll form or tag buttons | `fields`: names only; `place`: form, tags |
 | `sheet_prepared` | the browser has read the scans | `outcome`: ready, no_files, unreadable, too_large; `format`: jpeg, tiff, mixed |
 | `contact_sheet_saved` | sheet stored | `method`: import, attach, replace |
-| `section_opened` | a page opened, also by Roll after a roll is created | `section` |
+| `save_failed` | saving a roll or a contact sheet ended in an error the user sees | `operation`: stock, manual, import, attach; `reason`: validation, conflict, server, browser, network |
+| `section_opened` | a page opened, also by Roll after a roll is created; `load`: the form **Load into camera** in the Fridge | `section` |
 | `archive_searched` | typing stopped for 2 seconds, or a filter or group chosen | `tool`; `field`; `found` |
 
-- An import sends `roll_created` and `contact_sheet_saved`. `too_large` comes at saving, after `ready`.
+- An import sends `roll_created` and `contact_sheet_saved`. `too_large` comes at saving, after `ready`, and sends no `save_failed`.
+- The start of a roll is `section_opened`: `load` for `stock`, `new` for `manual`, `import` for `import`.
+- `reason` of `save_failed`: `validation`: input refused; `conflict`: changed or used meanwhile, or another task holds the catalog; `server`: a failing disk, database or server; `browser`: the page could not make the sheet; `network`: no answer. The server names the reason with a fixed code, the text of the error is not sent. A required field left empty is stopped by the browser and not counted.
+- Events of the browser are sent once, without a queue. When the connection is lost, some of them, `network` above all, never reach PostHog, so that count is too low.
 - `rolls_total` counts rolls, not stock, and includes rolls made before the consent. It is also kept on the person.
 - `distinct_id` is `analytics_id`, a random UUID made at the first consent. It is not the user's id.
 - `EVENTS` lists every event and property; the last step before sending drops the rest, including the operating system and Python version the SDK adds. A new property must be added there and to the table.
@@ -50,6 +54,14 @@ PostHog being slow or down does not delay Roll. Events wait in memory, are tried
 2. Use Roll and compare **Activity** in PostHog with the table above.
 3. Delete that person with their events, add the Telegram ID to `ROLL_ANALYTICS_EXCLUDE` and restart the deployed version with it, in `/home/katrin/projects/roll`: `ROLL_TAG="$(cat .roll-current)" scripts/compose.sh up -d --no-build roll`.
 4. Reload Roll: the footer no longer mentions analytics, and nothing new arrives.
+
+## Ask again
+
+After a change of the consent text, clear the answer of those who agreed to the old one. The panel comes back on their next page load and nothing is sent until they answer. The id stays, so a new consent sends no second `analytics_started`.
+
+```sh
+sqlite3 /srv/data/roll/auth.db "UPDATE users SET analytics_consent = NULL, analytics_consent_at = NULL WHERE analytics_consent = 1;"
+```
 
 ## Delete a user's data
 

@@ -10,6 +10,7 @@
   <link rel="manifest" href="/icons/manifest.webmanifest" crossorigin="use-credentials" />
   <title>Roll — Archive</title>
   <link rel="stylesheet" href="/archive.css" />
+  <script defer src="/api.js"></script>
   <script defer src="/sheet.js"></script>
   <script defer src="/search.js"></script>
   <script defer src="/archive.js"></script>
@@ -31,7 +32,7 @@
     <p id="notice" role="alert"></p>
     <section id="consent" aria-labelledby="consent-title" hidden>
       <h2 id="consent-title" tabindex="-1">Help improve Roll?</h2>
-      <p>If you allow it, Roll records which features you use, when, and how many rolls you have. It never sends your photos, contact sheets, names, notes or search text. PostHog stores this in the EU under a random ID. Events are kept for up to a year. Your profile, which is that ID and your roll count, is kept until you ask the owner to delete it. The group is small, so the owner may still recognise you. You can turn this off at any time at the bottom of the page; that stops new data, and the owner deletes what was sent if you ask.</p>
+      <p>If you allow it, Roll records which features you use, when, how many rolls you have, and whether saving failed. It never sends your photos, contact sheets, names, notes or search text. PostHog stores this in the EU under a random ID. Events are kept for up to a year. Your profile, which is that ID and your roll count, is kept until you ask the owner to delete it. The group is small, so the owner may still recognise you. You can turn this off at any time at the bottom of the page; that stops new data, and the owner deletes what was sent if you ask.</p>
       <button class="primary" value="yes">Allow</button>
       <button class="primary" value="no">No thanks</button>
     </section>

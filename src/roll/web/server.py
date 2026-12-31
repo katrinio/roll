@@ -179,10 +179,19 @@ class SheetPrepared(BaseModel):
     format: Literal["jpeg", "tiff", "mixed"] | None = None
 
 
+class SaveFailed(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: Literal["save_failed"]
+    operation: Literal["stock", "manual", "import", "attach"]
+    reason: Literal["validation", "conflict", "server", "browser", "network"]
+
+
 class SectionOpened(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["section_opened"]
-    section: Literal["fridge", "equipment", "camera", "lens", "roll", "new", "import"]
+    section: Literal[
+        "fridge", "equipment", "camera", "lens", "roll", "new", "import", "load"
+    ]
 
 
 class ArchiveSearched(BaseModel):
@@ -340,15 +349,20 @@ def create_app(root: Path, port: int, settings=None):
             # The answer to the consent question is not a visit: it may be a refusal.
             if path.startswith("/api/") and path != "/api/analytics":
                 analytics.visit(user)
+        # reason is a fixed code for save_failed: the text of an error may hold user data.
         try:
             response = await call_next(request)
         except (ArchiveBusy, stock.StockGone, stock.StockChanged) as exc:
             # Stock conflicts: the page reloads the shelf and asks again.
-            return JSONResponse({"detail": str(exc)}, 409)
+            return JSONResponse({"detail": str(exc), "reason": "conflict"}, 409)
         except LookupError:
-            return JSONResponse({"detail": "Roll not found."}, 404)
+            return JSONResponse(
+                {"detail": "Roll not found.", "reason": "conflict"}, 404
+            )
         except (OSError, ValueError, sqlite3.Error) as exc:
-            return JSONResponse({"detail": str(exc)}, 400)
+            # Refused input is a ValueError; the others are a failing disk or database.
+            reason = "validation" if isinstance(exc, ValueError) else "server"
+            return JSONResponse({"detail": str(exc), "reason": reason}, 400)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
         )
@@ -596,7 +610,7 @@ def create_app(root: Path, port: int, settings=None):
         @app.post("/api/usage")
         def usage(
             body: Annotated[
-                SheetPrepared | SectionOpened | ArchiveSearched,
+                SheetPrepared | SaveFailed | SectionOpened | ArchiveSearched,
                 Field(discriminator="event"),
             ],
             request: Request,
