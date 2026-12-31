@@ -258,7 +258,9 @@ The same version of Roll starts and upgrades `auth.db` again. An earlier version
 | `Telegram sign-in failed` | WARNING | `reason`: `state` or the kind of the error |
 | `Sign-in refused` | WARNING | `reason`: `closed`, `invite`, `pending`, `disabled` |
 
-A record never holds a real address, a code, a cookie, a secret, a name, a Telegram ID or what a user typed. The id of a user in a path is written as `<user>`. New records keep to this: a constant `message`, and counts, fixed words or a `roll_id` in fields.
+The messages and fields of Roll never hold a real address, a code, a cookie, a secret, a name, a Telegram ID or what a user typed. New records keep to this: a constant `message`, and counts, fixed words or a `roll_id` in fields.
+
+A `stack` holds the text of the error as it is. The values of known secrets and the id of a user in a path (`<user>`) are hidden there, but an unexpected error could still quote other data. Look through a `stack` before showing it to anyone.
 
 - **Find failures by `level`, not by `status`.** Roll answers 400 when the disk or a database fails.
 - **`route` is a template,** such as `/invite/{code}`. Requests refused before routing (401, 403) and static files have `<unmatched>`.
