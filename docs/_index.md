@@ -15,5 +15,6 @@ Start here:
 | [SQLite storage design](design-sqlite-storage.md) | Design of the SQLite storage: data model, locking, folder moves |
 | [Multi-user server design](design-multi-user.md) | Telegram login, a catalog per user, the admin API for cockpit |
 | [Equipment design](design-equipment.md) | Cameras, lenses, adapters and mounts; lenses on rolls; Shelf renamed Fridge |
+| [Web-first architecture design](design-web-first.md) | Borders of Core, web and CLI; migrations, types and validation; steps and dependencies of #35 |
 
 If you are new to the tool, read [Getting Started](getting-started.md) first, then [Editing](editing.md) and [Architecture](architecture.md). Use [Reference](reference.md) when you need exact rules.
