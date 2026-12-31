@@ -1,166 +1,207 @@
-## `roll`
+<div align="center">
 
-[//]: # (<div align="center">)
-[//]: # (  <img src="docs/images/roll.png" width="310"/>)
-[//]: # (</div>)
+<img src="docs/images/readme-roll-header.png" width="332" />
 
-A small CLI and local web viewer for managing a film photography archive.
 
-`roll` follows a roll of film from the moment it is loaded into a camera until it becomes part of the archive.
+A quiet space for your film photography archive.
 
----
+Track film stock, equipment, shooting history, and contact sheets.
+Keep your original scans where they belong — with you.
 
-## Why
+[Join the closed beta](https://forms.gle/fUhbFT5LS5s5q63h8) ·
+[Instagram](https://instagram.com/roll.project) ·
+[Documentation](docs/_index.md)
 
-I don't shoot film often enough to remember everything months later.
+![Python](https://img.shields.io/badge/Python-3.12%2B-343430)
+![License](https://img.shields.io/badge/License-MIT-343430)
+![Status](https://img.shields.io/badge/Status-Beta-b85343)
 
-`roll` helps answer questions like:
+<img src="docs/images/readme-roll-archive.png" width="550" />
 
-- Which films do I still have?
-- What's currently loaded?
-- Where is that roll I took with Kir?
-- Which camera, film and lab was it?
-
-The goal is to keep this information next to the archive instead of in my head.
+</div>
 
 ---
 
-## What it does
+## Why Roll?
 
-Use `roll` to:
+Film photography produces a surprising amount of metadata
+for a medium that doesn't have EXIF.
 
-- keep film stock in one place;
-- record when a film was loaded and into which camera;
-- follow each film from the fridge through the camera and processing to the archive, or mark it failed and say why;
-- add features and tags later, when the memory is still fresh;
-- search the archive by film, camera, lens, status, year, or a short text query;
-- create a scans folder for a roll and keep a contact sheet next to the scans;
-- normalize folder names without moving the archive into a separate system.
+Which camera was it?
+What film was loaded?
+Which lens did I use?
+Where are the scans from that particular roll?
 
-It is a CLI for small, durable records around the archive, not for managing the photos themselves.
+These are easy questions until a few months pass.
 
----
+Roll started as a personal tool to keep track of these details.
+The goal is to keep this information next to the archive
+instead of in my head.
 
-## Principles
+## Features
 
-`roll` doesn't try to replace your photo archive.
+### Fridge
 
-Your archive stays an ordinary folder. `roll` only keeps the information that would be difficult to reconstruct later.
+Keep track of your film stock, see what's loaded into your cameras,
+what's being processed, and what is still waiting in the fridge.
 
-Some principles behind the project:
+Yes, the fridge is a feature.
 
-- the archive belongs to the user;
-- data lives inside the archive;
-- metadata lives in one SQLite file inside the archive and can be exported as plain text;
-- removing the application never removes your data;
-- the user only enters what cannot be detected automatically.
+<img src="docs/images/readme-roll-fridge.png" width="500" />
 
----
+### Equipment
 
-## Installation
+Organize cameras, lenses, and adapters.
 
-`brew install katrinio/tap/roll`
+Keep track of equipment compatibility and the gear used
+for individual rolls.
 
-Alternative install methods: `uv tool install git+https://github.com/katrinio/roll.git`, `pip install git+https://github.com/katrinio/roll.git`.
+<img src="docs/images/readme-roll-equipment.png" width="500" />
 
-Tap details: [docs/homebrew.md](docs/homebrew.md).
+### Film lifecycle
 
----
+Follow each roll through its lifecycle:
 
-## Main flow
+Available → Loaded → Processing → Archived
 
-| Status | Command | Description |
-|--------|----------|-------------|
-| — | `rl init` | Initialize an archive |
-| — | `rl migrate` | Move an archive from an earlier version to SQLite |
-| `stock` | `rl stock add` | Add film to stock |
-| `stock → loaded` | `rl load` | Load a film into a camera; no folder is created yet |
-| `loaded → processing` | `rl stock process` | Finish shooting |
-| `loaded`, `processing → archived` | `rl scans PATH` | Add scans; a complete contact sheet archives the roll |
-| `processing → archived` | `rl stock archive` | Archive a roll without a contact sheet |
-| any `→ failed` | `rl stock failed` | Mark a roll or a film from stock as failed |
-| `failed →` the previous one | `rl stock restore` | Undo a failure |
-| any | `rl scans` | Create the roll's scans folder |
-| any | `rl tags add` | Add keywords and features |
-| `processing`, `archived` | `rl sheet` | Build contact sheets from scans |
-| any | `rl search` | Search the archive |
-| any | `rl normalize` | Normalize folder names |
+A roll can also be marked as Failed at any stage.
+Mistakes happen. Occasionally, even before pressing the shutter.
 
-Coming from 0.23 or earlier? `processed` is gone: see [Upgrading to 0.24.0](docs/storage.md#upgrading-to-0240).
+Failed rolls can be restored to their previous stage
+without losing their existing metadata.
 
-Typical use:
+### Archive
 
-```bash
-rl init ~/Pictures/plenka
-rl stock add
-rl load
-rl stock process
-rl scans ~/Desktop/card
-rl search balcony
-```
+Browse your rolls through contact sheets rather than
+individual image files.
 
-Upgrading from a version that stored `roll.toml` files: run `rl migrate --dry-run`, then `rl migrate`. See [docs/storage.md](docs/storage.md).
+Search by film, camera, lens, year, or tags.
+Keep shooting notes and technical details alongside your rolls.
 
----
+<img src="docs/images/readme-roll-archive.png" width="500" />
 
-## Storage
+### Contact sheets
 
-```text
-<archive>
-├── .roll
-│   ├── roll.db
-│   └── backups/
-└── 2026/
-    └── 05-12/
-        ├── 001.jpg
-        ├── 002.jpg
-        └── contact-sheet.jpg
-```
+Generate contact sheets from JPEG or TIFF scans
+and keep a visual index of your archive.
 
-- `roll.db` — rolls, stock and autocomplete dictionaries (SQLite)
-- `backups/` — copies made by `rl backup`
-- `2026/05-12/` — the scans folder of one roll, created by `rl scans`
+In hosted mode, contact sheets are generated directly
+in your browser. The original scans are not uploaded.
 
-Everything lives inside the archive. The application can be removed or reinstalled without affecting your data. `rl backup` copies the database, `rl export` writes the metadata as TOML text. Neither copies scans: back up the whole archive folder for that. Details: [docs/storage.md](docs/storage.md).
+<img src="docs/images/readme-roll-contact-sheet.png" width="500" />
 
----
+## Your archive stays yours
 
-## Local archive
+Roll is not an online photo album or a cloud storage service.
 
-Run `rl web` after initializing an archive. Roll opens the default browser on this computer. The archive lists archived rolls: search by camera, film or tags, group rolls by year and zoom into a sheet. Tag changes are saved to the archive database at once, and edits made with the CLI show up after a reload.
+It is an index of your film photography archive.
 
-A film has a name, a nominal ISO and a format, shown as `Kodak Portra · ISO 400 · 120`. Choose **Fridge** to keep film stock, load a position into a camera, see what is in your cameras, what is being processed, what failed and how much of each film you have shot. **Equipment** lists your cameras, lenses and adapters, shows which lenses fit which cameras and adds new ones; a camera's name opens its page with its lenses and rolls, a lens's name its page with its cameras, note and rolls. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
+- Original scans remain under your control.
+- Hosted catalogs store contact sheets and metadata,
+  not full-resolution scans.
+- Local archives remain ordinary directories.
+- Metadata is stored in SQLite and can be exported.
+- Local usage does not require an internet connection.
 
-Choose **Add roll → Import scans** to preview one folder of scans. Fill in the metadata and check the preview before confirming. External scans are copied. Original files stay where they are.
+The application should be replaceable.
+Your archive should not be.
 
-[Archive preview](docs/images/web-archive.jpg) · [Roll detail](docs/images/web-detail.jpg) · [Mobile layout](docs/images/web-mobile.jpg) · [Import rules](docs/reference.md#local-web-interface)
+## Getting started
 
-Stop the server with Ctrl+C. No internet connection or frontend build is needed.
+Roll is currently available in three modes.
 
-## Web catalog on a server
+| Mode | Description |
+| --- | --- |
+| Hosted | A browser-based catalog, currently in closed beta |
+| Local | A web interface running on your own computer |
+| Self-hosted | Your own server with private user catalogs |
 
-`rl serve` runs the catalog on a server: people sign in with Telegram, and each gets a private catalog. The server keeps the database and contact sheets only: the browser reads your JPEG or TIFF scans, draws the contact sheet and sends that image. `rl publish` moves an existing catalog there with its UUIDs, stock, cameras and sheets. A server can ask its users to share [usage analytics](docs/analytics.md); the CLI and `rl web` never send any. [Deployment](docs/deployment.md)
+### Hosted version
 
-## Contact sheets
+Roll is in active development, and access to the hosted
+version is currently limited to a small group of testers.
 
-Add scans to a roll with `rl scans PATH`: once its contact sheet is complete, the roll is archived. You can also copy scans into the folder of a processing or archived roll; its sheet is built, and its status stays as it is. Archive commands check for missing or outdated sheets on startup. To see updates as you copy files, leave the watcher running in a terminal.
+If you shoot film and would like to try it:
 
-```bash
-rl sheet
-rl sheet ~/Pictures/plenka/2026/05-12
-rl sheet --force
-rl sheet --watch
-```
+**[Join the closed beta](https://forms.gle/fUhbFT5LS5s5q63h8)**
 
-Each roll gets a single `contact-sheet.jpg` next to its scans. You can open it in any image viewer or delete it and let Roll rebuild it. The scans stay untouched.
+Feedback is particularly welcome at this stage.
 
-[Example with synthetic frames](docs/images/contact-sheet.jpg) · [Formats and update rules](docs/reference.md#contact-sheets)
+### Run locally
+
+Requirements: Python 3.12 or newer.
+
+Install Roll using `uv`:
+
+    uv tool install git+https://github.com/katrinio/roll.git
+
+Initialize your archive:
+
+    rl init ~/Pictures/film
+
+Open the web interface:
+
+    rl web
+
+Your existing photo archive does not need to move anywhere.
+
+### Self-hosting
+
+Roll supports multi-user server deployments with isolated
+catalogs and authentication.
+
+See the [deployment guide](docs/deployment.md)
+for configuration, deployment, updates, and backups.
+
+### Command-line interface
+
+Roll originally started as a CLI.
+The terminal is still there for those who prefer it.
+
+See the [command reference](docs/reference.md)
+and [getting started guide](docs/getting-started.md).
+
+## Privacy and analytics
+
+The hosted version supports optional usage analytics
+to help understand how the application is used.
+
+The CLI and local web interface do not send analytics.
+
+See [Analytics](docs/analytics.md) for details.
+
+## Built with
+
+`Python` `FastAPI` `SQLite` `Typer` `Pillow` `HTML, CSS, and JavaScript` `Docker` `GitHub Actions`
 
 ## Documentation
 
-- `docs/_index.md` — start here
-- `docs/getting-started.md` — project scope and first flows
-- `docs/storage.md` — migration, scans folders, recovery and backups
-- `docs/architecture.md` — file map and command effects
-- `docs/reference.md` — terminology and exact rules
-- `docs/development.md` — setup and checks
+| Document | Description |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Installation and first steps |
+| [Editing](docs/editing.md) | Metadata and batch operations |
+| [Reference](docs/reference.md) | Commands, terminology, and behavior |
+| [Storage](docs/storage.md) | Data structure, migrations, and backups |
+| [Architecture](docs/architecture.md) | Internal structure and design |
+| [Deployment](docs/deployment.md) | Self-hosting and maintenance |
+| [Analytics](docs/analytics.md) | Usage analytics and privacy |
+| [Development](docs/development.md) | Development setup and quality checks |
+
+## Development
+
+Roll is an independent, open-source project
+built and maintained by [Katrin](https://github.com/katrinio).
+
+It is still evolving. Some things may change as the project
+grows and more photographers use it.
+
+Bug reports, feedback, and contributions are welcome.
+
+- [Report an issue](https://github.com/katrinio/roll/issues)
+- [Follow the development on Instagram](https://instagram.com/roll.project)
+
+## License
+
+[MIT License](LICENSE)
+
+Copyright © 2026 Katrin Torsunova.
