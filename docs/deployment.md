@@ -209,7 +209,7 @@ cd /home/katrin/projects/roll
 scripts/restore.sh /srv/backups/roll/<UTC time>
 ```
 
-The script checks the snapshot, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Delete the set-aside folder once the catalog looks right.
+The script checks the snapshot, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right.
 
 ### Only the accounts
 

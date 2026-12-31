@@ -164,6 +164,96 @@ class ServerScriptTests(unittest.TestCase):
         for path, mode in ((snapshot, 0o700), (snapshot / "auth.db", 0o600)):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
 
+    def snapshot(self, folder):
+        """An older snapshot and data as they are on the server: open to everyone."""
+        user = folder / "users/u"
+        (user / "sheets").mkdir(parents=True)
+        shutil.copy(self.copy, folder / "auth.db")
+        archive_db.create_archive(user)
+        (user / ".roll/roll.db").rename(user / "roll.db")
+        shutil.rmtree(user / ".roll")
+        (user / "sheets/a.jpg").write_text("sheet")
+        for top in (folder, self.data):
+            for path in (top, *top.rglob("*")):
+                path.chmod(0o755 if path.is_dir() else 0o644)
+        (user / "sheets/a.jpg").chmod(0o600)  # Roll writes its sheets closed
+
+    def assert_restored_for_the_owner_only(self):
+        self.assertEqual(self.name(), "Ann")
+        paths = {p.relative_to(self.data).as_posix() for p in self.data.rglob("*")}
+        self.assertLessEqual(
+            {"auth.db", "users/u/.roll/roll.db", "users/u/.roll/sheets/a.jpg"}, paths
+        )
+        for path in (self.data, *self.data.rglob("*")):
+            mode = stat.S_IMODE(path.stat().st_mode)
+            self.assertEqual(mode, 0o700 if path.is_dir() else 0o600, path)
+        (aside,) = self.root.glob("data.before-restore-*")
+        self.assertTrue((aside / "auth.db").exists())
+        self.assertEqual(stat.S_IMODE(aside.stat().st_mode), 0o700)
+
+    def test_only_the_owner_can_read_restored_and_replaced_data(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.snapshot(self.root / "snapshot")
+        shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
+        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        done = self.run_in(
+            str(self.site / "scripts/restore.sh"),
+            str(self.root / "snapshot"),
+            ROLL_DATA=str(self.data),
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.calls.read_text(), "stop\nup\n")
+        self.assert_restored_for_the_owner_only()
+
+    def test_an_automatic_rollback_restores_for_the_owner_only(self):
+        """The real deploy.sh: the new version changes the schema and does not start."""
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.snapshot(self.root / "older")  # opens the data
+        (self.data / "auth.db").unlink()
+        shutil.copy(self.copy, self.data / "auth.db")
+        catalog = self.data / "users/u"
+        archive_db.create_archive(catalog)
+        (catalog / ".roll/sheets").mkdir()
+        shutil.copy(self.root / "older/users/u/sheets/a.jpg", catalog / ".roll/sheets")
+
+        def git(*args):
+            identity = ("-c", "user.name=t", "-c", "user.email=t@example.test")
+            command = ("git", "-C", str(self.site), *identity, *args)
+            return subprocess.run(
+                command, check=True, text=True, capture_output=True
+            ).stdout.strip()
+
+        for name in ("deploy.sh", "backup.sh", "restore.sh"):
+            shutil.copy(ROOT / "scripts" / name, self.site / "scripts")
+        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        git("init", "-q")
+        git("remote", "add", "origin", str(self.site))
+        git("add", ".")
+        git("commit", "-qm", "working")
+        git("tag", "v1.0.0")
+        working = git("rev-parse", "--short=12", "HEAD")
+        self.program("site/scripts/healthcheck.sh", "false")
+        self.program(
+            "site/scripts/compose.sh",
+            'docker compose "$1"\n'
+            'sqlite3 "$ROLL_DATA/auth.db" "PRAGMA user_version = 99; '
+            "UPDATE users SET name = 'Migrated'\"",
+        )
+        git("commit", "-qam", "broken")
+        git("tag", "v1.1.0")
+        (self.site / ".roll-current").write_text(working + "\n")
+
+        done = self.run_in(
+            str(self.site / "scripts/deploy.sh"),
+            "v1.1.0",
+            ROLL_DATA=str(self.data),
+            ROLL_BACKUPS=str(self.root / "snapshots"),
+        )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"Rolled back to {working} with the snapshot", done.stderr)
+        self.assertEqual(git("rev-parse", "--short=12", "HEAD"), working)
+        self.assert_restored_for_the_owner_only()
+
 
 if __name__ == "__main__":
     unittest.main()
