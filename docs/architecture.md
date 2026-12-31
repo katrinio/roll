@@ -80,12 +80,13 @@ The Fridge and roll pages call the same services as the CLI: `stock.add`, `stock
 | `rl stock list` | database | no | no | read-only |
 | `rl load` | database | stock, roll | no | roll creation |
 | `rl load --manual` | database | roll | no | roll creation |
-| `rl stock process` / `rl stock failed` | database | roll status | no | roll status |
+| `rl stock process` / `rl stock archive` | database | roll status | no | roll status |
+| `rl stock failed` / `rl stock restore` | database | roll status or stock | no | roll status |
 | `rl batch process` | database | roll status | no | roll status |
 | `rl features add` / `rl tags add` | database | roll, dictionary | no | roll editing |
 | `rl batch` | database | rolls, dictionaries | no | batch update |
-| `rl scans [PATH]` | database, scans in `PATH` | roll folder, copied scans, `scans_dir`, contact sheet | no | scans |
-| `rl sheet [ROLL] [--force] [--watch]` | config, database, scans | contact-sheet.jpg | yes | processed rolls |
+| `rl scans [PATH]` | database, scans in `PATH` | roll folder, copied scans, `scans_dir`, contact sheet, roll status | no | scans |
+| `rl sheet [ROLL] [--force] [--watch]` | config, database, scans | contact-sheet.jpg | yes | processing and archived rolls |
 | `rl web` | database, selected scans | stock, roll, tags, copied scans, contact sheet | on confirmation | local browser |
 | `rl publish TARGET` | database, contact sheets | a new folder with `.roll/roll.db` and `.roll/sheets/` | no | moving the catalog to a server |
 | `rl serve` | `auth.db`, the signed-in user's catalog and sheets | users, stock, roll, tags, `.roll/sheets/<uuid>.jpg` | finishes interrupted sheet saves and catalog moves at startup | web catalog on a server |
@@ -108,20 +109,18 @@ These scopes are deliberate:
 ## Lifecycle
 
 ```
-[ stock ]  --rl stock add-->  stock position
-              │
-           rl load
-              ▼
-[ loaded ]   roll created, no folder yet (rl scans adds one at any status)
-              │
-       ┌──────┴──────┐
-  rl stock       rl stock
-  process          failed
-       ▼              ▼
-[ processed ]    [ failed ]
+          rl load         rl stock process        rl stock archive
+[ available ] ──▶ [ loaded ] ◀──▶ [ processing ] ◀──▶ [ archived ]
+      ▲               ▲                 ▲                  ▲
+      └───────────────┴──── rl stock failed / restore ─────┘
+                              [ failed ]
 ```
 
-Transitions are manual. A processed or failed roll can go back to `loaded` as an explicit correction in the web or with `rl batch --set-status loaded`. It keeps its scans folder and sheet and does not change stock. `processed` and `failed` never switch directly.
+`app/workspace/statuses.py` holds the one table of transitions. The server sends the moves allowed for each film as `next`, so neither the page nor the CLI repeats the rules. Meaning of each stage: [reference.md](reference.md#status).
+
+- **Data.** Available and failed stock are rows of `stock`; the rest is `rolls.status`. `failed_from` is the stage a roll failed at, NULL when it is unknown, and `failed_comment` says what happened. Both exist only while the film is failed. Loading creates a roll from one film of a position.
+- **Changing.** `rolls.set_status` checks the table and, with `expected`, the status the user saw; the web answers 409 when it has changed meanwhile. One stage back is made in the web or with `rl batch --set-status`. `stock.fail` and `stock.restore` move one film between positions.
+- **Contact sheets.** `rolls.finish` takes a roll to `archived` through every stage in between, in one transaction. It is called only for a sheet the user asked for: an upload, **Add scans**, **Build contact sheet** or `rl scans PATH`, and only when that sheet is complete and current.
 
 ## Scenarios
 
@@ -146,7 +145,7 @@ rl migrate
 rl stock add
 rl load
 rl stock process
-rl scans ~/Desktop/card
+rl scans ~/Desktop/card   # builds the sheet and archives the roll
 ```
 
 ### Later lookup

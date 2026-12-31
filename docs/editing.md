@@ -149,8 +149,10 @@ rl batch --year 2025 --film "Kodak Gold 200, Ilford HP5 Plus" --set-camera "Pent
 ```
 
 ```bash
-rl batch --year 2025 --set-status processed
+rl batch --year 2025 --status processing --set-status archived
 ```
+
+A status takes the same steps in `rl batch` as everywhere: see [Status](reference.md#status). A roll that cannot take the step stops the change and none is made.
 
 ```bash
 rl batch --film "Kodak Gold 200" --add-tag "summer,belgrade"

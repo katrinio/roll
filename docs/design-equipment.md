@@ -2,7 +2,7 @@
 
 Roll grows from a film archive into a personal space for analog photography: **Archive** for shot rolls, **Fridge** for film and its lifecycle, **Equipment** for cameras, lenses and adapters.
 
-Status: agreed and implemented. Schema 4 and export format 3 later added the macro mark, the note and the page of a lens, and ranges and decimal commas to the normalization; [reference.md](reference.md) and [storage.md](storage.md) describe the current state.
+Status: agreed and implemented. Schema 5 later replaced the Fridge sections In the camera and Not in the archive with Loaded, Processing and Failed. Schema 4 and export format 3 added the macro mark, the note and the page of a lens, and ranges and decimal commas to the normalization; [reference.md](reference.md) and [storage.md](storage.md) describe the current state.
 
 ## Requirements
 

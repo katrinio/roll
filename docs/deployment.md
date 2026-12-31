@@ -26,7 +26,7 @@ The nginx site and the daily snapshot timer live in `the-hub-infra`: `nginx/roll
 - Supported TIFF: 8- or 16-bit RGB or greyscale, BlackIsZero or WhiteIsZero, alpha, little- or big-endian, strips or tiles, no compression, LZW, Deflate or PackBits, horizontal predictor, orientation 1–8. Only the first image of a file is read.
 - Refused by name: BigTIFF, JPEG, CCITT, Zstandard and other compressions, CMYK, Lab, YCbCr, palette, 1- or 4-bit, 32-bit or floating-point samples, separate colour planes, the floating-point predictor. Convert such scans to 8- or 16-bit RGB TIFF or to JPEG.
 - An embedded ICC profile is converted to sRGB by the browser. Roll checks once that the browser does this; if it does not, or the profile is unreadable or does not match the image, the scan is drawn without conversion and the status says that colours may differ.
-- A sheet attached to a loaded roll marks it processed.
+- A sheet attached to a loaded or processing roll archives it. A failed roll stays failed.
 - The sheet shows the date, film and camera from when it was made. Editing them later keeps the stored sheet as it is; **Replace contact sheet** with the scans draws it again with the new title.
 
 ### Sign-in and users
@@ -67,7 +67,7 @@ A 36-frame sheet is about 3,000 × 2,300 px and 2 to 4 MB.
 
 ### Saving a sheet
 
-The sheet is written to a hidden temporary file and renamed to `<uuid>.jpg.new` inside the database transaction, then to `<uuid>.jpg` after the commit. If anything fails before the commit, both files are removed and the old sheet stays. At startup `rl serve` finishes a `.new` file whose roll exists (and marks a loaded roll processed) and deletes one whose roll does not, so a crash never leaves a roll pointing at half a sheet. A failed final rename keeps the old sheet until the next start.
+The sheet is written to a hidden temporary file and renamed to `<uuid>.jpg.new` inside the database transaction, then to `<uuid>.jpg` after the commit. If anything fails before the commit, both files are removed and the old sheet stays. At startup `rl serve` finishes a `.new` file whose roll exists (and archives it unless it failed) and deletes one whose roll does not, so a crash never leaves a roll pointing at half a sheet. A failed final rename keeps the old sheet until the next start.
 
 ## First deployment
 
