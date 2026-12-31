@@ -10,7 +10,7 @@ import os
 
 from types import SimpleNamespace
 
-from roll.app.workspace.config import Config
+from roll.app.config import Config
 from roll.app.archive.normalization import (
     apply_normalization_plan,
     apply_normalization_plans,

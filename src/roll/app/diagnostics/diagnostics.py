@@ -9,7 +9,7 @@ import tomllib
 
 from roll.filesystem import find_roll_folders
 from roll.app.workspace import archive_db, db, rolls, scans
-from roll.app.workspace.config import CONFIG_FILE, Config
+from roll.app.config import CONFIG_FILE, Config
 from roll.messages import Doctor, Storage
 
 

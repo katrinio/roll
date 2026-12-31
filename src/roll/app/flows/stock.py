@@ -4,7 +4,6 @@ import typer
 
 from roll.messages import Msg
 from roll.app.flows.stock_edit import (
-    edit as _edit,
     edit_batch as _edit_batch,
     edit_list_field as _edit_list_field,
 )
@@ -57,10 +56,6 @@ def restore() -> None:
 @app.command("list")
 def list_stock() -> None:
     _list_stock()
-
-
-def edit() -> None:
-    _edit()
 
 
 def edit_list_field(

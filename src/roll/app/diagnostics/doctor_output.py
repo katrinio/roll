@@ -14,7 +14,7 @@ from roll.app.diagnostics.diagnostics import (
     run_doctor,
 )
 from roll.app.workspace import db, scans
-from roll.app.workspace.config import Config, load_config, set_lang
+from roll.app.config import Config, load_config, set_lang
 from roll.app.workspace.lock import ArchiveBusy
 from roll.helpers.formatting import highlight_cli_names
 from roll.helpers.output import echo_lines

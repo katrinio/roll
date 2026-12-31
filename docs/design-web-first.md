@@ -1,6 +1,6 @@
 # Web-first architecture design
 
-Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026, not started. The first pull request is agreed separately. Audited version: 0.24.0.
+Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026. Step 1 is implemented; steps 2–6 are not started. Audited version: 0.24.0.
 
 The server web is the product. Core holds the rules, the CLI is a helper. This document records the audit, the decisions, the steps and what they depend on.
 
@@ -22,16 +22,16 @@ The server web is the product. Core holds the rules, the CLI is a helper. This d
 ## Order and dependencies
 
 1. **Roll log fix: done** in 0.24.1, [#38](https://github.com/katrinio/roll/pull/38). The access log of uvicorn is off, and a test guards it.
-2. **Nginx log fix: open.** A separate change in `the-hub-infra`: [the-hub-infra#14](https://github.com/katrinio/the-hub-infra/issues/14).
-3. **#35, steps 1–3,** after both log fixes and after production is confirmed stable with #28.
+2. **Nginx log fix: done** on 31 December 2026, [the-hub-infra#14](https://github.com/katrinio/the-hub-infra/issues/14).
+3. **#35, steps 1–3.** Step 1 is merged only after production has been stable for 24 hours: checkpoint on 1 January 2027, 16:00 UTC.
 4. **[#37](https://github.com/katrinio/roll/issues/37):** structured logs with Hub Kit v1.4.0.
 5. **Review of priorities:** steps 4–6 of #35 and the product issues #29–#34.
 
 | Work | Depends on | Notes |
 |---|---|---|
 | **Roll log fix** | nothing | Done in 0.24.1: `access_log=False`, no Hub Kit |
-| **Nginx log fix** | nothing | Independent of the Roll fix: each of the two writes its own log |
-| **Step 1** | the Nginx log fix; production confirmed stable | Moves files, so no other branch should be open on them |
+| **Nginx log fix** | nothing | Done. Independent of the Roll fix: each of the two writes its own log |
+| **Step 1** | merge: production stable at the checkpoint | Moves files, so no other branch should be open on them |
 | **Step 2** | 1 | Shared rules go to their final place |
 | **Step 3** | 1 | Independent of step 2 |
 | **#37** | steps 1–3 | Takes over F6 below |
@@ -45,12 +45,12 @@ Some addresses of Roll carry short-lived values, such as the code of an invitati
 - **From 0.24.1 until #37** Roll writes no line per request. Startup, warnings and errors stay.
 - **#37** brings requests back without real addresses: Hub Kit writes the route template, such as `/invite/{code}`, and a request ID. Only `rl serve` uses it. The CLI and `rl web` write for people and work without the `server` extra.
 - **The upgrade notice** (F6) moves to #37: Core reports it through `logging`, the CLI still shows the versions and the path of the copy.
-- **Open residual risk:** the `error_log` of Nginx. Its format cannot be changed, and it can hold the address of a request that failed. This is not accepted yet; it is tracked in the Nginx issue.
+- **Open residual risk:** the `error_log` of Nginx. Its format cannot be changed, and it can hold the address of a request that failed. It is limited to rare critical failures for now. It goes away if Roll stops carrying codes in addresses: [#43](https://github.com/katrinio/roll/issues/43).
 - **Old logs are not deleted.** How long to keep them is decided separately, after looking at what they hold and how long it stays valid.
 
 ## Audit
 
-### Layers today
+### Layers before step 1
 
 | Path | What it is |
 |---|---|
@@ -184,9 +184,9 @@ Each step is one pull request that can be released and reverted alone. None chan
 
 **Done when**
 
-- [ ] Existing tests pass with changed import paths only.
-- [ ] The border test fails on a deliberate violation in each direction.
-- [ ] `rl --help` and the help of every command are the same as before.
+- [x] Existing tests pass with changed import paths only.
+- [x] The border test fails on a deliberate violation in each direction.
+- [x] `rl --help` and the help of every command are the same as before.
 
 ### 2. Rules
 

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from roll.app.archive.selection import select_rolls
-from roll.app.archive.web_rolls import sheet_path
+from roll.web.web_rolls import sheet_path
 from roll.app.workspace import archive_db, db, dictionaries, films, rolls, stock
 from roll.web.server import create_app
 from tests.support import ArchiveCase, scan

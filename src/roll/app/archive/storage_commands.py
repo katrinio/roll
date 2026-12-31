@@ -5,10 +5,9 @@ import typer
 import sqlite3
 from contextlib import closing
 
-from roll.app.archive import sheets
 from roll.app.archive.sheet_cli import report
 from roll.app.archive.sheet_watch import sync_sheets
-from roll.app.workspace import archive_db, db, rolls, scans as folders
+from roll.app.workspace import archive_db, db, rolls, scans as folders, sheets
 from roll.app.workspace.lock import ArchiveBusy
 from roll.app.workspace.statuses import STAGES, WITH_SHEET
 from roll.helpers.guards import require_archive, require_config, select_archive
@@ -75,7 +74,7 @@ def backup() -> None:
 
 
 def publish(target: Path) -> None:
-    from roll.app.archive.server_catalog import publish as publish_catalog
+    from roll.app.workspace.server_catalog import publish as publish_catalog
 
     archive = require_archive(require_config()).resolve()
     target = target.expanduser().absolute()

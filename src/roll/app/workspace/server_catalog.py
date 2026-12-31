@@ -16,10 +16,9 @@ from tempfile import NamedTemporaryFile
 
 from PIL import Image
 
-from roll.app.archive.web_rolls import sheet_path
 from roll.app.workspace import db, rolls, stock
 from roll.app.workspace.db import transaction
-from roll.filesystem import stored_sheet as sheet_file
+from roll.filesystem import contact_sheet, stored_sheet as sheet_file
 from roll.messages import Storage
 
 MAX_SHEET_BYTES = 15 * 2**20
@@ -105,7 +104,7 @@ def publish(archive: Path, target: Path) -> tuple[int, int, int]:
             positions = len(stock.items(source))
         sheets = 0
         for roll in items:
-            image = sheet_path(archive, roll)
+            image = contact_sheet(archive, roll.scans_dir)
             if image:
                 shutil.copy2(image, sheet_file(partial, roll.id))
                 sheets += 1

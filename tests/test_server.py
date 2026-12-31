@@ -10,8 +10,15 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from roll.app.archive import server_catalog
-from roll.app.workspace import accounts, archive_db, db, dictionaries, rolls, stock
+from roll.app.workspace import (
+    accounts,
+    archive_db,
+    db,
+    dictionaries,
+    rolls,
+    server_catalog,
+    stock,
+)
 from roll.app.workspace.db import transaction
 from roll.filesystem import SHEET_NAME
 from roll.web.server import MAX_BODY, create_app, prepare

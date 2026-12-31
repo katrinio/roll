@@ -31,7 +31,7 @@ Both run in CI on every PR — a red CI won't get merged.
 
 ## Style
 
-- put new logic in the right area (`app/workspace/`, `app/flows/`, `app/archive/`, `app/diagnostics/`), not in `cli.py`;
+- put new logic in the right area (`app/workspace/`, `web/`, `app/flows/`, `app/archive/`, `app/diagnostics/`), not in `cli.py`;
 - user-facing strings go in `messages/`, not hardcoded in the code;
 - destructive operations on the archive (renames, writes) always build a plan first, then ask for confirmation;
 - tests are required for new storage/normalization logic.
