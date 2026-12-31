@@ -3,6 +3,8 @@ from pathlib import Path
 
 import tomllib
 
+from roll.messages import set_language
+
 CONFIG_DIR = Path.home() / ".config" / "roll"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 
@@ -23,6 +25,7 @@ def save_config(config: Config) -> None:
         for archive in config.archives:
             file.write(f'  "{archive}",\n')
         file.write("]\n")
+    set_language(config.lang)
 
 
 def read_config_data() -> dict:
@@ -41,23 +44,25 @@ def read_config_data() -> dict:
 def load_config() -> Config:
     data = read_config_data()
 
-    lang = str(data.get("lang", "EN")).upper()
-    if lang not in VALID_LANGS:
-        lang = "EN"
-
     archives = data.get("archives") or []
     if not archives and data.get("archive"):
         archives = [data["archive"]]
     if not archives:
         raise FileNotFoundError("roll is not initialized.")
 
-    return Config(archives=[Path(archive) for archive in archives], lang=lang)
+    return Config(archives=[Path(archive) for archive in archives], lang=_lang(data))
+
+
+def _lang(data: dict) -> str:
+    lang = str(data.get("lang", "EN")).upper()
+    return lang if lang in VALID_LANGS else "EN"
 
 
 def load_lang() -> str:
+    """English without a readable config; the commands report what is wrong with it."""
     try:
-        return load_config().lang
-    except FileNotFoundError:
+        return _lang(read_config_data())
+    except (OSError, ValueError):
         return "EN"
 
 
@@ -66,3 +71,8 @@ def set_lang(lang: str) -> Config:
     updated = Config(archives=current.archives, lang=lang.upper())
     save_config(updated)
     return updated
+
+
+# On import: some help texts are resolved while the modules of the CLI load, and --help
+# never reaches a command.
+set_language(load_lang())

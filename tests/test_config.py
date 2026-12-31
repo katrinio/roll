@@ -16,7 +16,7 @@ from roll.app import config as config_module
 from roll.app.config import Config, load_config, save_config, set_lang
 from roll.app.workspace.archive_db import create_archive
 from roll.helpers.guards import require_archive, require_current_archive
-from roll.messages import Msg
+from roll.messages import Msg, set_language
 
 
 class ConfigTests(unittest.TestCase):
@@ -65,7 +65,6 @@ class ConfigTests(unittest.TestCase):
     def test_message_reflects_lang_change_without_restart(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self._patch_config_paths(tmp)
-            self._patch_message_home(tmp)
             save_config(Config(archives=[Path("/tmp/archive")], lang="EN"))
 
             self.assertEqual(str(Msg.LANGUAGE), "Language:")
@@ -175,7 +174,6 @@ class ConfigTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self._patch_config_paths(tmp)
-            self._patch_message_home(tmp)
 
             first = Path(tmp) / "archive-a"
             second = Path(tmp) / "archive-b"
@@ -240,8 +238,5 @@ class ConfigTests(unittest.TestCase):
         config_module.CONFIG_DIR = Path(tmp) / ".config" / "roll"
         config_module.CONFIG_FILE = config_module.CONFIG_DIR / "config.toml"
         diagnostics_module.CONFIG_FILE = config_module.CONFIG_FILE
-
-    def _patch_message_home(self, tmp: str) -> None:
-        patcher = patch("roll.messages.cli.Path.home", return_value=Path(tmp))
-        self.addCleanup(patcher.stop)
-        patcher.start()
+        self.addCleanup(set_language, "en")
+        set_language("en")
