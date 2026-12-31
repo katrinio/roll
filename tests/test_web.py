@@ -409,7 +409,7 @@ class MigratedWebTests(WebCase):
 
         old = legacy()
         listed = {roll["name"]: roll for roll in self.listed()}
-        self.assertEqual(set(listed), {"Kyoto", "12-24"})
+        self.assertEqual(set(listed), {"Kyoto", "2024-12-24"})
         kyoto = listed["Kyoto"]
         self.assertEqual(
             (kyoto["loaded_at"], kyoto["keywords"]), ("2025-06-02", ["CITY", "NIGHT"])

@@ -185,8 +185,10 @@ function nextStep(roll) {
 }
 
 const padded = (n) => (n ? String(n).padStart(2, '0') : '');
+// The title of a roll without a name is this date already.
+const loadedOn = (roll) => (roll.custom_name ? `<time>${esc(roll.loaded_at)}</time>` : '');
 const rollCard = (roll, step) => `<li${roll.sheet ? '' : ' class="pending"'}><a class="card" href="#${roll.id}">
-      <div class="card-head"><h2 title="${esc(roll.name)}">${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
+      <div class="card-head"><h2 title="${esc(roll.name)}">${esc(roll.name)}</h2>${loadedOn(roll)}</div>
       <p class="technical">${[roll.camera, roll.lenses.join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
       ${step ? `<p class="step">${step}</p>` : ''}</a></li>`;
 
@@ -416,8 +418,6 @@ function cameraCard(camera, list, page = false) {
   const own = rolls.filter((r) => r.camera === name);
   const last = own[0];
   const archivedCount = own.filter((r) => r.sheet).length;
-  const date = last?.loaded_at.slice(0, 10);
-  const unnamed = last?.name.startsWith(date + ' · '); // rolls.label: date, film and camera
   const step = archivedCount
     ? `<a href="#" data-camera="${esc(name)}">${plural(archivedCount, 'roll')} in the archive</a>`
     : page
@@ -435,7 +435,7 @@ function cameraCard(camera, list, page = false) {
   li.innerHTML = `<div class="card">${page ? '' : `<div class="card-head"><h2 title="${esc(name)}"><a href="${esc(cameraLink(name))}">${esc(name)}</a></h2>
         <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>`}
       <p class="technical">${lens}</p>
-      ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(unnamed ? date : last.name)}</a>${last.name.includes(date) ? '' : ' · ' + esc(date)}` : 'No rolls yet'}</p>`}
+      ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at) ? '' : ' · ' + esc(last.loaded_at)}` : 'No rolls yet'}</p>`}
       ${menu(name, 'Edit lens type', step)}</div>
       <form hidden>
         <label class="check"><input name="interchangeable" type="checkbox"${interchangeable ? ' checked' : ''}>Interchangeable lens</label>
@@ -610,7 +610,7 @@ document.addEventListener(
 
 function entry(roll) {
   return `<a class="entry" href="#${roll.id}">${sheet(roll)}
-    <div class="line"><h2>${esc(roll.name)}</h2><time>${esc(roll.loaded_at.slice(0, 10))}</time></div>
+    <div class="line"><h2>${esc(roll.name)}</h2>${loadedOn(roll)}</div>
     <p class="technical">${[roll.camera, roll.lenses.join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
     <div class="tags">${roll.keywords.map((t) => `<span>${esc(t)}</span>`).join('')}</div></a>`;
 }
