@@ -765,7 +765,7 @@ form button {
   padding: 7px 18px;
   position: relative;
 }
-.status button.stage:hover {
+.status button.stage:enabled:hover {
   text-decoration: none;
   background: #2b2b27;
 }
