@@ -654,7 +654,7 @@ class PrivacyTests(AnalyticsCase):
             conn.execute("UPDATE users SET username = 'SECRET-username'")
         self.assertEqual(self.post("analytics", allow=True).status_code, 200)
 
-        film = dict(film="SECRET-film", film_iso=4321, film_format="120")
+        film = dict(film="SECRET-film", film_iso=918273645, film_format="120")
         sheet = dict(image=encoded(jpeg()))
         text = dict(comment="SECRET-note", loaded_at="2019-08-07")
         self.post(
@@ -667,14 +667,14 @@ class PrivacyTests(AnalyticsCase):
         self.post(
             "lenses",
             name="SECRET-lens",
-            focal="4321",
+            focal="918273645",
             aperture="9.7",
             mount="SECRET-mount",
         )
         self.post(
             "lenses/1",
             name="SECRET-lens-2",
-            focal="4321",
+            focal="918273645",
             aperture="9.7",
             mount="SECRET-other",
             comment="SECRET-note",
@@ -721,7 +721,7 @@ class PrivacyTests(AnalyticsCase):
         )
         wire = "\n".join(headers + body for headers, body in self.stub.requests)
         for value in (
-            "SECRET", "4321", "2019-08-07", "203.0.113.77", "987654321", PUBLIC,
+            "SECRET", "918273645", "2019-08-07", "203.0.113.77", "987654321", PUBLIC,
             user.id, user.created_at, roll, imported.json()["id"], sheet["image"][:40],
             self.client.cookies["roll_session"], str(self.data),
         ):  # fmt: skip
