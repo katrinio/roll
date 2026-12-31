@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/readme-roll-header.png" width="332" />
+<img src="docs/images/readme-roll-header.png" width="332" alt="Roll logo" />
 
 
 A quiet space for your film photography archive.
@@ -16,7 +16,7 @@ Keep your original scans where they belong — with you.
 ![License](https://img.shields.io/badge/License-MIT-343430)
 ![Status](https://img.shields.io/badge/Status-Beta-b85343)
 
-<img src="docs/images/readme-roll-archive.png" width="550" />
+<img src="docs/images/readme-roll-archive.webp" width="550" alt="Roll Archive with contact sheets, search, and film filters" />
 
 </div>
 
@@ -47,7 +47,7 @@ what's being processed, and what is still waiting in the fridge.
 
 Yes, the fridge is a feature.
 
-<img src="docs/images/readme-roll-fridge.png" width="500" />
+<img src="docs/images/readme-roll-fridge.png" width="500" alt="Fridge with available film stock and loaded rolls" />
 
 ### Equipment
 
@@ -56,7 +56,7 @@ Organize cameras, lenses, and adapters.
 Keep track of equipment compatibility and the gear used
 for individual rolls.
 
-<img src="docs/images/readme-roll-equipment.png" width="500" />
+<img src="docs/images/readme-roll-equipment.png" width="500" alt="Equipment catalog showing cameras and lenses" />
 
 ### Film lifecycle
 
@@ -78,7 +78,7 @@ individual image files.
 Search by film, camera, lens, year, or tags.
 Keep shooting notes and technical details alongside your rolls.
 
-<img src="docs/images/readme-roll-archive.png" width="500" />
+<img src="docs/images/readme-roll-detail.webp" width="500" alt="Individual roll with its contact sheet, camera metadata, and tags" />
 
 ### Contact sheets
 
@@ -88,7 +88,7 @@ and keep a visual index of your archive.
 In hosted mode, contact sheets are generated directly
 in your browser. The original scans are not uploaded.
 
-<img src="docs/images/readme-roll-contact-sheet.png" width="500" />
+[Example contact sheet with synthetic frames](docs/images/contact-sheet.jpg).
 
 ## Your archive stays yours
 
