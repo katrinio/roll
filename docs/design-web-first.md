@@ -94,7 +94,7 @@ Some addresses of Roll carry short-lived values, such as the code of an invitati
 1. Core imports no Typer, Click, prompt-toolkit, FastAPI or Pydantic, and nothing from Web or CLI.
 2. Web and CLI do not import each other. The exceptions are `rl web` and `rl serve`, which start the web.
 3. A rule about data lives in Core once. Web and CLI translate input, output and errors.
-4. The interface chooses the language. Core and the shared base do not read the user's config.
+4. The interface chooses the language. Core and the shared base do not read the user's config. The language is global for the process: one process runs one interface in one language. Two languages at once, such as one per web user, would need it passed with each request.
 5. A feature is designed for the server web. It gets a command only for import, export, backup, diagnostics or automation.
 
 No repositories, service classes, ORM or event bus: nothing in the audit needs them.
