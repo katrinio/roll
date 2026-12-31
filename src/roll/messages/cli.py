@@ -157,9 +157,6 @@ class Msg(Headers):
         "Сканы сохранены, но полного контактного листа нет. Статус прежний: {status}",
         "The scans are saved, but there is no complete contact sheet. Status unchanged: {status}",
     )
-    NO_LOADED_ROLLS = Message(
-        "cli.no_loaded_rolls", "Нет загруженных пленок.", "No loaded films."
-    )
     STOCK_EMPTY = Message("cli.stock_empty", "Запас пуст.", "Stock is empty.")
     STOCK_HEADER = Message("cli.stock_header", "Запас", "Stock")
     STOCK_EMPTY_MANUAL = Message(
@@ -189,7 +186,6 @@ class Msg(Headers):
     ROLL_EDIT_SELECT_HINT = Message(
         "cli.roll_edit_select_hint", "Номер или Enter", "Number or Enter"
     )
-    ROLL_EDIT_UPDATED = Message("cli.roll_edit_updated", "Обновлено.", "Updated.")
     PROMPT_QUANTITY = Message("cli.prompt_quantity", "Количество:", "Quantity:")
     PROMPT_FILM = Message("cli.prompt_film", "Пленка:", "Film:")
     PROMPT_FILM_ISO = Message(

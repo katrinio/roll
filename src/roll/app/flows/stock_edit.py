@@ -20,24 +20,6 @@ from roll.helpers.guards import require_archive, require_config
 from roll.messages import Msg
 
 
-def edit() -> None:
-    archive = require_archive(require_config())
-    with closing(db.connect(archive)) as conn:
-        all_rolls = rolls.list_all(conn)
-        if not all_rolls:
-            typer.echo(str(Msg.NO_LOADED_ROLLS))
-            raise typer.Exit(code=1)
-
-        roll = _choose_roll(all_rolls)
-        changes = _prompt_roll_metadata(conn, roll)
-        try:
-            updated = _apply(conn, roll, changes)
-        except ValueError as exc:
-            typer.echo(str(exc))
-            raise typer.Exit(code=1)
-    typer.echo(f"{Msg.ROLL_EDIT_UPDATED} {updated.loaded_at}")
-
-
 def edit_list_field(
     prompt_title: str, dictionary_name: str, success_label: str
 ) -> None:
