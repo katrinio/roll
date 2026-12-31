@@ -18,25 +18,31 @@ MOUNTS = {
     "adapters": ("lens_mount_id", "camera_mount_id"),
 }
 ROLLS = {"cameras": ("rolls", "camera_id"), "lenses": ("roll_lenses", "lens_id")}
-NUMBER = r"\d+(?:\.\d+)?"
-FOCAL = re.compile(rf"({NUMBER})(?:\s*-\s*({NUMBER}))?\s*(?:mm)?", re.I)
-APERTURE = re.compile(rf"(?:f\s*/?\s*)?({NUMBER})", re.I)
+NUMBER = r"\d+(?:[.,]\d+)?"
+DASH = r"\s*[-\u2010-\u2015\u2212]\s*"  # a hyphen, any dash or a minus
+FOCAL = re.compile(rf"({NUMBER})(?:\s*mm)?(?:{DASH}({NUMBER})\s*(?:mm)?)?", re.I)
+F = r"(?:f\s*/?\s*)?"
+APERTURE = re.compile(rf"{F}({NUMBER})(?:{DASH}{F}({NUMBER}))?", re.I)
 
 
 def focal(value) -> str | None:
-    """50, 50mm and 50 mm become 50mm; 28-70 becomes 28-70mm. Anything else stays as typed."""
+    """50 and 50 mm become 50mm; 28–70 becomes 28-70mm. Anything else stays as typed.
+    The stored form is easy to type in a search; the web shows it as 28–70 mm."""
     value = _text(value)
     found = FOCAL.fullmatch(value or "")
-    if not found:
-        return value
-    return "-".join(part for part in found.groups() if part) + "mm"
+    return f"{_range(found)}mm" if found else value
 
 
 def aperture(value) -> str | None:
-    """1.4, f1.4 and f/1.4 become f/1.4. Anything else stays as typed."""
+    """1,4, f1.4 and f/1.4 become f/1.4; 3.5–4.5 becomes f/3.5-4.5. Anything else stays
+    as typed."""
     value = _text(value)
     found = APERTURE.fullmatch(value or "")
-    return f"f/{found[1]}" if found else value
+    return f"f/{_range(found)}" if found else value
+
+
+def _range(found: re.Match) -> str:
+    return "-".join(part.replace(",", ".") for part in found.groups() if part)
 
 
 def lens_label(name: str, focal: str | None, aperture: str | None) -> str:
@@ -61,15 +67,17 @@ def lens_key(text: str) -> str:
 
 
 def find_lens(conn: sqlite3.Connection, text: str) -> int | None:
-    row = conn.execute(
-        "SELECT id FROM lenses WHERE key = ?", (lens_key(text),)
-    ).fetchone()
-    return row[0] if row else None
+    # As written first: normalize_lenses() can leave a lens whose label folds into another.
+    for key in (dictionaries.key(text), lens_key(text)):
+        row = conn.execute("SELECT id FROM lenses WHERE key = ?", (key,)).fetchone()
+        if row:
+            return row[0]
+    return None
 
 
 def resolve_lens(conn: sqlite3.Connection, text: str) -> int:
     """A lens named by its label: found, else created from it. Call inside a transaction.
-    Looking up first matters: a free-text part such as 3.5-4.5 does not parse back."""
+    Looking up first matters: a free-text part such as 1:2.8 does not parse back."""
     found = find_lens(conn, text)
     return found if found is not None else ensure_lens(conn, *parse(text))
 
@@ -81,14 +89,18 @@ def ensure_lens(
     lens_aperture=None,
     mount: str | None = None,
     *,
+    macro: bool = False,
+    comment: str | None = None,
     new: bool = False,
+    as_typed: bool = False,
 ) -> int:
-    """The id of this lens, creating it. An existing lens keeps its mount, or is
-    refused when new is set."""
-    name = _required(name)
-    if SEPARATOR.strip() in name:
-        raise ValueError(str(Storage.LENS_NAME_INVALID))
-    lens_focal, lens_aperture = focal(lens_focal), aperture(lens_aperture)
+    """The id of this lens, creating it. An existing lens keeps its other fields, or is
+    refused when new is set. as_typed is for an import, which ends in normalize_lenses()."""
+    name = _lens_name(name)
+    if as_typed:
+        lens_focal, lens_aperture = _text(lens_focal), _text(lens_aperture)
+    else:
+        lens_focal, lens_aperture = focal(lens_focal), aperture(lens_aperture)
     key = dictionaries.key(lens_label(name, lens_focal, lens_aperture))
     with transaction(conn):
         row = conn.execute("SELECT id FROM lenses WHERE key = ?", (key,)).fetchone()
@@ -101,19 +113,73 @@ def ensure_lens(
         if row:
             return row[0]
         return conn.execute(
-            "INSERT INTO lenses (name, focal, aperture, mount_id, key) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (name, lens_focal, lens_aperture, _mount(conn, mount), key),
+            "INSERT INTO lenses (name, focal, aperture, mount_id, key, macro, comment) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                name,
+                lens_focal,
+                lens_aperture,
+                _mount(conn, mount),
+                key,
+                int(macro),
+                _text(comment),
+            ),
         ).lastrowid
 
 
-def set_lens_mount(conn: sqlite3.Connection, label: str, mount: str | None) -> None:
+def update_lens(
+    conn: sqlite3.Connection,
+    lens: int,
+    name: str,
+    lens_focal=None,
+    lens_aperture=None,
+    mount: str | None = None,
+    *,
+    with_camera: str | None = None,
+    macro: bool = False,
+    comment: str | None = None,
+) -> None:
+    """Replace every field of a lens; its rolls keep it. with_camera makes it fit that
+    camera: a camera without a mount takes the lens's one."""
+    typed = (_lens_name(name), _text(lens_focal), _text(lens_aperture))
     with transaction(conn):
-        lens = find_lens(conn, label)
-        if lens is None:
-            raise ValueError(str(Storage.VALUE_MISSING).format(value=label))
+        row = conn.execute(
+            "SELECT l.name, l.focal, l.aperture, l.key, m.name FROM lenses l "
+            "LEFT JOIN mounts m ON m.id = l.mount_id WHERE l.id = ?",
+            (lens,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(str(Storage.VALUE_MISSING).format(value=name))
+        *stored, key, current = row
+        # Unchanged details stay: normalize_lenses() may have left them as typed.
+        if list(typed) != stored:
+            typed = (typed[0], focal(typed[1]), aperture(typed[2]))
+            key = dictionaries.key(lens_label(*typed))
+            if conn.execute(
+                "SELECT 1 FROM lenses WHERE key = ? AND id <> ?", (key, lens)
+            ).fetchone():
+                raise ValueError(
+                    str(Storage.EQUIPMENT_EXISTS).format(value=lens_label(*typed))
+                )
+        if with_camera:
+            mount = camera_mount(conn, with_camera, current)
         conn.execute(
-            "UPDATE lenses SET mount_id = ? WHERE id = ?", (_mount(conn, mount), lens)
+            "UPDATE lenses SET name = ?, focal = ?, aperture = ?, key = ?, "
+            "mount_id = ?, macro = ?, comment = ? WHERE id = ?",
+            (*typed, key, _mount(conn, mount), int(macro), _text(comment), lens),
+        )
+
+
+def normalize_lenses(conn: sqlite3.Connection) -> None:
+    """Rewrite details typed before they had one form. A lens that would become the same
+    as another one stays as typed: only the user can tell whether they are one lens."""
+    for lens, name, *details in conn.execute(
+        "SELECT id, name, focal, aperture FROM lenses ORDER BY id"
+    ).fetchall():
+        details = focal(details[0]), aperture(details[1])
+        conn.execute(
+            "UPDATE OR IGNORE lenses SET focal = ?, aperture = ?, key = ? WHERE id = ?",
+            (*details, dictionaries.key(lens_label(name, *details)), lens),
         )
 
 
@@ -165,23 +231,6 @@ def camera_mount(
         return conn.execute(
             "SELECT name FROM mounts WHERE id = ?", (mount_id,)
         ).fetchone()[0]
-
-
-def fit_lens(conn: sqlite3.Connection, label: str, camera: str) -> None:
-    """Make a lens fit a camera. A camera without a mount takes the lens's one."""
-    with transaction(conn):
-        lens = find_lens(conn, label)
-        if lens is None:
-            raise ValueError(str(Storage.VALUE_MISSING).format(value=label))
-        current = conn.execute(
-            "SELECT m.name FROM lenses l JOIN mounts m ON m.id = l.mount_id "
-            "WHERE l.id = ?",
-            (lens,),
-        ).fetchone()
-        mount = camera_mount(conn, camera, current and current[0])
-        conn.execute(
-            "UPDATE lenses SET mount_id = ? WHERE id = ?", (_mount(conn, mount), lens)
-        )
 
 
 def share_lenses(conn: sqlite3.Connection, camera: str, other: str) -> None:
@@ -236,9 +285,12 @@ def delete(conn: sqlite3.Connection, kind: str, label: str) -> None:
     """Delete a camera, a lens or an adapter that no roll uses. Its mounts go too once
     nothing else has them: the lists offer every mount, and nobody could remove them."""
     with transaction(conn):
+        where, value = "key = ?", dictionaries.key(label)
+        if kind == "lenses":
+            where, value = "id = ?", find_lens(conn, label)
         row = conn.execute(
-            f"SELECT id, {', '.join(MOUNTS[kind])} FROM {kind} WHERE key = ?",
-            (lens_key(label) if kind == "lenses" else dictionaries.key(label),),
+            f"SELECT id, {', '.join(MOUNTS[kind])} FROM {kind} WHERE {where}",
+            (value,),
         ).fetchone()
         if row is None:
             raise ValueError(str(Storage.VALUE_MISSING).format(value=label))
@@ -280,12 +332,13 @@ def cameras(conn: sqlite3.Connection) -> list[dict]:
 
 def lenses(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        f"SELECT {LABEL}, l.name, l.focal, l.aperture, m.name FROM lenses l "
-        "LEFT JOIN mounts m ON m.id = l.mount_id ORDER BY l.key"
+        f"SELECT l.id, {LABEL}, l.name, l.focal, l.aperture, m.name, l.macro, "
+        "l.comment FROM lenses l LEFT JOIN mounts m ON m.id = l.mount_id ORDER BY l.key"
     )
+    names = ("id", "label", "name", "focal", "aperture", "mount", "macro", "comment")
     return [
-        dict(label=label, name=name, focal=focal, aperture=aperture, mount=mount)
-        for label, name, focal, aperture, mount in rows
+        lens | {"macro": bool(lens["macro"])}
+        for lens in (dict(zip(names, row)) for row in rows)
     ]
 
 
@@ -327,6 +380,13 @@ def _mount(conn, value):
 
 def _text(value):
     return unicodedata.normalize("NFC", str(value or "")).strip() or None
+
+
+def _lens_name(value):
+    name = _required(value)
+    if SEPARATOR.strip() in name:
+        raise ValueError(str(Storage.LENS_NAME_INVALID))
+    return name
 
 
 def _required(value):

@@ -165,10 +165,12 @@ sup {
 .mount:not([hidden]) {
   display: contents; /* its labels sit in the form like the others */
 }
-#camera-about li {
+#camera-about li,
+#lens-about li {
   grid-column: 1 / -1;
 }
-#camera .cards + h3 {
+#camera .cards + h3,
+#lens .cards + h3 {
   margin-top: 56px;
 }
 #equipment .bar:has(h3) {
@@ -254,6 +256,7 @@ sup {
 }
 #equipment .cards a,
 #camera-about a,
+#lens-about a,
 #film-stats a {
   text-decoration: underline;
   text-decoration-color: var(--rule);
@@ -261,6 +264,9 @@ sup {
 }
 #equipment .cards a:hover,
 #camera-about a:hover,
+#lens-about a:hover,
+#camera-lenses a:hover,
+#lens-cameras a:hover,
 #film-stats a:hover {
   color: var(--red);
 }
@@ -272,6 +278,7 @@ sup {
 }
 #equipment .step,
 #camera-about .step,
+#lens-about .step,
 #film-stats .step {
   margin: 0;
   color: var(--grey);

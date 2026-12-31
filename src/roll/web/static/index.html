@@ -100,8 +100,10 @@
       <form id="lens-add" class="gear-add" data-api="lenses" hidden>
         <label>Lens<input name="name" required maxlength="512" placeholder="Helios-44-2" /></label>
         <label>Focal length<input name="focal" maxlength="64" placeholder="58" /></label>
-        <label>Aperture<input name="aperture" maxlength="64" placeholder="2" /></label>
+        <label>Max. aperture<input name="aperture" maxlength="64" placeholder="2" /></label>
+        <label class="check"><input name="macro" type="checkbox" />Macro capability</label>
         <div class="mount" data-label="Fits"></div>
+        <label>Note<input name="comment" placeholder="Optional" maxlength="512" /></label>
         <button class="primary">Add lens</button>
       </form>
       <ul id="lens-list" class="cards"></ul>
@@ -124,6 +126,14 @@
       <ul id="camera-lenses" class="cards"></ul>
       <h3>Rolls <span id="camera-rolls-count"></span></h3>
       <ul id="camera-rolls" class="cards rolls"></ul>
+    </section>
+    <section id="lens" hidden>
+      <div class="bar"><h1 id="lens-name"></h1></div>
+      <ul id="lens-about" class="cards"></ul>
+      <h3>Cameras <span id="lens-cameras-count"></span></h3>
+      <ul id="lens-cameras" class="cards"></ul>
+      <h3>Rolls <span id="lens-rolls-count"></span></h3>
+      <ul id="lens-rolls" class="cards rolls"></ul>
     </section>
     <section id="new-roll" hidden>
       <div class="bar"><h1>Roll without stock</h1></div>

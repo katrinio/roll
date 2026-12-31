@@ -21,13 +21,13 @@ from tests.support import ArchiveCase
 ROLL = "6f1c1f4e-2d4b-4f5e-9a51-2b3c4d5e6f70"
 
 
-def version_2_archive(root: Path) -> Path:
-    """An archive as the previous release left it: schema 2 with a camera and a roll."""
+def old_archive(root: Path, version: int = 2) -> Path:
+    """An archive as an earlier release left it, with a camera and a roll."""
     archive = root / "archive"
     (archive / ".roll").mkdir(parents=True)
     conn = sqlite3.connect(db.db_path(archive))
-    for version, sql in db.migrations()[:2]:
-        conn.executescript(sql + f"\nPRAGMA user_version = {version};")
+    for number, sql in db.migrations()[:version]:
+        conn.executescript(sql + f"\nPRAGMA user_version = {number};")
     conn.executescript(
         f"""
         INSERT INTO films (id, name, key) VALUES (1, 'Portra', 'portra');
@@ -42,11 +42,18 @@ def version_2_archive(root: Path) -> Path:
     return archive
 
 
+def facts(conn) -> list[dict]:
+    """Every lens without its id, which belongs to one database."""
+    return [
+        {k: v for k, v in lens.items() if k != "id"} for lens in equipment.lenses(conn)
+    ]
+
+
 class MigrationTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.archive = version_2_archive(Path(tmp.name))
+        self.archive = old_archive(Path(tmp.name))
 
     def test_upgrade_adds_equipment_and_guesses_nothing(self):
         conn = db.connect(self.archive)
@@ -73,26 +80,84 @@ class MigrationTests(unittest.TestCase):
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
             self.assertNotIn("mounts", tables)
 
+    def test_version_4_normalizes_lenses_and_keeps_their_rolls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = old_archive(Path(tmp), 3)
+            before = [  # name, focal length, aperture, label after the upgrade
+                ("Ricoh", "35-70mm", "f / 3,5 - 4,5", "Ricoh · 35-70mm · f/3.5-4.5"),
+                ("Nikkor", "50mm", "1,4", "Nikkor · 50mm · f/1.4"),
+                ("Zoom", "28–70 mm", None, "Zoom · 28-70mm"),
+                ("Odd", "about 50", "1:2.8", "Odd · about 50 · 1:2.8"),
+                ("Plain", None, None, "Plain"),
+                # One lens after normalization: the second one stays as typed.
+                ("Twin", "50mm", "f/1,8", "Twin · 50mm · f/1,8"),
+                ("Twin", "50mm", "f/1.8", "Twin · 50mm · f/1.8"),
+            ]
+            with sqlite3.connect(db.db_path(archive)) as old:
+                for number, (name, focal, aperture, _) in enumerate(before, 1):
+                    label = equipment.lens_label(name, focal, aperture)
+                    old.execute(
+                        "INSERT INTO lenses (id, name, focal, aperture, key) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (number, name, focal, aperture, dictionaries.key(label)),
+                    )
+                    old.execute("INSERT INTO roll_lenses VALUES (?, ?)", (ROLL, number))
+            old.close()
+            conn = db.connect(archive)
+            self.addCleanup(conn.close)
+            labels = {lens["id"]: lens["label"] for lens in equipment.lenses(conn)}
+            self.assertEqual(labels, {n: row[3] for n, row in enumerate(before, 1)})
+            self.assertEqual(
+                sorted(rolls.get(conn, ROLL).lenses), sorted(labels.values())
+            )
+            for number, label in labels.items():
+                with self.subTest(label=label):
+                    self.assertEqual(equipment.find_lens(conn, label), number)
+            self.assertEqual(
+                {(lens["macro"], lens["comment"]) for lens in equipment.lenses(conn)},
+                {(False, None)},
+            )
+            # The twins stay apart in an export too, and a note needs no new details.
+            equipment.update_lens(conn, 6, "Twin", "50mm", "f/1,8", "M42", comment="A")
+            target = Path(tmp) / "restored"
+            archive_db.create_archive(target)
+            archive_db.import_archive(target, archive_db.export_archive(archive))
+            restored = db.connect(target)
+            self.addCleanup(restored.close)
+            self.assertEqual(facts(restored), facts(conn))
+            self.assertEqual(
+                rolls.get(restored, ROLL).lenses, rolls.get(conn, ROLL).lenses
+            )
+
 
 class LensTests(ArchiveCase):
-    def test_focal_and_aperture_are_normalized_lightly(self):
+    def test_focal_and_aperture_are_normalized(self):
         for typed, expected in [
             ("50", "50mm"),
             ("50 mm", "50mm"),
             ("28 - 70", "28-70mm"),
+            ("35–70 mm", "35-70mm"),
+            ("35mm—70mm", "35-70mm"),
+            ("37,5", "37.5mm"),
             ("about 50", "about 50"),
             ("", None),
         ]:
             with self.subTest(focal=typed):
                 self.assertEqual(equipment.focal(typed), expected)
+                self.assertEqual(equipment.focal(expected), expected)
         for typed, expected in [
             ("1.4", "f/1.4"),
             ("f1.4", "f/1.4"),
             ("F/2", "f/2"),
+            ("1,8", "f/1.8"),
+            ("3,5-4,5", "f/3.5-4.5"),
+            ("f / 3,5 – 4,5", "f/3.5-4.5"),
+            ("f/3.5-f/4.5", "f/3.5-4.5"),
             ("1:2.8", "1:2.8"),
         ]:
             with self.subTest(aperture=typed):
                 self.assertEqual(equipment.aperture(typed), expected)
+                self.assertEqual(equipment.aperture(expected), expected)
 
     def test_a_label_names_one_lens(self):
         lens = equipment.ensure_lens(self.conn, "Helios-44-2", "58", "2", "M42")
@@ -132,10 +197,12 @@ class LensTests(ArchiveCase):
             equipment.ensure_adapter(self.conn, "M42", "m42")
 
     def test_free_text_lenses_go_on_rolls_and_through_an_export(self):
-        for focal, aperture in (("28-70", "3.5-4.5"), ("50", "1,4")):
+        for focal, aperture in (("28-70", "3.5-4.5"), ("about 50", "1:2.8")):
             equipment.ensure_lens(self.conn, "Zoom", focal, aperture)
         labels = [lens["label"] for lens in equipment.lenses(self.conn)]
-        self.assertEqual(labels, ["Zoom · 28-70mm · 3.5-4.5", "Zoom · 50mm · 1,4"])
+        self.assertEqual(
+            labels, ["Zoom · 28-70mm · f/3.5-4.5", "Zoom · about 50 · 1:2.8"]
+        )
         roll = rolls.create(
             self.conn, film="Portra", camera="F3", loaded_at="2025-06-02", lenses=labels
         )
@@ -219,7 +286,9 @@ class TransferTests(ArchiveCase):
         equipment.set_camera(self.conn, "Olympus mju", interchangeable=False)
         dictionaries.ensure(self.conn, "cameras", "Pentax KM")  # not set
         dictionaries.ensure(self.conn, "mounts", "Leica M")  # used by nothing
-        equipment.ensure_lens(self.conn, "Nikkor", "50", "1.4", "Nikon F")
+        equipment.ensure_lens(
+            self.conn, "Nikkor", "50", "1.4", "Nikon F", macro=True, comment="Haze"
+        )
         equipment.ensure_lens(self.conn, "Unused")
         equipment.ensure_adapter(self.conn, "M42", "Nikon F", "Fotodiox")
         rolls.create(
@@ -232,7 +301,7 @@ class TransferTests(ArchiveCase):
         conn = self.restore(archive_db.export_archive(self.archive))
         for read in (
             equipment.cameras,
-            equipment.lenses,
+            facts,
             equipment.adapters,
             lambda c: dictionaries.values(c, "mounts"),
             lambda c: [r.lenses for r in rolls.list_all(c)],
@@ -240,12 +309,41 @@ class TransferTests(ArchiveCase):
             with self.subTest(read=read):
                 self.assertEqual(read(conn), read(self.conn))
 
+    def test_a_format_2_export_still_imports(self):
+        for aperture in ("3.5-4.5", "2"):
+            equipment.ensure_lens(self.conn, "Zoom", "28-70", aperture, "M42")
+        rolls.create(
+            self.conn,
+            film="Portra",
+            camera="F3",
+            loaded_at="2025-06-02",
+            lenses=["Zoom · 28-70mm · f/3.5-4.5"],
+        )
+        exported = archive_db.export_archive(self.archive)
+        for path, changes in [
+            (exported / "manifest.toml", [("format = 3", "format = 2")]),
+            # As earlier versions kept a range, and without the field they did not know.
+            (
+                exported / "equipment.toml",
+                [("f/3.5-4.5", "3.5-4.5"), ("macro = false\n", "")],
+            ),
+            (next((exported / "rolls").iterdir()), [("f/3.5-4.5", "3.5-4.5")]),
+        ]:
+            text = path.read_text()
+            for new, old in changes:
+                self.assertIn(new, text)
+                text = text.replace(new, old)
+            path.write_text(text)
+        conn = self.restore(exported)
+        self.assertEqual(facts(conn), facts(self.conn))
+        self.assertEqual(rolls.list_all(conn)[0].lenses, ["Zoom · 28-70mm · f/3.5-4.5"])
+
     def test_a_format_1_export_still_imports(self):
         rolls.create(self.conn, film="Portra", camera="F3", loaded_at="2025-06-02")
         exported = archive_db.export_archive(self.archive)
         (exported / "equipment.toml").unlink()
         manifest = (exported / "manifest.toml").read_text()
-        manifest = manifest.replace("format = 2", "format = 1")
+        manifest = manifest.replace("format = 3", "format = 1")
         manifest = "\n".join(
             line for line in manifest.splitlines() if "equipment." not in line
         )
@@ -311,7 +409,7 @@ class EquipmentWebTests(ArchiveCase):
         self.post("cameras", name="FM2", interchangeable=True, mount="Nikon F")
         self.post("cameras", name="Pentax KM")  # the Load form: lens type not set
         self.post("lenses", name="Takumar", focal="55", aperture="1.8")
-        self.post("lenses/mount", lens="Takumar · 55mm · f/1.8", mount="M42")
+        self.edit("Takumar", focal="55", aperture="1.8", mount="M42")
         status, shelf = self.post("adapters", lens_mount="M42", camera_mount="Nikon F")
         self.assertEqual(status, 200)
         gear = shelf["equipment"]
@@ -345,6 +443,42 @@ class EquipmentWebTests(ArchiveCase):
     def gear(self):
         return self.client.get("/api/stock").json()["equipment"]
 
+    def edit(self, lens, **data):
+        """Save the form of the lens with this name."""
+        ids = {item["name"]: item["id"] for item in self.gear()["lenses"]}
+        return self.post(f"lenses/{ids[lens]}", **{"name": lens} | data)
+
+    def test_an_edited_lens_keeps_its_rolls(self):
+        self.post("lenses", name="Rikoh", focal="35-70", aperture="4", comment="Haze")
+        self.post("lenses", name="Nikkor", focal="50", macro="on")  # a checked box
+        roll = rolls.create(
+            self.conn,
+            film="Portra",
+            camera="FM2",
+            loaded_at="2025-06-02",
+            lenses=["Rikoh · 35-70mm · f/4"],
+        )
+        found = {lens["name"]: lens for lens in self.gear()["lenses"]}
+        self.assertEqual(
+            [(found[n]["macro"], found[n]["comment"]) for n in ("Rikoh", "Nikkor")],
+            [(False, "Haze"), (True, None)],
+        )
+        status, shelf = self.edit(
+            "Rikoh", name="Ricoh", focal="35–70", aperture="3,5-4,5", macro=True
+        )
+        self.assertEqual(status, 200)
+        lens = shelf["equipment"]["lenses"][1]
+        self.assertEqual(lens["label"], "Ricoh · 35-70mm · f/3.5-4.5")
+        self.assertEqual((lens["macro"], lens["comment"]), (True, None))
+        self.assertEqual(rolls.get(self.conn, roll.id).lenses, [lens["label"]])
+
+        before = self.gear()
+        status, body = self.edit("Ricoh", name="nikkor", focal="50 mm")
+        self.assertEqual(status, 400)
+        self.assertIn("nikkor · 50mm", body["detail"])
+        self.assertEqual(self.post("lenses/99", name="Missing")[0], 400)
+        self.assertEqual(self.gear(), before)
+
     def test_linking_by_camera_needs_no_mount_name(self):
         self.post("cameras", name="Nikon FM2")  # lens type not set
         self.post("lenses", name="Nikkor", focal="50", with_camera="Nikon FM2")
@@ -366,9 +500,7 @@ class EquipmentWebTests(ArchiveCase):
         self.post("cameras", name="Pentax KM")
         self.post("lenses", name="Takumar", mount="M42")
         self.post("lenses", name="Nikkor", with_camera="FM2")  # the camera has one
-        self.post(
-            "lenses/mount", lens="Takumar", with_camera="Pentax KM"
-        )  # the lens has one
+        self.edit("Takumar", with_camera="Pentax KM")  # the lens has one
         self.post("cameras", name="F3", with_camera="FM2", new=True)
         mounts = {c["name"]: c["mount"] for c in self.gear()["cameras"]}
         self.assertEqual(
@@ -404,7 +536,8 @@ class EquipmentWebTests(ArchiveCase):
             ("lenses", dict(name="Zuiko", with_camera="Olympus mju")),
             ("lenses", dict(name="nikkor", with_camera="FM2")),  # a duplicate
             ("cameras", dict(name="FM2", with_camera="FM2")),
-            ("lenses/mount", dict(lens="Nikkor", with_camera="Missing")),
+            ("lenses/1", dict(name="Nikkor", with_camera="Missing")),
+            ("lenses/1", dict(name="Nikkor", with_camera="Olympus mju")),
         ]:
             with self.subTest(path=path, data=data):
                 self.assertEqual(self.post(path, **data)[0], 400)
@@ -423,7 +556,7 @@ class EquipmentWebTests(ArchiveCase):
             ("adapters", dict(lens_mount="m42", camera_mount="ef")),
             ("adapters", dict(lens_mount="M42", camera_mount="m42")),
             ("lenses", dict(name="Helios · 44")),
-            ("lenses/mount", dict(lens="Missing", mount="M42")),
+            ("lenses/1", dict(name="Helios · 44")),
         ]:
             with self.subTest(path=path):
                 self.assertEqual(self.post(path, **data)[0], 400)

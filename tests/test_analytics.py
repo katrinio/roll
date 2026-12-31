@@ -341,7 +341,9 @@ class EventTests(AnalyticsCase):
                 [("equipment_added", {"kind": "lens"})],
             ),
             (
-                lambda: self.post("lenses/mount", lens=lens, mount="F"),
+                lambda: self.post(
+                    "lenses/1", name="Helios", focal="58", aperture="2", mount="F"
+                ),
                 [("equipment_edited", {"kind": "lens"})],
             ),
             (
@@ -451,6 +453,7 @@ class EventTests(AnalyticsCase):
             ("sheet_prepared", dict(outcome="ready", format="tiff")),
             ("sheet_prepared", dict(outcome="no_files")),
             ("section_opened", dict(section="camera")),
+            ("section_opened", dict(section="lens")),
             ("archive_searched", dict(tool="search", found=False)),
             ("archive_searched", dict(tool="filter", field="film", found=True)),
         ]
@@ -496,8 +499,15 @@ class PrivacyTests(AnalyticsCase):
             aperture="9.7",
             mount="SECRET-mount",
         )
+        self.post(
+            "lenses/1",
+            name="SECRET-lens-2",
+            focal="4321",
+            aperture="9.7",
+            mount="SECRET-other",
+            comment="SECRET-note",
+        )
         lens = self.client.get("/api/stock").json()["equipment"]["lenses"][0]["label"]
-        self.post("lenses/mount", lens=lens, mount="SECRET-other")
         self.post(
             "adapters",
             lens_mount="SECRET-a",

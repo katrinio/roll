@@ -5,6 +5,7 @@ const archive = $('#archive'),
   fridgeView = $('#fridge'),
   equipmentView = $('#equipment'),
   cameraView = $('#camera'),
+  lensView = $('#lens'),
   newRoll = $('#new-roll');
 const query = $('#query'),
   group = $('#group'),
@@ -15,7 +16,7 @@ let rolls = [],
   remote = false, // rl serve: contact sheets are made in the browser, scans stay local
   analytics = null, // rl serve: ask, on or off; null when there is nothing to ask
   matches = 0, // rolls the archive shows now
-  shelfReady = false, // the camera page says "not found" only once equipment has arrived
+  shelfReady = false, // a camera or lens page says "not found" only once equipment has arrived
   scanSet,
   ticket,
   root,
@@ -108,7 +109,8 @@ function setupFilters() {
     select.add(new Option(label, ''));
     const choices = [...new Set(archived().flatMap((r) => values(r, key)))].sort();
     if (key === 'loaded_at') choices.reverse();
-    for (const value of choices) select.add(new Option(value, value, false, value === previous[key]));
+    for (const value of choices)
+      select.add(new Option(key === 'lenses' ? lensText(value) : value, value, false, value === previous[key]));
     filters.append(select);
   }
 }
@@ -151,6 +153,7 @@ async function loadShelf(data) {
   renderShelf();
   renderEquipment();
   if (!cameraView.hidden) renderCamera();
+  if (!lensView.hidden) renderLens();
 }
 
 // A film typed in a form is a saved one, chosen by its label, or a new one that needs ISO and format.
@@ -189,7 +192,7 @@ const padded = (n) => (n ? String(n).padStart(2, '0') : '');
 const loadedOn = (roll) => (roll.custom_name ? `<time>${esc(roll.loaded_at)}</time>` : '');
 const rollCard = (roll, step) => `<li${roll.sheet ? '' : ' class="pending"'}><a class="card" href="#${roll.id}">
       <div class="card-head"><h2 title="${esc(roll.name)}">${esc(roll.name)}</h2>${loadedOn(roll)}</div>
-      <p class="technical">${[roll.camera, roll.lenses.join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
+      <p class="technical">${[roll.camera, roll.lenses.map(lensText).join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
       ${step ? `<p class="step">${step}</p>` : ''}</a></li>`;
 
 // In the camera: loaded rolls. Not in the archive: rolls out of the camera without a
@@ -314,7 +317,7 @@ function syncLenses(form, chosen = checkedLenses(form)) {
       ? sorted
           .map(
             (lens) =>
-              `<label class="check"><input type="checkbox" value="${esc(lens.label)}"${chosen.includes(lens.label) ? ' checked' : ''}>${esc(lens.label)}${via(lens)?.via ? `<small>through ${esc(via(lens).via)}</small>` : ''}</label>`,
+              `<label class="check"><input type="checkbox" value="${esc(lens.label)}"${chosen.includes(lens.label) ? ' checked' : ''}>${esc(lensText(lens.label))}${via(lens)?.via ? `<small>through ${esc(via(lens).via)}</small>` : ''}</label>`,
           )
           .join('')
       : '<p class="step">No lenses yet. Add them in <a href="#equipment">Equipment</a>.</p>');
@@ -388,10 +391,10 @@ function onDelete(li, kind, name, effect = '') {
   const button = li.querySelector('[data-act="delete"]');
   if (!button) return;
   button.onclick = () => {
-    if (!confirm(`Delete ${name}? ${effect}This cannot be undone.`)) return;
+    if (!confirm(`Delete ${kind === 'lenses' ? lensText(name) : name}? ${effect}This cannot be undone.`)) return;
     run(button, async () => {
       await loadShelf(await api('equipment/delete', { kind, name }));
-      if (!cameraView.hidden) location.replace('#equipment'); // its own page is gone
+      if (equipmentView.hidden) location.replace('#equipment'); // its own page is gone
     });
   };
 }
@@ -419,9 +422,16 @@ function renderEquipment() {
   adapters.forEach((a, i) => onDelete(list.children[i], 'adapters', a.name, 'Lenses will no longer fit cameras through it. '));
 }
 
-// A lens card is titled with the name alone; the rest of the label goes below it.
-const lensFacts = (lens, last) => [lens.focal, lens.aperture, last].filter(Boolean).map(esc).join(' · ');
+// Details are stored in a form that is easy to type, 35-70mm and f/3.5-4.5, and shown as 35–70 mm
+// and f/3.5–4.5. Only for display: saves and filters use the stored label.
+const spec = (part) => part.replace(/^(f\/)?([\d.]+)-([\d.]+)(?=mm$|$)/, '$1$2–$3').replace(/^([\d.–]+)mm$/, '$1 mm');
+const lensText = (label) => label.split(' · ').map((part, i) => (i ? spec(part) : part)).join(' · ');
+// A lens card is titled with the name alone; the details go below it.
+const lensFacts = (lens, fit) =>
+  [spec(lens.focal || ''), spec(lens.aperture || ''), fit, lens.macro && 'Macro'].filter(Boolean).map(esc).join(' · ');
 const cameraLink = (name) => '#camera/' + encodeURIComponent(name);
+const lensTitle = (lens) =>
+  `<h2 title="${esc(lens.name)}"><a href="#lens/${lens.id}">${esc(lens.name)}</a></h2>`; // by id: a link outlives a rename
 
 // Counts cover every roll; the archive link shows only rolls with a contact sheet, as the archive does.
 function renderCameras(cameras) {
@@ -502,7 +512,7 @@ function renderCamera() {
   lenses.innerHTML = fit.length
     ? fit
         .map(
-          ({ lens, via }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(lens.name)}">${esc(lens.name)}</h2></div>
+          ({ lens, via }) => `<li><div class="card"><div class="card-head">${lensTitle(lens)}</div>
       <p class="technical">${lensFacts(lens, via ? 'Through ' + via : lens.mount)}</p></div></li>`,
         )
         .join('')
@@ -515,36 +525,90 @@ function renderCamera() {
     : '<li class="empty">No rolls yet. Load a film into it from the <a href="#fridge">Fridge</a>.</li>';
 }
 
+const shotWith = (lens) => rolls.filter((r) => r.lenses.includes(lens.label));
+function lensMenu(lens) {
+  const count = shotWith(lens).filter((r) => r.sheet).length;
+  const link = `<a href="#" data-lenses="${esc(lens.label)}">${plural(count, 'roll')} in the archive</a>`;
+  return menu(lensText(lens.label), 'Edit lens', count ? link : '');
+}
+
+// #lens/<id>: the lens, the cameras it fits, directly first, and all its rolls. /edit opens its form.
+function renderLens() {
+  const [, id, edit] = location.hash.split('/');
+  const about = $('#lens-about');
+  if (about.querySelector('form:not([hidden])')) return; // a list that arrives late must not wipe what is typed
+  const lens = shelf.equipment.lenses.find((l) => String(l.id) === id);
+  $('#lens-name').textContent = lens ? lens.name : shelfReady ? 'Lens not found' : '';
+  for (const part of lensView.querySelectorAll('.cards, h3')) part.hidden = !lens;
+  if (!lens) return;
+  const own = shotWith(lens);
+  const li = document.createElement('li');
+  li.innerHTML = `<div class="card"><p class="technical">${lensFacts(lens, lens.mount || 'Mount not set')}</p>
+      ${lens.comment ? `<p>${esc(lens.comment)}</p>` : ''}
+      ${lensMenu(lens)}</div>
+      <form hidden>
+        <label>Lens<input name="name" required maxlength="512" value="${esc(lens.name)}"></label>
+        <label>Focal length<input name="focal" maxlength="64" value="${esc(lens.focal || '')}"></label>
+        <label>Max. aperture<input name="aperture" maxlength="64" value="${esc(lens.aperture || '')}"></label>
+        <label class="check"><input name="macro" type="checkbox"${lens.macro ? ' checked' : ''}>Macro capability</label>
+        <div class="mount">${mountField('Fits', lens.mount || '')}</div>
+        <label>Note<input name="comment" maxlength="512" value="${esc(lens.comment || '')}"></label>
+        <button class="primary">Save</button>
+        ${deleteField('lens', own.length)}</form>`;
+  about.replaceChildren(li);
+  filterLinks(about, 'lenses');
+  onDelete(li, 'lenses', lens.label);
+  const form = li.querySelector('form');
+  li.querySelector('[data-act="edit"]').onclick = () => openCardForm(about, li, form);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    run(form.querySelector('.primary'), async () => {
+      const result = await api('lenses/' + lens.id, { ...Object.fromEntries(new FormData(form)), ...mountData(form) });
+      // Rolls and open roll forms name a lens by its label, which may have changed.
+      const { label } = result.equipment.lenses.find((l) => l.id === lens.id);
+      for (const roll of rolls) roll.lenses = roll.lenses.map((l) => (l === lens.label ? label : l));
+      for (const box of document.querySelectorAll('.lenses input')) if (box.value === lens.label) box.value = label;
+      setupFilters();
+      form.hidden = true;
+      if (edit) history.replaceState(null, '', '#lens/' + id);
+      await loadShelf(result);
+    });
+  };
+
+  counter('#lens-cameras-count', lens.fits.length);
+  $('#lens-cameras').innerHTML = lens.fits.length
+    ? [...lens.fits]
+        .sort((a, b) => !!a.via - !!b.via)
+        .map(
+          ({ camera, via }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(camera)}"><a href="${esc(cameraLink(camera))}">${esc(camera)}</a></h2></div>
+      <p class="technical">${esc(via ? 'Through ' + via : lens.mount)}</p></div></li>`,
+        )
+        .join('')
+    : `<li class="empty">${lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit lens to say which cameras it fits.'}</li>`;
+
+  counter('#lens-rolls-count', own.length);
+  $('#lens-rolls').innerHTML = own.length
+    ? own.map((roll) => rollCard(roll, nextStep(roll))).join('')
+    : '<li class="empty">No rolls with this lens yet.</li>';
+  if (edit) openCardForm(about, li, form);
+}
+
 function renderLenses(lenses) {
   const list = $('#lens-list');
   list.replaceChildren();
   if (!lenses.length) list.innerHTML = '<li class="empty">No lenses yet. Choose ＋ Add lens to add one.</li>';
   for (const lens of lenses) {
-    const shot = rolls.filter((r) => r.lenses.includes(lens.label));
-    const own = shot.length,
-      archivedCount = shot.filter((r) => r.sheet).length;
+    const own = shotWith(lens).length;
     const direct = lens.fits.filter((f) => !f.via).map((f) => esc(f.camera));
     const adapted = lens.fits.filter((f) => f.via).map((f) => `${esc(f.camera)} through ${esc(f.via)}`);
     const fits = [...direct, ...adapted].length ? 'Fits ' + [...direct, ...adapted].join(', ') : '';
     const li = document.createElement('li');
-    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(lens.name)}">${esc(lens.name)}</h2>
+    li.innerHTML = `<div class="card"><div class="card-head">${lensTitle(lens)}
         <span class="count${own ? '' : ' none'}" aria-label="${plural(own, 'roll')}">${own}</span></div>
       <p class="technical">${lensFacts(lens, lens.mount || 'Mount not set')}</p>
       <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit lens to say which cameras it fits.')}</p>
-      ${menu(lens.label, 'Edit lens', archivedCount && `<a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a>`)}</div>
-      <form hidden>
-        <div class="mount">${mountField('Fits', lens.mount || '')}</div>
-        <button class="primary">Save</button>
-        ${deleteField('lens', own)}</form>`;
-    onDelete(li, 'lenses', lens.label);
-    const form = li.querySelector('form');
-    li.querySelector('[data-act="edit"]').onclick = () => openCardForm(list, li, form);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      run(form.querySelector('.primary'), async () =>
-        loadShelf(await api('lenses/mount', { lens: lens.label, ...mountData(form) })),
-      );
-    };
+      ${lensMenu(lens)}</div>`;
+    li.querySelector('[data-act="edit"]').onclick = () => (location.hash = `lens/${lens.id}/edit`);
     list.append(li);
   }
   filterLinks(list, 'lenses');
@@ -635,7 +699,7 @@ document.addEventListener(
 function entry(roll) {
   return `<a class="entry" href="#${roll.id}">${sheet(roll)}
     <div class="line"><h2>${esc(roll.name)}</h2>${loadedOn(roll)}</div>
-    <p class="technical">${[roll.camera, roll.lenses.join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
+    <p class="technical">${[roll.camera, roll.lenses.map(lensText).join(', '), roll.film].filter(Boolean).map(esc).join('<b>/</b>')}</p>
     <div class="tags">${roll.keywords.map((t) => `<span>${esc(t)}</span>`).join('')}</div></a>`;
 }
 
@@ -659,7 +723,7 @@ function browse() {
     [...groups]
       .map(
         ([name, items]) =>
-          (name ? `<h3>${esc(name)}</h3>` : '') + `<div class="grid">${items.map(entry).join('')}</div>`,
+          (name ? `<h3>${esc(group.value === 'lenses' ? lensText(name) : name)}</h3>` : '') + `<div class="grid">${items.map(entry).join('')}</div>`,
       )
       .join('') ||
     `<p class="empty">${archived().length ? 'No matching rolls. Try another search or filter.' : rolls.length ? 'No contact sheets yet. Rolls without one are in the <a href="#fridge">Fridge</a>.' : 'Your archive is empty. Add a roll to begin.'}</p>`;
@@ -669,7 +733,7 @@ function showRoll(roll) {
   const metadata = {
     Date: roll.loaded_at,
     Camera: roll.camera,
-    Lenses: roll.lenses.join(', '),
+    Lenses: roll.lenses.map(lensText).join(', '),
     'Film stock': roll.film,
     Status: roll.status,
     Note: roll.comment,
@@ -855,12 +919,13 @@ function route() {
   newRoll.hidden = id !== 'new';
   equipmentView.hidden = id !== 'equipment';
   cameraView.hidden = !id.startsWith('camera/');
+  lensView.hidden = !id.startsWith('lens/');
   detail.hidden = !roll;
   archive.hidden =
-    !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden;
+    !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden || !lensView.hidden;
   $('#add-menu').open = false;
   notify(archive.hidden ? '' : warnings.join(' '));
-  const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : { fridge: id, equipment: id, new: id, add: 'import' }[id];
+  const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : !lensView.hidden ? 'lens' : { fridge: id, equipment: id, new: id, add: 'import' }[id];
   if (section) track('section_opened', { section });
   if (roll) showRoll(roll);
   else if (!fridgeView.hidden) {
@@ -874,6 +939,10 @@ function route() {
     loadShelf().catch((error) => notify(error.message));
   } else if (!cameraView.hidden) {
     renderCamera();
+    loadShelf().catch((error) => notify(error.message));
+  } else if (!lensView.hidden) {
+    $('#lens-about').replaceChildren(); // a form left open belongs to the page before
+    renderLens();
     loadShelf().catch((error) => notify(error.message));
   } else if (!newRoll.hidden) $('#manual').elements.loaded_at.value ||= today();
   else if (!archive.hidden) browse();

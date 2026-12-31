@@ -1,3 +1,4 @@
+import re
 from contextlib import closing
 from pathlib import Path
 
@@ -30,7 +31,7 @@ def search_rolls_by_filters(
     )
     if not query:
         return found
-    words = normalize_text(query).split()
+    words = _searchable(query).split()
     return [
         item
         for item in found
@@ -38,8 +39,13 @@ def search_rolls_by_filters(
     ]
 
 
+def _searchable(text: str) -> str:
+    # Any dash finds a hyphen: the web shows a lens stored as 35-70mm as 35–70 mm.
+    return re.sub(r"[\u2010-\u2015\u2212]", "-", normalize_text(text))
+
+
 def _searchable_text(roll: rolls.Roll) -> str:
-    return normalize_text(
+    return _searchable(
         " ".join(
             [
                 roll.name or "",

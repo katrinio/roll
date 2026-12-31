@@ -95,6 +95,10 @@ def upgrade(conn: sqlite3.Connection, schema: str = "schema") -> None:
                 continue
             for statement in _statements(sql):
                 conn.execute(statement)
+            if (schema, version) == ("schema", 4):
+                from roll.app.workspace.equipment import normalize_lenses
+
+                normalize_lenses(conn)
             conn.execute(f"PRAGMA user_version = {version}")
 
 
