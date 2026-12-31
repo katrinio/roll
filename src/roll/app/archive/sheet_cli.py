@@ -4,8 +4,8 @@ from pathlib import Path
 import typer
 
 from roll.app.archive.sheet_watch import sync_sheets
-from roll.app.archive.sheets import roll_for
-from roll.app.workspace.config import load_config
+from roll.app.workspace.sheets import roll_for
+from roll.app.config import load_config
 from roll.app.workspace.statuses import WITH_SHEET
 from roll.helpers.guards import require_config
 from roll.messages import Msg

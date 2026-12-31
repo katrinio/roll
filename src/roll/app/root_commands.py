@@ -4,7 +4,7 @@ from pathlib import Path
 
 import typer
 
-from roll.app.workspace.config import (
+from roll.app.config import (
     CONFIG_DIR,
     CONFIG_FILE,
     Config,

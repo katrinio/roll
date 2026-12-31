@@ -7,9 +7,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from roll.app.archive import sheets
 from roll.app.archive.sheet_watch import sync_sheets
-from roll.app.workspace import db, rolls
+from roll.app.workspace import db, rolls, sheets
 from roll.filesystem import SHEET_NAME, count_photo_files
 from tests.tiff_fixtures import linear_profile, write_tiff
 

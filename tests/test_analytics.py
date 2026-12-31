@@ -553,7 +553,7 @@ class SaveFailedTests(AnalyticsCase):
         sheet = dict(image=encoded(jpeg()))
         roll = self.post("rolls", **FILM, **loaded).json()["id"]
         full = patch(
-            "roll.app.archive.server_catalog.NamedTemporaryFile",
+            "roll.app.workspace.server_catalog.NamedTemporaryFile",
             side_effect=OSError(28, "No space left on device"),
         )
         locked = patch(
