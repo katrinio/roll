@@ -8,8 +8,8 @@ Track film stock, loaded rolls, and archive metadata.
 rl init ~/Pictures/plenka   # once
 rl stock add                # bought a film → into stock
 rl load                     # loaded the camera → roll created, asks for tags/features
-rl stock process            # or: rl stock failed
-rl scans ~/Desktop/card     # scans are ready → roll folder created, scans copied
+rl stock process            # finished shooting; or: rl stock failed
+rl scans ~/Desktop/card     # scans are ready → copied, contact sheet built, roll archived
 rl search kir balcony       # half a year later — found it
 ```
 
@@ -20,7 +20,7 @@ rl search kir balcony       # half a year later — found it
 | Setup | `rl init`, `rl migrate [--dry-run]`, `rl config`, `rl config lang` |
 | Film stock | `rl stock add`, `rl stock list` |
 | Roll creation | `rl load`, `rl load --manual` |
-| Status update | `rl stock process`, `rl stock failed`, `rl batch process` |
+| Status update | `rl stock process`, `rl stock archive`, `rl stock failed`, `rl stock restore`, `rl batch process` |
 | Metadata | `rl features add`, `rl tags add`, `rl batch` |
 | Scans | `rl scans [PATH]`, `rl sheet`, `rl web` |
 | Find / inspect | `rl search`, `rl scan`, `rl status`, `rl stats [-v]`, `rl vocab` |

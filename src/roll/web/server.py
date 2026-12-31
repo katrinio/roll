@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from roll.app.archive import server_catalog, sheets
 from roll.app.archive.web_rolls import (
+    add_sheet,
     describe,
     edit_roll,
     edit_tags,
@@ -43,6 +44,7 @@ from roll.app.workspace import (
 )
 from roll.app.workspace.db import transaction
 from roll.app.workspace.lock import ArchiveBusy
+from roll.app.workspace.statuses import allowed
 from roll.messages import Storage
 
 
@@ -153,8 +155,13 @@ class RollEdit(BaseModel):
     features_seen: list[str] = []
 
 
-class Status(BaseModel):
+class Failure(BaseModel):
+    failed_comment: str = text("")
+
+
+class Status(Failure):
     status: str = text()
+    expected: str = text()  # the status the user saw
 
 
 class SheetUpload(BaseModel):
@@ -277,9 +284,25 @@ def create_app(root: Path, port: int, settings=None):
             rolls_total=len(rolls.list_all(conn)) + 1,
         )
 
+    def position(item):
+        status, origin = ("failed", "available") if item.failed else ("available", None)
+        return asdict(item) | dict(
+            status=status, failed_from=origin, next=allowed(status, origin)
+        )
+
+    def moved(request, steps, trigger):
+        for old, new in steps:
+            track(
+                request,
+                "roll_lifecycle_transition",
+                from_status=old,
+                to_status=new,
+                trigger=trigger,
+            )
+
     def shelf(conn):
         return dict(
-            stock=[asdict(item) for item in stock.items(conn)],
+            stock=[position(item) for item in stock.items(conn)],
             films=films.items(conn),
             formats=films.FORMATS,
             cameras=dictionaries.values(conn, "cameras"),
@@ -354,8 +377,13 @@ def create_app(root: Path, port: int, settings=None):
         # reason is a fixed code for save_failed: the text of an error may hold user data.
         try:
             response = await call_next(request)
-        except (ArchiveBusy, stock.StockGone, stock.StockChanged) as exc:
-            # Stock conflicts: the page reloads the shelf and asks again.
+        except (
+            ArchiveBusy,
+            stock.StockGone,
+            stock.StockChanged,
+            rolls.StatusChanged,
+        ) as exc:
+            # The page shows the shelf or the roll as it is now and asks again.
             return JSONResponse({"detail": str(exc), "reason": "conflict"}, 409)
         except LookupError:
             return JSONResponse(
@@ -450,8 +478,14 @@ def create_app(root: Path, port: int, settings=None):
     @app.post("/api/rolls/{roll_id}/status")
     def change_status(roll_id: str, body: Status, request: Request, root: Root):
         with connect(root) as conn:
-            roll = rolls.set_status(conn, roll_id, body.status)
-        track(request, "roll_status_changed", to=roll.status, trigger="button")
+            roll = rolls.set_status(
+                conn,
+                roll_id,
+                body.status,
+                expected=body.expected,
+                failed_comment=body.failed_comment,
+            )
+        moved(request, [(body.expected, roll.status)], "button")
         if not remote:
             refresh_sheet(root, roll)
         return view(root, roll)
@@ -565,6 +599,20 @@ def create_app(root: Path, port: int, settings=None):
                 track(request, "stock_edited", fields=fields)
             return shelf(conn)
 
+    @app.post("/api/stock/{item_id}/fail")
+    def fail_stock(item_id: int, body: Failure, request: Request, root: Root):
+        with connect(root) as conn:
+            stock.fail(conn, item_id, body.failed_comment)
+            moved(request, [("available", "failed")], "button")
+            return shelf(conn)
+
+    @app.post("/api/stock/{item_id}/restore")
+    def restore_stock(item_id: int, request: Request, root: Root):
+        with connect(root) as conn:
+            stock.restore(conn, item_id)
+            moved(request, [("failed", "available")], "button")
+            return shelf(conn)
+
     @app.post("/api/stock/{item_id}/load")
     def load(item_id: int, body: Load, request: Request, root: Root):
         with connect(root) as conn:
@@ -627,14 +675,18 @@ def create_app(root: Path, port: int, settings=None):
         @app.post("/api/rolls/{roll_id}/sheet")
         def upload_sheet(roll_id: str, body: SheetUpload, request: Request, root: Root):
             data = base64.b64decode(body.image, validate=True)
+            steps = []
+
+            def finish(conn):
+                roll, passed = rolls.finish(conn, roll_id)
+                steps.extend(passed)
+                return roll
+
             with connect(root) as conn:
-                before = rolls.get(conn, roll_id)
+                rolls.get(conn, roll_id)  # an unknown roll is refused before its file
                 replaced = server_catalog.sheet_file(root, roll_id).is_file()
-                roll = server_catalog.store(
-                    conn, root, data, lambda c: server_catalog.processed(c, roll_id)
-                )
-            if roll.status != before.status:
-                track(request, "roll_status_changed", to=roll.status, trigger="sheet")
+                roll = server_catalog.store(conn, root, data, finish)
+            moved(request, steps, "sheet")
             method = "replace" if replaced else "attach"
             track(request, "contact_sheet_saved", method=method)
             return view(root, roll)
@@ -652,7 +704,7 @@ def create_app(root: Path, port: int, settings=None):
                     root,
                     data,
                     lambda c: rolls.create(
-                        c, status="processed", keywords=tags, **fields
+                        c, status="archived", keywords=tags, **fields
                     ),
                 )
             track(request, "roll_created", method="import", **facts)
@@ -669,17 +721,12 @@ def create_app(root: Path, port: int, settings=None):
     def add_scans(roll_id: str, source: Source):
         with connect(root) as conn:
             scans.attach(conn, root, roll_id, Path(source.path.strip()))
-            roll = rolls.get(conn, roll_id)
-        refresh_sheet(root, roll)
-        return view(root, roll)
+            return add_sheet(conn, root, rolls.get(conn, roll_id))
 
     @app.post("/api/rolls/{roll_id}/sheet")
     def build_sheet(roll_id: str):
         with connect(root) as conn:
-            roll = rolls.get(conn, roll_id)
-        if not refresh_sheet(root, roll):
-            raise ValueError("Unable to build the contact sheet. Check the scans.")
-        return view(root, roll)
+            return add_sheet(conn, root, rolls.get(conn, roll_id))
 
     @app.post("/api/pick")
     def pick():

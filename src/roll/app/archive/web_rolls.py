@@ -6,20 +6,14 @@ from pathlib import Path
 from roll.app.archive import sheets
 from roll.app.workspace import dictionaries, films, rolls, scans
 from roll.app.workspace.db import transaction
-from roll.filesystem import SHEET_NAME
+from roll.app.workspace.statuses import WITH_SHEET, allowed
+from roll.filesystem import SHEET_NAME, contact_sheet
 
 TITLE = {"loaded_at", "film", "camera"}  # what the contact sheet shows
 
 
 def sheet_path(root: Path, roll: rolls.Roll) -> Path | None:
-    """The roll's contact sheet, if it is a regular file in a regular folder."""
-    if not roll.scans_dir:
-        return None
-    folder = root / roll.scans_dir
-    image = folder / SHEET_NAME
-    if folder.is_symlink() or folder.parent.is_symlink() or image.is_symlink():
-        return None
-    return image if image.is_file() else None
+    return contact_sheet(root, roll.scans_dir)
 
 
 def has_scans(root: Path, roll: rolls.Roll) -> bool:
@@ -40,6 +34,9 @@ def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
         custom_name=roll.name or "",
         comment=roll.comment or "",
         status=roll.status,
+        next=allowed(roll.status, roll.failed_from),
+        failed_from=roll.failed_from,
+        failed_comment=roll.failed_comment or "",
         film=roll.film,
         camera=roll.camera,
         loaded_at=roll.loaded_at,
@@ -56,20 +53,35 @@ def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
     )
 
 
-def refresh_sheet(root: Path, roll: rolls.Roll) -> bool:
-    """Build or retitle a processed roll's sheet now, as the CLI startup check would.
+def refresh_sheet(root: Path, roll: rolls.Roll, added: bool = False) -> bool:
+    """Build or retitle a roll's sheet now, as the CLI startup check would.
 
-    False if it failed: the change that led here is already saved."""
-    if roll.status != "processed" or not roll.scans_dir:
+    added: the user has just added scans or asked for the sheet, so a loaded roll gets one
+    too. False unless a complete sheet of these scans is in place; the change that led here
+    is already saved."""
+    wanted = roll.status in WITH_SHEET or (added and roll.status != "failed")
+    if not wanted or not roll.scans_dir:
         return False
     folder, cfg = root / roll.scans_dir, sheets.Settings()
     try:
         state = sheets.inspect(folder, cfg)
         if state and sheets.needs_update(folder, state, force=False):
             sheets.rebuild(folder, state, cfg, lambda *_: None)
+        return sheets.is_current(folder, cfg)
     except (OSError, ValueError, sheets.SnapshotChanged):
         return False
-    return sheet_path(root, roll) is not None
+
+
+def add_sheet(conn, root: Path, roll: rolls.Roll) -> dict:
+    """Build the sheet the user asked for. Only a complete one archives the roll."""
+    if roll.status == "failed":
+        return describe(root, roll)
+    if refresh_sheet(root, roll, added=True):
+        return describe(root, rolls.finish(conn, roll.id)[0])
+    return describe(root, roll) | {
+        "notice": "The scans are saved, but there is no complete contact sheet of them, "
+        "so the status stays as it is. Check the scans."
+    }
 
 
 def edit_tags(conn, roll_id: str, tag: str, remove: bool) -> rolls.Roll:
@@ -143,7 +155,7 @@ def import_roll(conn, root: Path, plan: ImportPlan, fields: dict, tags: list[str
         conn,
         root,
         plan.folder,
-        status="processed",
+        status="archived",
         keywords=[tag for tag in tags if tag.strip()],
         lenses=fields.get("lenses", []),
         **values,

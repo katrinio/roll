@@ -140,6 +140,8 @@ class ConsentTests(AnalyticsCase):
         )
         self.post("stock", **FILM, quantity=2)
         self.post("usage", event="section_opened", section="fridge")
+        item = self.client.get("/api/stock").json()["stock"][0]
+        self.assertEqual(self.post(f"stock/{item['id']}/fail").status_code, 200)
         self.assertEqual(self.sent(), [])
 
     def test_first_consent_is_dated_now_and_not_repeated(self):
@@ -232,7 +234,8 @@ class ConsentTests(AnalyticsCase):
 class ExclusionTests(AnalyticsCase):
     def use_everything(self):
         self.client.get("/api/rolls")
-        self.post("rolls", **FILM, camera="M6", loaded_at="2025-06-02")
+        roll = self.post("rolls", **FILM, camera="M6", loaded_at="2025-06-02").json()
+        self.post(f"rolls/{roll['id']}/status", status="processing", expected="loaded")
         self.post("usage", event="section_opened", section="fridge")
 
     def test_owner_and_test_accounts_send_nothing_even_with_a_stored_consent(self):
@@ -249,7 +252,8 @@ class ExclusionTests(AnalyticsCase):
         self.user("guest", 1, allow=True)  # the same requests of a guest do count
         self.use_everything()
         self.assertEqual(
-            [name for name, _ in self.said()], ["roll_created", "section_opened"]
+            [name for name, _ in self.said()],
+            ["roll_created", "roll_lifecycle_transition", "section_opened"],
         )
 
     def test_without_a_key_or_an_owner_analytics_is_off(self):
@@ -329,8 +333,8 @@ class EventTests(AnalyticsCase):
         user = self.user(allow=True)
         lens = "Helios · 58mm · f/2"
 
-        def stock_id():
-            return self.client.get("/api/stock").json()["stock"][0]["id"]
+        def stock_id(index=0):
+            return self.client.get("/api/stock").json()["stock"][index]["id"]
 
         def roll_id():
             return self.client.get("/api/rolls").json()["rolls"][0]["id"]
@@ -338,6 +342,15 @@ class EventTests(AnalyticsCase):
         def created(method, new_camera, lenses, total):
             facts = dict(new_camera=new_camera, lenses_count=lenses, rolls_total=total)
             return "roll_created", dict(method=method, **facts)
+
+        def move(status, expected, **data):
+            return self.post(
+                f"rolls/{roll_id()}/status", status=status, expected=expected, **data
+            )
+
+        def moved(old, new, trigger="button"):
+            facts = dict(from_status=old, to_status=new, trigger=trigger)
+            return "roll_lifecycle_transition", facts
 
         loaded = dict(loaded_at="2025-06-02")
         sheet = dict(image=encoded(jpeg()))
@@ -387,8 +400,26 @@ class EventTests(AnalyticsCase):
                 [created("stock", False, 0, 1)],
             ),
             (
-                lambda: self.post(f"rolls/{roll_id()}/status", status="failed"),
-                [("roll_status_changed", {"to": "failed", "trigger": "button"})],
+                lambda: move("processing", "loaded"),
+                [moved("loaded", "processing")],
+            ),
+            (
+                lambda: move("failed", "processing", failed_comment="Torn in half"),
+                [moved("processing", "failed")],
+            ),
+            (
+                lambda: move("processing", "failed"),
+                [moved("failed", "processing")],
+            ),
+            (
+                lambda: self.post(
+                    f"stock/{stock_id()}/fail", failed_comment="Torn in half"
+                ),
+                [moved("available", "failed")],
+            ),
+            (
+                lambda: self.post(f"stock/{stock_id(-1)}/restore"),
+                [moved("failed", "available")],
             ),
             (
                 lambda: self.post(
@@ -399,7 +430,8 @@ class EventTests(AnalyticsCase):
             (
                 lambda: self.post(f"rolls/{roll_id()}/sheet", **sheet),
                 [
-                    ("roll_status_changed", {"to": "processed", "trigger": "sheet"}),
+                    moved("loaded", "processing", "sheet"),
+                    moved("processing", "archived", "sheet"),
                     ("contact_sheet_saved", {"method": "attach"}),
                 ],
             ),
@@ -445,12 +477,27 @@ class EventTests(AnalyticsCase):
 
     def test_a_refused_action_reports_nothing(self):
         self.user(allow=True)
+        roll = self.post("rolls", **FILM, camera="M6", loaded_at="2025-06-02").json()
+        self.sent()
         for path, data, status in (
             ("rolls", dict(film="Unknown", camera="M6", loaded_at="2025-06-02"), 400),
             ("rolls", dict(**FILM, camera="M6", loaded_at="yesterday"), 400),
             ("stock", dict(**FILM, quantity=0), 400),
             ("stock/99/load", dict(camera="M6", loaded_at="2025-06-02"), 409),
-            ("rolls/none/status", dict(status="failed"), 404),
+            ("stock/99/fail", dict(failed_comment="Torn"), 409),
+            ("stock/99/restore", {}, 409),
+            ("rolls/none/status", dict(status="failed", expected="loaded"), 404),
+            # A stale page, a repeated click and a move that does not exist.
+            (
+                f"rolls/{roll['id']}/status",
+                dict(status="failed", expected="processing", failed_comment="Torn"),
+                409,
+            ),
+            (
+                f"rolls/{roll['id']}/status",
+                dict(status="archived", expected="loaded"),
+                400,
+            ),
             ("rolls/none/sheet", dict(image=encoded(jpeg())), 404),
             (
                 "import",

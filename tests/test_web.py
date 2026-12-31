@@ -206,7 +206,7 @@ class WebTests(WebCase):
             (roll.id, "Winter", False),
         )
         rolls.update(self.conn, roll.id, camera="Leica M6")
-        rolls.set_status(self.conn, roll.id, "processed")
+        rolls.finish(self.conn, roll.id)
         rolls.add_terms(self.conn, roll.id, "keywords", ["snow"])
         scans.ensure_folder(self.conn, self.root, roll.id)
         scan(self.root / "2024/12-24/01.jpg")
@@ -214,7 +214,7 @@ class WebTests(WebCase):
         shown = self.listed()[0]
         self.assertEqual(
             (shown["camera"], shown["status"], shown["keywords"], shown["sheet"]),
-            ("Leica M6", "processed", ["SNOW"], True),
+            ("Leica M6", "archived", ["SNOW"], True),
         )
         self.assertEqual(self.client.get("/api/sheet/" + roll.id).content, b"jpeg")
 
@@ -371,14 +371,15 @@ class LifecycleWebTests(WebCase):
         ).json()
         self.assertEqual(diff["keywords"], ["BEACH", "CITY", "DUNE", "SNOW"])
         self.assertEqual(diff["features"], ["expired", "push +1"])
-        self.assertEqual(self.post(path, status="processed").status_code, 422)
+        self.assertEqual(self.post(path, status="processing").status_code, 422)
         self.assertEqual(self.post(path, loaded_at="tomorrow").status_code, 400)
 
         with_scans = self.post(path + "/scans", path=str(self.source)).json()
-        self.assertEqual((with_scans["scans"], with_scans["sheet"]), (True, False))
+        self.assertEqual(
+            (with_scans["scans"], with_scans["sheet"], with_scans["status"]),
+            (True, True, "archived"),
+        )
         folder = self.root / "2025/06-02"
-        processed = self.post(path + "/status", status="processed").json()
-        self.assertTrue(processed["sheet"])
         sheet = (folder / "contact-sheet.jpg").read_bytes()
 
         self.post(path, camera="Pentax")  # the title of the existing sheet follows
@@ -387,19 +388,16 @@ class LifecycleWebTests(WebCase):
         self.post(path, comment="Sunny")
         self.assertEqual((folder / "contact-sheet.jpg").read_bytes(), sheet)
 
-        back = self.post(path + "/status", status="loaded").json()
+        back = self.post(
+            path + "/status", status="processing", expected="archived"
+        ).json()
         self.assertEqual(
-            (back["status"], back["scans"], back["sheet"]), ("loaded", True, True)
+            (back["status"], back["scans"], back["sheet"]), ("processing", True, True)
         )
-        self.assertEqual(self.post(path + "/status", status="failed").status_code, 200)
-        self.assertEqual(
-            self.post(path + "/status", status="processed").status_code, 400
-        )
-        self.post(path + "/status", status="loaded")
-        self.post(path + "/status", status="processed")
         (folder / "contact-sheet.jpg").unlink()
         self.assertFalse(self.listed()[0]["sheet"])
-        self.assertTrue(self.post(path + "/sheet").json()["sheet"])
+        built = self.post(path + "/sheet").json()
+        self.assertEqual((built["sheet"], built["status"]), (True, "archived"))
         self.assertEqual(rolls.get(self.conn, roll["id"]).scans_dir, "2025/06-02")
 
 

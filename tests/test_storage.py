@@ -4,8 +4,13 @@ from unittest.mock import patch
 
 from roll.app.archive.batch import batch_rolls
 from roll.app.archive.search import search_rolls_by_filters
-from roll.app.flows.stock_edit import _apply, _choose_roll, _prompt_roll_metadata
-from roll.app.flows.stock_lifecycle import _resolve_stock_choice, _stock_label
+from roll.app.flows.stock_edit import (
+    _apply,
+    _choose_roll,
+    _prompt_roll_metadata,
+    stock_choice_label,
+)
+from roll.app.flows.stock_lifecycle import _resolve_stock_choice
 from roll.app.workspace import rolls, stock
 from tests.support import ArchiveCase
 
@@ -79,7 +84,7 @@ class CliServiceTests(ArchiveCase):
 
         self.assertEqual(updated.film, "Kodak ColorPlus · ISO 200 · 35mm")
         self.assertEqual(updated.camera, "Pentax K1000")
-        self.assertEqual(updated.status, "processed")
+        self.assertEqual(updated.status, "processing")
         self.assertEqual(updated.features, ["expired", "push +1", "redscale"])
         self.assertEqual(updated.keywords, ["BEACH", "FRIENDS", "SUMMER"])
         self.assertEqual(
@@ -94,7 +99,7 @@ class CliServiceTests(ArchiveCase):
         changes = dict(
             film="Other",
             camera=roll.camera,
-            status="processed",  # failed -> processed is not allowed
+            status="archived",  # it failed while loaded
             features=[],
             keywords=["NEW"],
             original_source="slide",
@@ -133,6 +138,8 @@ class CliServiceTests(ArchiveCase):
         expired = next(item for item in items if item.comment)
 
         self.assertIsNone(_resolve_stock_choice(items, "Kodak Gold 200"))
-        self.assertEqual(_resolve_stock_choice(items, _stock_label(expired)), expired)
+        self.assertEqual(
+            _resolve_stock_choice(items, stock_choice_label(expired)), expired
+        )
         self.assertEqual(_resolve_stock_choice(items, "expired"), expired)
         self.assertEqual(_resolve_stock_choice(items, "hp5").film, "Ilford HP5")

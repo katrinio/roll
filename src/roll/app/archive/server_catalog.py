@@ -10,7 +10,6 @@ import io
 import os
 import shutil
 import sqlite3
-import uuid
 from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -20,6 +19,7 @@ from PIL import Image
 from roll.app.archive.web_rolls import sheet_path
 from roll.app.workspace import db, rolls, stock
 from roll.app.workspace.db import transaction
+from roll.filesystem import stored_sheet as sheet_file
 from roll.messages import Storage
 
 MAX_SHEET_BYTES = 15 * 2**20
@@ -29,11 +29,6 @@ PENDING = ".jpg.new"
 
 def folder(root: Path) -> Path:
     return root / ".roll" / "sheets"
-
-
-def sheet_file(root: Path, roll_id: str) -> Path:
-    # A UUID check keeps any request value from naming a path outside the folder.
-    return folder(root) / f"{uuid.UUID(roll_id)}.jpg"
 
 
 def check_jpeg(data: bytes) -> None:
@@ -75,16 +70,6 @@ def store(conn: sqlite3.Connection, root: Path, data: bytes, apply) -> rolls.Rol
     return roll
 
 
-def processed(conn: sqlite3.Connection, roll_id: str) -> rolls.Roll:
-    """A roll gets a sheet once it is developed: a loaded roll becomes processed."""
-    roll = rolls.get(conn, roll_id)
-    return (
-        rolls.set_status(conn, roll_id, "processed")
-        if roll.status == "loaded"
-        else roll
-    )
-
-
 def recover(conn: sqlite3.Connection, root: Path) -> None:
     target_dir = folder(root)
     if not target_dir.is_dir():
@@ -95,7 +80,7 @@ def recover(conn: sqlite3.Connection, root: Path) -> None:
         roll_id = pending.name.removesuffix(PENDING)
         try:
             with transaction(conn):
-                processed(conn, roll_id)
+                rolls.finish(conn, roll_id)
         except (LookupError, ValueError):
             pending.unlink()  # the transaction that named it never committed
             continue

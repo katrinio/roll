@@ -105,6 +105,31 @@ Version 3 adds equipment: mounts, a lens type and a mount for cameras, lenses, a
 
 Version 4 gives lenses a macro mark, off for existing ones, and a note. It also rewrites focal lengths and apertures of existing lenses in one form: `f / 3,5 - 4,5` becomes `f/3.5-4.5`, `28–70` becomes `28-70mm`. Text it does not recognize stays. If a lens would become the same as another one, it stays as typed; nothing is merged. Rolls keep their lenses.
 
+Version 5 replaces the status `processed`, which meant both a roll waiting for its scans and a finished one, with `processing` and `archived`. It needs SQLite 3.35 or newer.
+
+| Before | After |
+|---|---|
+| `processed` with a contact sheet | `archived` |
+| `processed` without one | `processing` |
+| `loaded`, `failed` | the same |
+
+The sheet is `contact-sheet.jpg` in the roll's folder or, on a server, `.roll/sheets/<uuid>.jpg`. UUIDs, tags, features, lenses, folders, sheets, notes and stock stay as they are. For rolls that failed earlier the previous stage stays unknown; nothing is guessed.
+
+### Upgrading to 0.24.0
+
+What stops working or works differently after 0.23:
+
+- `processed` is not a status anymore. `--status processed` and `--set-status processed` in `rl search` and `rl batch` are refused with the list of valid ones. Use `processing` or `archived`.
+- `rl stock process` and `rl batch process` now mean `loaded → processing`. The next step is `rl stock archive`.
+- `rl stock failed` offers rolls of every stage and film from stock, not only loaded rolls, and asks what happened. Press Enter to leave it empty.
+- A failed roll goes back only to the stage it failed at, with `rl stock restore`, not always to `loaded`. `processing` goes back to `loaded`, `archived` to `processing`.
+- `rl scans PATH`, **Add scans** and **Build contact sheet** archive a loaded or processing roll once its sheet is complete. Until now they left a loaded roll loaded.
+- The web archive shows archived rolls, not every roll with a sheet. A processed roll that has scans but no sheet at the moment of the upgrade becomes `processing`: Roll builds its sheet but does not archive it. To archive such rolls together, check them with `rl search --status processing` and run `rl batch --status processing --set-status archived`.
+- `POST /api/rolls/{id}/status` of the web server requires `expected`, the status the page showed. Reload pages left open during the upgrade.
+- `rl status`, `rl stats` and `rl search` print the new statuses. `rl status` also counts available film.
+- `rl export` writes format 4, which earlier versions do not read.
+- An earlier Roll refuses the upgraded database. The copy made before the upgrade is the way back.
+
 ## Scans folders
 
 `rl load` creates a roll without a folder. A folder appears only when you ask for it:
@@ -118,7 +143,7 @@ rl scans ~/Desktop/card   # choose a roll, add the scans from this folder
 - `rl scans PATH` uses only the files directly in `PATH`: JPEG, PNG and TIFF. A folder outside the archive is copied, and the originals stay where they are. A flat folder already inside the archive under `YYYY/` is linked in place.
 - If the roll already has scans, new files are added. A file with the same name and the same content is skipped. A file with the same name and different content stops the command before anything is copied. Nothing is overwritten or deleted.
 - The same set of scans cannot belong to two rolls.
-- For a processed roll the contact sheet is rebuilt right away.
+- `rl scans PATH` builds the contact sheet right away. A complete one archives a loaded or processing roll; otherwise the status stays and Roll says so. A failed roll gets the scans but no sheet.
 
 `rl web` imports one folder the same way: the roll and its folder link are created together.
 
@@ -168,7 +193,7 @@ rl import ~/Desktop/plenka-export
 ```
 
 - `rl backup` is safe while the CLI or `rl web` is running. The copy lives inside the archive, so it does not protect against losing the disk.
-- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. `rl import` reads this format 3 and exports of earlier versions: format 2 has no macro mark or note, format 1 has no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`.
+- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. `rl import` reads this format 4 and exports of earlier versions: format 3 has the status `processed`, format 2 no macro mark or note, format 1 no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`. For formats 1 to 3 copy them **before** `rl import`: a processed roll becomes archived only if its contact sheet is already there.
 - A **full copy** is the only way to keep your scans. Close `rl web` and any running `rl sheet --watch` before you copy the archive folder. Otherwise the copy can catch `roll.db-wal` and `roll.db-shm` in the middle of a write. If you cannot stop them, run `rl backup` first and keep that file with the copy.
 
 A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots `auth.db` and every user's database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).

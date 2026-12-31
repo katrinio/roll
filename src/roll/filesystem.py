@@ -1,6 +1,24 @@
+import uuid
 from pathlib import Path
 
 SHEET_NAME = "contact-sheet.jpg"
+
+
+def contact_sheet(root: Path, scans_dir: str | None) -> Path | None:
+    """The contact sheet of a roll folder, if it is a regular file in a regular folder."""
+    if not scans_dir:
+        return None
+    folder = root / scans_dir
+    image = folder / SHEET_NAME
+    if folder.is_symlink() or folder.parent.is_symlink() or image.is_symlink():
+        return None
+    return image if image.is_file() else None
+
+
+def stored_sheet(root: Path, roll_id: str) -> Path:
+    """Where rl serve keeps the contact sheet of a roll."""
+    # A UUID check keeps any request value from naming a path outside the folder.
+    return root / ".roll" / "sheets" / f"{uuid.UUID(roll_id)}.jpg"
 
 
 def find_roll_folders(archive: Path) -> list[Path]:

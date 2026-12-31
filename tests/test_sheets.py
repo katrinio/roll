@@ -28,7 +28,7 @@ class SheetTests(unittest.TestCase):
         self.out = self.folder / SHEET_NAME
         self.errors = []
 
-    def link(self, folder, status="processed"):
+    def link(self, folder, status="archived"):
         folder.mkdir(parents=True, exist_ok=True)
         return rolls.create(
             self.conn,
@@ -255,12 +255,17 @@ class SheetTests(unittest.TestCase):
         ):
             sheets.thumbnail(path, (480, 320))
 
-    def test_processed_only_and_bad_files(self):
+    def test_later_stages_only_and_bad_files(self):
         self.photo()
-        self.set_status("loaded")
-        self.assertEqual(self.run_sync(), [])
-        self.set_status("processed")
-        self.run_sync()
+        for status in ("loaded", "failed"):
+            self.set_status(status)
+            self.assertEqual(self.run_sync(), [])
+        for status in ("processing", "archived"):
+            with self.subTest(status):
+                self.out.unlink(missing_ok=True)
+                self.set_status(status)
+                self.assertEqual(self.run_sync(), [self.folder])
+                self.assertEqual(rolls.get(self.conn, self.roll).status, status)
         old = self.out.read_bytes()
         (self.folder / "1.jpg").write_bytes(b"truncated")
         self.assertEqual(self.run_sync(), [])

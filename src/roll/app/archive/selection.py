@@ -3,11 +3,30 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import typer
+
+from roll.app.workspace.statuses import VALID_STATUSES
+from roll.messages import Storage
+
 
 def split_csv(value: str | None) -> list[str]:
     if not value:
         return []
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def split_statuses(value: str | None) -> list[str]:
+    """Statuses from the command line. An unknown one, such as processed of earlier
+    versions, is refused: it would silently find nothing."""
+    statuses = [normalize_text(status) for status in split_csv(value)]
+    for status in statuses:
+        if status not in VALID_STATUSES:
+            raise typer.BadParameter(
+                str(Storage.STATUS_INVALID).format(
+                    status=status, valid=", ".join(VALID_STATUSES)
+                )
+            )
+    return statuses
 
 
 def normalize_set(values: list[str] | None) -> set[str]:

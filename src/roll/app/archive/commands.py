@@ -5,10 +5,11 @@ from roll.app.archive.search_output import render_search_results
 from roll.app.archive.stats_output import render_stats_report
 from roll.app.archive.status_output import render_status_report
 from roll.app.diagnostics.doctor_output import render_doctor
+from collections import Counter
 from contextlib import closing
 
-from roll.app.workspace import db, dictionaries, equipment
-from roll.app.archive.selection import split_csv
+from roll.app.workspace import db, dictionaries, equipment, stock
+from roll.app.archive.selection import split_csv, split_statuses
 from roll.filesystem import (
     build_archive_tree,
     count_photo_files,
@@ -56,9 +57,13 @@ def status() -> None:
     unlinked = [folder for folder in roll_folders if folder not in linked]
     without_folder = sum(1 for roll in rolls if not roll.scans_dir)
 
-    render_status_report(
-        archive, roll_folders, unlinked, _count_statuses(rolls), without_folder
-    )
+    # Film in the fridge counts by the piece; failed there is failed too.
+    counts = Counter({"available": 0, **_count_statuses(rolls)})
+    with closing(db.connect(archive)) as conn:
+        for item in stock.items(conn):
+            counts["failed" if item.failed else "available"] += item.quantity
+
+    render_status_report(archive, roll_folders, unlinked, counts, without_folder)
 
 
 def stats(year: str | None, verbose: bool) -> None:
@@ -99,7 +104,7 @@ def search(
         year=year,
         films=split_csv(film),
         cameras=split_csv(camera),
-        statuses=split_csv(status),
+        statuses=split_statuses(status),
         lenses=split_csv(lens),
         query=query,
     )

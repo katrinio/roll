@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from roll.app.archive.search import find_rolls
+from roll.app.workspace.statuses import VALID_STATUSES
 
 
 @dataclass(frozen=True)
@@ -46,8 +47,6 @@ def build_stats_report(archive: Path, year: str | None = None) -> StatsReport:
 
 
 def _count_statuses(rolls) -> Counter[str]:
-    counts = Counter({"loaded": 0, "processed": 0, "failed": 0})
-    for roll in rolls:
-        if roll.status in counts:
-            counts[roll.status] += 1
+    counts = Counter(dict.fromkeys(VALID_STATUSES, 0))
+    counts.update(roll.status for roll in rolls)
     return counts

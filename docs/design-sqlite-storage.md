@@ -1,6 +1,6 @@
 # Design: SQLite storage
 
-Status: PR 1 implemented (data layer, migration, CLI and web parity). PR 2 (full roll lifecycle in the web) is planned. User guide: [storage.md](storage.md). Replaces TOML metadata with one SQLite database per archive. Scans and contact sheets stay files.
+Status: PR 1 implemented (data layer, migration, CLI and web parity). PR 2 (full roll lifecycle in the web) is planned. User guide: [storage.md](storage.md). Schema 5 later replaced `processed` with `processing` and `archived`: [architecture.md](architecture.md#lifecycle) describes the current lifecycle. Replaces TOML metadata with one SQLite database per archive. Scans and contact sheets stay files.
 
 ## Scope
 

@@ -9,18 +9,16 @@ from datetime import date
 
 from roll.app.workspace import dictionaries, equipment, films, stock
 from roll.app.workspace.db import now, transaction
-from roll.app.workspace.statuses import VALID_STATUSES
+from roll.app.workspace.statuses import STAGES, VALID_STATUSES, allowed
 from roll.messages import Storage
 
-# Back to loaded is an explicit correction: scans, sheet and stock stay as they are.
-TRANSITIONS = {
-    "loaded": {"processed", "failed"},
-    "processed": {"loaded"},
-    "failed": {"loaded"},
-}
 OPTIONAL = ("name", "comment")
 DEFAULT_UNKNOWN = ("original_source", "digital_copy", "original_status")
 TERMS = {kind: dictionaries.REFERENCES[kind][0] for kind in ("keywords", "features")}
+
+
+class StatusChanged(ValueError):
+    """The status changed since it was shown."""
 
 
 @dataclass(frozen=True)
@@ -39,6 +37,8 @@ class Roll:
     extra: str
     created_at: str
     updated_at: str
+    failed_from: str | None  # None on a failed roll: not known
+    failed_comment: str | None
     keywords: list[str]
     features: list[str]
     lenses: list[str]  # labels, see equipment.LABEL
@@ -46,7 +46,8 @@ class Roll:
 
 SELECT = (
     f"SELECT r.id, r.name, r.status, {films.LABEL}, c.name, r.loaded_at, r.comment, r.scans_dir, "
-    "r.original_source, r.digital_copy, r.original_status, r.extra, r.created_at, r.updated_at "
+    "r.original_source, r.digital_copy, r.original_status, r.extra, r.created_at, r.updated_at, "
+    "r.failed_from, r.failed_comment "
     "FROM rolls r JOIN films f ON f.id = r.film_id JOIN cameras c ON c.id = r.camera_id"
 )
 KNOWN_FIELDS = {field.name for field in fields(Roll)} | {"film", "camera"}
@@ -67,11 +68,17 @@ def create(
     roll_id: str | None = None,
     created_at: str | None = None,
     updated_at: str | None = None,
+    failed_from: str | None = None,
+    failed_comment: str | None = None,
     **text: str | None,
 ) -> Roll:
     """Insert a roll. Migration and import pass roll_id, timestamps and extra."""
     if status not in VALID_STATUSES:
-        raise ValueError(str(Storage.STATUS_INVALID).format(status=status))
+        raise ValueError(
+            str(Storage.STATUS_INVALID).format(
+                status=status, valid=", ".join(VALID_STATUSES)
+            )
+        )
     texts = [
         _text(field, text.pop(field, None)) for field in OPTIONAL + DEFAULT_UNKNOWN
     ]
@@ -82,8 +89,9 @@ def create(
     with transaction(conn):
         conn.execute(
             "INSERT INTO rolls (id, status, film_id, camera_id, loaded_at, scans_dir, extra, "
-            "created_at, updated_at, name, comment, original_source, digital_copy, "
-            "original_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_at, updated_at, failed_from, failed_comment, name, comment, "
+            "original_source, digital_copy, original_status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 roll_id,
                 status,
@@ -94,6 +102,8 @@ def create(
                 _extra(extra),
                 created_at,
                 updated_at or created_at,
+                failed_from,
+                _text("comment", failed_comment),
                 *texts,
             ),
         )
@@ -168,13 +178,50 @@ def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Rol
         return get(conn, roll_id)
 
 
-def set_status(conn: sqlite3.Connection, roll_id: str, status: str) -> Roll:
+def set_status(
+    conn: sqlite3.Connection,
+    roll_id: str,
+    status: str,
+    *,
+    expected: str | None = None,
+    failed_comment: str | None = None,
+) -> Roll:
+    """Move a roll along the lifecycle. Scans, sheet, note and stock stay as they are.
+
+    expected is the status the user saw. failed_comment says why a roll failed; leaving
+    failed drops it."""
     with transaction(conn):
-        old = get(conn, roll_id).status
-        if status not in TRANSITIONS.get(old, ()):
-            raise ValueError(str(Storage.STATUS_CHANGE).format(old=old, new=status))
-        _touch(conn, roll_id, {"status": status})
+        roll = get(conn, roll_id)
+        if expected is not None and roll.status != expected:
+            raise StatusChanged(
+                str(Storage.STATUS_MEANWHILE).format(status=roll.status)
+            )
+        if status not in allowed(roll.status, roll.failed_from):
+            raise ValueError(
+                str(Storage.STATUS_CHANGE).format(old=roll.status, new=status)
+            )
+        failed = status == "failed"
+        values = {
+            "status": status,
+            "failed_from": roll.status if failed else None,
+            "failed_comment": _text("comment", failed_comment) if failed else None,
+        }
+        _touch(conn, roll_id, values)
         return get(conn, roll_id)
+
+
+def finish(conn: sqlite3.Connection, roll_id: str) -> tuple[Roll, list]:
+    """The user added a contact sheet: go on to archived, stage by stage. Failed stays.
+
+    Returns the roll and the (from, to) pairs it went through."""
+    steps = []
+    with transaction(conn):
+        roll = get(conn, roll_id)
+        while roll.status in STAGES[:-1]:
+            old = roll.status
+            roll = set_status(conn, roll_id, STAGES[STAGES.index(old) + 1])
+            steps.append((old, roll.status))
+        return roll, steps
 
 
 def add_terms(conn: sqlite3.Connection, roll_id: str, kind: str, values) -> Roll:

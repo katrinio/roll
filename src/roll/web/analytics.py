@@ -25,7 +25,7 @@ EVENTS = {
     "film_stocked": {"quantity", "method"},
     "stock_edited": {"fields"},
     "roll_created": {"method", "new_camera", "lenses_count", "rolls_total"},
-    "roll_status_changed": {"to", "trigger"},
+    "roll_lifecycle_transition": {"from_status", "to_status", "trigger"},
     "roll_edited": {"fields", "place"},
     "contact_sheet_saved": {"method"},
     "sheet_prepared": {"outcome", "format"},

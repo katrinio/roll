@@ -26,7 +26,7 @@ The server sends every event, after the change is saved. The browser talks only 
 | `film_stocked` | film added to the fridge | `quantity`; `method`: form, plus_one |
 | `stock_edited` | quantity or note changed | `fields`: names only |
 | `roll_created` | a film loaded, or a sheet imported | `method`: stock, manual, import; `new_camera`; `lenses_count`; `rolls_total` |
-| `roll_status_changed` | status button, or a sheet added to a loaded roll | `to`; `trigger`: button, sheet |
+| `roll_lifecycle_transition` | a film moved from one status to another | `from_status`, `to_status`: available, loaded, processing, archived, failed; `trigger`: button, sheet |
 | `roll_edited` | roll form or tag buttons | `fields`: names only; `place`: form, tags |
 | `sheet_prepared` | the browser has read the scans | `outcome`: ready, no_files, unreadable, too_large; `format`: jpeg, tiff, mixed |
 | `contact_sheet_saved` | sheet stored | `method`: import, attach, replace |
@@ -35,6 +35,10 @@ The server sends every event, after the change is saved. The browser talks only 
 | `archive_searched` | typing stopped for 2 seconds, or a filter or group chosen | `tool`; `field`; `found` |
 
 - An import sends `roll_created` and `contact_sheet_saved`. `too_large` comes at saving, after `ready`, and sends no `save_failed`.
+- `roll_lifecycle_transition` is one step. A sheet added to a loaded roll passes two stages and sends two events, `loaded → processing` and `processing → archived`, both with `trigger` `sheet`. A repeated click, a refused step and an outdated page send nothing. A failed film from stock is `available → failed`, a restored one `failed → available`.
+- Loading a film and importing a roll are **not** transitions: `roll_created` alone counts them. For `available → loaded` count `roll_created` with `method` `stock`; a roll of the method `import` starts as archived.
+- What a user writes about a failed film is never sent, not even whether they wrote anything.
+- Retired in 0.24.0: `roll_status_changed` (`to`: loaded, processed, failed; `trigger`). Its data stays in PostHog and is not comparable with the new event: `processed` covered both processing and archived.
 - The start of a roll is `section_opened`: `load` for `stock`, `new` for `manual`, `import` for `import`.
 - `reason` of `save_failed`: `validation`: input refused; `conflict`: changed or used meanwhile, or another task holds the catalog; `server`: a failing disk, database or server; `browser`: the page could not make the sheet; `network`: no answer. The server names the reason with a fixed code, the text of the error is not sent. A required field left empty is stopped by the browser and not counted.
 - Events of the browser are sent once, without a queue. When the connection is lost, some of them, `network` above all, never reach PostHog, so that count is too low.
@@ -42,7 +46,7 @@ The server sends every event, after the change is saved. The browser talks only 
 - `distinct_id` is `analytics_id`, a random UUID made at the first consent. It is not the user's id.
 - `EVENTS` lists every event and property; the last step before sending drops the rest, including the operating system and Python version the SDK adds. A new property must be added there and to the table.
 - `$geoip_disable` is set on every event, and PostHog sees the address of the server only.
-- Never sent: names, Telegram IDs, films, cameras, lenses, tags, notes, dates of rolls, file names, search text, chosen filter values, addresses of pages, error texts.
+- Never sent: names, Telegram IDs, films, cameras, lenses, tags, notes, comments on failed films, dates of rolls, file names, search text, chosen filter values, addresses of pages, error texts.
 
 The data is pseudonymous, not anonymous: with a few users the times alone can tell who it was. PostHog keeps events for a year on the free plan. The person profile (`analytics_id` and `rolls_total`) has no term: it stays, also after a refusal, until the owner [deletes it](#delete-a-users-data). The consent panel says both.
 
@@ -107,3 +111,21 @@ SELECT person_id, event, min(timestamp) AS first_time FROM events
 WHERE event IN ('analytics_started', 'equipment_added', 'film_stocked', 'roll_created', 'sheet_prepared', 'contact_sheet_saved')
 GROUP BY person_id, event ORDER BY person_id, first_time
 ```
+
+```sql
+-- Film lifecycle: people and times for each step
+SELECT properties.from_status AS from_status, properties.to_status AS to_status, properties.trigger AS trigger,
+       uniq(person_id) AS people, count() AS times
+FROM events WHERE event = 'roll_lifecycle_transition'
+GROUP BY from_status, to_status, trigger ORDER BY times DESC
+```
+
+```sql
+-- Failed and restored films, per person
+SELECT person_id, countIf(properties.to_status = 'failed') AS failed,
+       countIf(properties.from_status = 'failed') AS restored
+FROM events WHERE event = 'roll_lifecycle_transition'
+GROUP BY person_id ORDER BY failed DESC
+```
+
+Charts of `roll_status_changed` end at the release of 0.24.0: add an annotation with its date, and build new ones on `roll_lifecycle_transition`.

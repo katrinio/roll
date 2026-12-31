@@ -8,11 +8,12 @@ from prompt_toolkit import prompt
 from prompt_toolkit.completion import FuzzyCompleter, WordCompleter
 
 from roll.app.archive.batch import batch_rolls
-from roll.app.archive.selection import split_csv
+from roll.app.archive.selection import split_csv, split_statuses
 from roll.app.workspace import db, films, rolls
 from roll.app.workspace.db import transaction
 from roll.app.workspace.dictionaries import Choices
-from roll.app.workspace.statuses import VALID_STATUSES
+from roll.app.workspace.stock import StockItem
+from roll.app.workspace.statuses import allowed
 from roll.helpers.autocomplete import autocomplete_many_prompt
 from roll.helpers.output import echo_lines
 from roll.helpers.guards import require_archive, require_config
@@ -70,6 +71,7 @@ def edit_batch(
     lens: str | None = None,
 ) -> None:
     config = require_config()
+    split_statuses(set_status)
     filters = {
         "year": year,
         "film": film,
@@ -92,7 +94,7 @@ def edit_batch(
         year=year,
         films=split_csv(film),
         cameras=split_csv(camera),
-        statuses=split_csv(status),
+        statuses=split_statuses(status),
         lenses=split_csv(lens),
         status=set_status,
         set_camera=set_camera,
@@ -105,12 +107,25 @@ def roll_choice_label(roll: rolls.Roll) -> str:
     return f"{rolls.label(roll)} ({roll.status})"
 
 
-def _choose_roll(choices: list[rolls.Roll]) -> rolls.Roll:
-    labels = [roll_choice_label(roll) for roll in choices]
+def stock_choice_label(item: StockItem) -> str:
+    # One film can have several positions; the comment and the reason tell them apart.
+    label = f"{item.film} ×{item.quantity}"
+    notes = [text for text in (item.comment, item.failed_comment) if text]
+    return " — ".join([label, *notes])
+
+
+def _choose_roll(choices: list) -> rolls.Roll | StockItem:
+    """One of these rolls, or of the stock positions listed with them."""
+    labels = [
+        stock_choice_label(choice)
+        if isinstance(choice, StockItem)
+        else roll_choice_label(choice)
+        for choice in choices
+    ]
     # Equal labels would hide a roll; the id prefix keeps every choice reachable.
     labels = [
-        f"{label} · {roll.id[:8]}" if labels.count(label) > 1 else label
-        for label, roll in zip(labels, choices, strict=True)
+        f"{label} · {str(choice.id)[:8]}" if labels.count(label) > 1 else label
+        for label, choice in zip(labels, choices, strict=True)
     ]
     selected_label = _prompt_choice(str(Msg.ROLL_EDIT_SELECT), labels)
     return choices[labels.index(selected_label)]
@@ -143,7 +158,11 @@ def _prompt_roll_metadata(conn, roll: rolls.Roll) -> dict:
     camera = _prompt_optional_autocomplete(
         Msg.ROLL_EDIT_CAMERA, Choices(conn, "cameras"), roll.camera
     )
-    status = _prompt_enum(Msg.ROLL_EDIT_STATUS, list(VALID_STATUSES), roll.status)
+    status = _prompt_enum(
+        Msg.ROLL_EDIT_STATUS,
+        [roll.status, *allowed(roll.status, roll.failed_from)],
+        roll.status,
+    )
     features = _prompt_optional_many(
         Msg.ROLL_EDIT_FEATURES, Choices(conn, "features"), roll.features
     )

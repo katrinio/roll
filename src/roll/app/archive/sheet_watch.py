@@ -13,6 +13,7 @@ from roll.app.archive.sheets import (
 )
 from roll.app.archive.search import find_rolls
 from roll.app.workspace.archive_db import state as archive_state
+from roll.app.workspace.statuses import WITH_SHEET
 
 
 def sync_sheets(
@@ -23,6 +24,7 @@ def sync_sheets(
     force=False,
     watch=False,
     startup=False,
+    statuses=WITH_SHEET,
     settings=Settings(),
     debounce=1.0,
     interval=0.5,
@@ -42,7 +44,7 @@ def sync_sheets(
                 linked.update(
                     (archive / roll.scans_dir, roll)
                     for roll in find_rolls(archive)
-                    if roll.scans_dir
+                    if roll.scans_dir and roll.status in statuses
                 )
             except (OSError, ValueError, sqlite3.Error) as error:
                 warn(archive, error)

@@ -85,10 +85,15 @@ class Storage:
         "Нельзя сменить статус {old} на {new}.",
         "Cannot change status from {old} to {new}.",
     )
+    STATUS_MEANWHILE = Message(
+        "storage.status_meanwhile",
+        "Статус этой плёнки уже изменился: сейчас {status}. Проверьте и попробуйте снова.",
+        "This roll changed meanwhile: it is {status} now. Check and try again.",
+    )
     STATUS_INVALID = Message(
         "storage.status_invalid",
-        "Неверный статус: {status}",
-        "Invalid status: {status}",
+        "Неверный статус: {status}. Допустимые: {valid}",
+        "Invalid status: {status}. Use {valid}",
     )
     DATE_INVALID = Message(
         "storage.date_invalid",

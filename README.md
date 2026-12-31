@@ -31,7 +31,7 @@ Use `roll` to:
 
 - keep film stock in one place;
 - record when a film was loaded and into which camera;
-- mark a roll as processed or failed;
+- follow each film from the fridge through the camera and processing to the archive, or mark it failed and say why;
 - add features and tags later, when the memory is still fresh;
 - search the archive by film, camera, lens, status, year, or a short text query;
 - create a scans folder for a roll and keep a contact sheet next to the scans;
@@ -75,13 +75,18 @@ Tap details: [docs/homebrew.md](docs/homebrew.md).
 | — | `rl migrate` | Move an archive from an earlier version to SQLite |
 | `stock` | `rl stock add` | Add film to stock |
 | `stock → loaded` | `rl load` | Load a film into a camera; no folder is created yet |
-| `loaded → processed` | `rl stock process` | Mark the roll as finished |
-| `loaded → failed` | `rl stock failed` | Mark the roll as failed |
-| any | `rl scans [PATH]` | Create the roll's scans folder or add scans to it |
-| `processed` | `rl tags add` | Add keywords and features |
-| `processed` | `rl sheet` | Build contact sheets from scans |
-| `processed` | `rl search` | Search the archive |
-| `processed` | `rl normalize` | Normalize folder names |
+| `loaded → processing` | `rl stock process` | Finish shooting |
+| `loaded`, `processing → archived` | `rl scans PATH` | Add scans; a complete contact sheet archives the roll |
+| `processing → archived` | `rl stock archive` | Archive a roll without a contact sheet |
+| any `→ failed` | `rl stock failed` | Mark a roll or a film from stock as failed |
+| `failed →` the previous one | `rl stock restore` | Undo a failure |
+| any | `rl scans` | Create the roll's scans folder |
+| any | `rl tags add` | Add keywords and features |
+| `processing`, `archived` | `rl sheet` | Build contact sheets from scans |
+| any | `rl search` | Search the archive |
+| any | `rl normalize` | Normalize folder names |
+
+Coming from 0.23 or earlier? `processed` is gone: see [Upgrading to 0.24.0](docs/storage.md#upgrading-to-0240).
 
 Typical use:
 
@@ -122,9 +127,9 @@ Everything lives inside the archive. The application can be removed or reinstall
 
 ## Local archive
 
-Run `rl web` after initializing an archive. Roll opens the default browser on this computer. The archive lists rolls with a contact sheet: search by camera, film or tags, group rolls by year and zoom into a sheet. Tag changes are saved to the archive database at once, and edits made with the CLI show up after a reload.
+Run `rl web` after initializing an archive. Roll opens the default browser on this computer. The archive lists archived rolls: search by camera, film or tags, group rolls by year and zoom into a sheet. Tag changes are saved to the archive database at once, and edits made with the CLI show up after a reload.
 
-A film has a name, a nominal ISO and a format, shown as `Kodak Portra · ISO 400 · 120`. Choose **Fridge** to keep film stock, load a position into a camera, see what is in your cameras, find rolls without a contact sheet and how much of each film you have shot. **Equipment** lists your cameras, lenses and adapters, shows which lenses fit which cameras and adds new ones; a camera's name opens its page with its lenses and rolls, a lens's name its page with its cameras, note and rolls. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
+A film has a name, a nominal ISO and a format, shown as `Kodak Portra · ISO 400 · 120`. Choose **Fridge** to keep film stock, load a position into a camera, see what is in your cameras, what is being processed, what failed and how much of each film you have shot. **Equipment** lists your cameras, lenses and adapters, shows which lenses fit which cameras and adds new ones; a camera's name opens its page with its lenses and rolls, a lens's name its page with its cameras, note and rolls. **Add roll** creates a roll without stock or imports a folder of scans. On a roll page, edit its fields, tags and features, change its status, add scans or build a missing contact sheet.
 
 Choose **Add roll → Import scans** to preview one folder of scans. Fill in the metadata and check the preview before confirming. External scans are copied. Original files stay where they are.
 
@@ -138,7 +143,7 @@ Stop the server with Ctrl+C. No internet connection or frontend build is needed.
 
 ## Contact sheets
 
-Add scans to a processed roll with `rl scans PATH`, or copy them into its folder. Archive commands check for missing or outdated sheets on startup. To see updates as you copy files, leave the watcher running in a terminal.
+Add scans to a roll with `rl scans PATH`: once its contact sheet is complete, the roll is archived. You can also copy scans into the folder of a processing or archived roll; its sheet is built, and its status stays as it is. Archive commands check for missing or outdated sheets on startup. To see updates as you copy files, leave the watcher running in a terminal.
 
 ```bash
 rl sheet
