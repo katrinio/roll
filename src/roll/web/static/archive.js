@@ -653,8 +653,7 @@ function showRoll(roll) {
     'Original status': roll.original_status,
     'Digital copy': roll.digital_copy,
   };
-  detail.innerHTML = `${roll.sheet ? '<a class="back" href="#">← Archive</a>' : '<a class="back" href="#fridge">← Fridge</a>'}
-    <div class="line"><h1>${esc(roll.name)}</h1>
+  detail.innerHTML = `<div class="bar"><h1>${esc(roll.name)}</h1>
     ${roll.sheet ? '<div class="zoom"><button aria-label="Zoom out">−</button><span>100%</span><button aria-label="Zoom in">+</button></div>' : ''}</div>
     <div class="viewer" tabindex="0">${sheet(roll)}</div>
     <div class="info"><dl>${Object.entries(metadata)
