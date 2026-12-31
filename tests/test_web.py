@@ -400,6 +400,52 @@ class LifecycleWebTests(WebCase):
         self.assertEqual((built["sheet"], built["status"]), (True, "archived"))
         self.assertEqual(rolls.get(self.conn, roll["id"]).scans_dir, "2025/06-02")
 
+    def test_edit_saves_the_original_and_its_copy(self):
+        roll = rolls.create(self.conn, film="Gold", camera="F3", loaded_at="2025-06-02")
+        saved = dict(
+            original_source="slide", digital_copy="photo", original_status="lost"
+        )
+        self.assertEqual(self.post(f"rolls/{roll.id}", **saved).status_code, 200)
+        shown = self.listed()[0]
+        self.assertEqual({name: shown[name] for name in saved}, saved)
+
+    def test_an_edit_is_saved_completely_or_not_at_all(self):
+        roll = rolls.create(
+            self.conn,
+            film="Gold",
+            camera="F3",
+            loaded_at="2025-06-02",
+            keywords=["city"],
+        )
+        edit = dict(
+            name="Trip",
+            camera="New camera",
+            lenses=["New lens"],
+            keywords=["night"],
+            keywords_seen=["CITY"],
+            features=["push +1"],
+        )
+        path = f"rolls/{roll.id}"
+        before = list(self.conn.iterdump())
+        with self.subTest("a lens is refused after the fields are written"):
+            refused = self.post(path, **{**edit, "lenses": ["New lens", " "]})
+            self.assertEqual(refused.status_code, 400)
+            self.assertEqual(refused.json()["reason"], "validation")
+            self.assertEqual(list(self.conn.iterdump()), before)
+        with self.subTest("the database fails on the last write"):
+            self.conn.execute(
+                "CREATE TRIGGER fail BEFORE INSERT ON roll_features "
+                "BEGIN SELECT RAISE(ABORT, 'disk failed'); END"
+            )
+            failed = self.post(path, **edit)
+            self.conn.execute("DROP TRIGGER fail")
+            self.assertEqual(
+                failed.json(), {"detail": "disk failed", "reason": "server"}
+            )
+            self.assertEqual(list(self.conn.iterdump()), before)
+        self.assertEqual(self.post(path, **edit).status_code, 200)
+        self.assertEqual(self.listed()[0]["features"], ["push +1"])
+
 
 class MigratedWebTests(WebCase):
     def make_archive(self):

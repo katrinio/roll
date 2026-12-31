@@ -5,9 +5,7 @@ from unittest.mock import patch
 from roll.app.archive.batch import batch_rolls
 from roll.app.archive.search import search_rolls_by_filters
 from roll.app.flows.stock_edit import (
-    _apply,
     _choose_roll,
-    _prompt_roll_metadata,
     stock_choice_label,
 )
 from roll.app.flows.stock_lifecycle import _resolve_stock_choice
@@ -56,59 +54,6 @@ class CliServiceTests(ArchiveCase):
         listed = [line for line in seen if "Kodak Gold 200" in line]
         self.assertEqual(len(set(listed)), 2)
         self.assertTrue(any("Kyoto (loaded)" in line for line in seen))
-
-    def test_roll_edit_saves_all_metadata_fields(self) -> None:
-        roll = self.roll(
-            loaded_at="2025-10-19", features=["redscale"], keywords=["FRIENDS"]
-        )
-        prompts = iter(
-            [
-                "Kodak ColorPlus",
-                "200",  # a new film: its ISO and format (1, 35mm)
-                "1",
-                "Pentax K1000",
-                "2",
-                "push +1, expired",
-                "summer, beach",
-                "2",
-                "2",
-                "1",
-            ]
-        )
-        with patch(
-            "roll.app.flows.stock_edit.prompt",
-            side_effect=lambda *a, **k: next(prompts),
-        ):
-            changes = _prompt_roll_metadata(self.conn, roll)
-        updated = _apply(self.conn, roll, changes)
-
-        self.assertEqual(updated.film, "Kodak ColorPlus · ISO 200 · 35mm")
-        self.assertEqual(updated.camera, "Pentax K1000")
-        self.assertEqual(updated.status, "processing")
-        self.assertEqual(updated.features, ["expired", "push +1", "redscale"])
-        self.assertEqual(updated.keywords, ["BEACH", "FRIENDS", "SUMMER"])
-        self.assertEqual(
-            (updated.original_source, updated.digital_copy, updated.original_status),
-            ("slide", "photo", "present"),
-        )
-
-    def test_roll_edit_is_all_or_nothing(self) -> None:
-        roll = rolls.set_status(
-            self.conn, self.roll(loaded_at="2025-10-19").id, "failed"
-        )
-        changes = dict(
-            film="Other",
-            camera=roll.camera,
-            status="archived",  # it failed while loaded
-            features=[],
-            keywords=["NEW"],
-            original_source="slide",
-            digital_copy="unknown",
-            original_status="unknown",
-        )
-        with self.assertRaises(ValueError):
-            _apply(self.conn, roll, changes)
-        self.assertEqual(rolls.get(self.conn, roll.id), roll)
 
     def test_batch_rolls_filters_by_year_and_film(self) -> None:
         first = self.roll(loaded_at="2025-10-19")

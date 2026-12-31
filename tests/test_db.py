@@ -123,6 +123,33 @@ class RollTests(ArchiveCase):
         with self.assertRaises(TypeError):
             rolls.update(self.conn, roll.id, status="processing")
 
+    def test_update_saves_the_original_and_its_copy(self):
+        roll = make_roll(self.conn)
+        saved = dict(
+            original_source="slide", digital_copy="photo", original_status="lost"
+        )
+        rolls.update(self.conn, roll.id, **saved)
+        stored = rolls.get(self.connect(), roll.id)
+        self.assertEqual({name: getattr(stored, name) for name in saved}, saved)
+        cleared = rolls.update(self.conn, roll.id, digital_copy=" ")
+        self.assertEqual(
+            (cleared.original_source, cleared.digital_copy, cleared.original_status),
+            ("slide", "unknown", "lost"),
+        )
+
+    def test_a_refused_update_changes_nothing(self):
+        roll = make_roll(self.conn)
+        before = list(self.conn.iterdump())
+        with self.assertRaises(ValueError):
+            rolls.update(
+                self.conn,
+                roll.id,
+                name="Trip",
+                camera="New camera",  # stored in its dictionary before the date fails
+                loaded_at="2025-02-30",
+            )
+        self.assertEqual(list(self.conn.iterdump()), before)
+
     def test_terms_can_be_added_and_removed(self):
         roll = make_roll(self.conn, keywords=["city"])
         roll = rolls.add_terms(self.conn, roll.id, "keywords", ["night", "CITY"])

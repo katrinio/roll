@@ -164,25 +164,8 @@ class Msg(Headers):
         "Запас пуст. Используй --manual.",
         "Stock is empty. Use --manual.",
     )
-    ROLL_EDIT_HEADER = Message("cli.roll_edit_header", "Редактирование", "Editing")
     ROLL_EDIT_SELECT = Message("cli.roll_edit_select", "Выберите ролл", "Select roll")
-    ROLL_EDIT_AVAILABLE = Message(
-        "cli.roll_edit_available", "Доступные роллы:", "Available rolls:"
-    )
-    ROLL_EDIT_FILM = Message("cli.roll_edit_film", "Пленка", "Film")
-    ROLL_EDIT_CAMERA = Message("cli.roll_edit_camera", "Камера", "Camera")
     ROLL_EDIT_STATUS = Message("cli.roll_edit_status", "Статус", "Status")
-    ROLL_EDIT_FEATURES = Message("cli.roll_edit_features", "Особенности", "Features")
-    ROLL_EDIT_KEYWORDS = Message("cli.roll_edit_keywords", "Ключевые слова", "Keywords")
-    ROLL_EDIT_ORIGINAL_SOURCE = Message(
-        "cli.roll_edit_original_source", "Исходник", "Original source"
-    )
-    ROLL_EDIT_DIGITAL_COPY = Message(
-        "cli.roll_edit_digital_copy", "Цифровая копия", "Digital copy"
-    )
-    ROLL_EDIT_ORIGINAL_STATUS = Message(
-        "cli.roll_edit_original_status", "Состояние оригинала", "Original status"
-    )
     ROLL_EDIT_SELECT_HINT = Message(
         "cli.roll_edit_select_hint", "Номер или Enter", "Number or Enter"
     )
