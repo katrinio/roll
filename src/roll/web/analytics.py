@@ -29,6 +29,7 @@ EVENTS = {
     "roll_edited": {"fields", "place"},
     "contact_sheet_saved": {"method"},
     "sheet_prepared": {"outcome", "format"},
+    "save_failed": {"operation", "reason"},
     "section_opened": {"section"},
     "archive_searched": {"tool", "field", "found"},
 }

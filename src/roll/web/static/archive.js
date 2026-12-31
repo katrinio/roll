@@ -39,40 +39,6 @@ const notify = (message) => {
   $('#notice').textContent = message;
 };
 
-async function api(path, data) {
-  const response = await fetch(
-    '/api/' + path,
-    data === undefined
-      ? {}
-      : {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Roll': '1' },
-          body: JSON.stringify(data),
-        },
-  );
-  // rl serve: the session ended or the account was turned off.
-  if (response.status === 401) location.assign('/login');
-  const result = await response.json();
-  if (!response.ok) {
-    const error = Error(typeof result.detail === 'string' ? result.detail : 'Check the submitted fields.');
-    error.status = response.status;
-    throw error;
-  }
-  return result;
-}
-
-// Reports what only the browser sees, and only if the user allowed it. Fixed words, never what
-// was typed or chosen: the server refuses anything else. A failure is nobody's concern.
-function track(event, values) {
-  if (analytics !== 'on') return;
-  fetch('/api/usage', {
-    method: 'POST',
-    keepalive: true,
-    headers: { 'Content-Type': 'application/json', 'X-Roll': '1' },
-    body: JSON.stringify({ event, ...values }),
-  }).catch(() => {});
-}
-
 async function run(button, action) {
   notify('');
   button.disabled = true;
@@ -644,7 +610,10 @@ function renderShelf() {
         <button class="primary">Save</button></form>`;
     const [loadForm, editForm] = li.querySelectorAll('form');
     const open = (form) => openCardForm(list, li, form);
-    li.querySelector('[data-act="load"]').onclick = () => open(loadForm);
+    li.querySelector('[data-act="load"]').onclick = () => {
+      open(loadForm);
+      if (!loadForm.hidden) track('section_opened', { section: 'load' });
+    };
     li.querySelector('[data-act="edit"]').onclick = () => open(editForm);
     li.querySelector('[data-act="restock"]').onclick = (e) =>
       shelfAction(e.target, async () => loadShelf(await api('stock/' + item.id, { restock: 1 })));
@@ -652,12 +621,14 @@ function renderShelf() {
       e.preventDefault();
       shelfAction(loadForm.querySelector('.primary'), async () => {
         const keepNote = loadForm.elements.keep_comment;
-        const roll = await api(`stock/${item.id}/load`, {
-          camera: loadForm.elements.camera.value,
-          loaded_at: loadForm.elements.loaded_at.value,
-          keep_comment: keepNote ? keepNote.checked : true,
-          lenses: checkedLenses(loadForm),
-        });
+        const roll = await saving('stock', () =>
+          api(`stock/${item.id}/load`, {
+            camera: loadForm.elements.camera.value,
+            loaded_at: loadForm.elements.loaded_at.value,
+            keep_comment: keepNote ? keepNote.checked : true,
+            lenses: checkedLenses(loadForm),
+          }),
+        );
         keep(roll);
         await loadShelf();
         location.hash = roll.id;
@@ -853,7 +824,7 @@ function showRoll(roll) {
     e.preventDefault();
     const button = attachForm.querySelector('.primary');
     run(button, async () => {
-      keep(await api(`rolls/${roll.id}/sheet`, { image: await sheetData(attachCanvas) }));
+      keep(await saving('attach', async () => api(`rolls/${roll.id}/sheet`, { image: await sheetData(attachCanvas) })));
       showRoll(rolls.find((r) => r.id === roll.id));
     });
   };
@@ -1003,7 +974,8 @@ $('#manual').onsubmit = (e) => {
   e.preventDefault();
   const form = e.target;
   run(form.querySelector('.primary'), async () => {
-    const roll = keep(await api('rolls', { ...Object.fromEntries(new FormData(form)), lenses: checkedLenses(form) }));
+    const values = { ...Object.fromEntries(new FormData(form)), lenses: checkedLenses(form) };
+    const roll = keep(await saving('manual', () => api('rolls', values)));
     form.reset();
     syncFilm(form);
     syncLenses(form, []);
@@ -1105,9 +1077,11 @@ confirmForm.onsubmit = (e) => {
   e.preventDefault();
   run($('#confirm .primary'), async () => {
     const values = { ...Object.fromEntries(new FormData(confirmForm)), lenses: checkedLenses(confirmForm) };
-    const roll = await api(
-      'import',
-      remote ? { ...values, image: await sheetData(drawSheet(scanSet.thumbs, importTitle())) } : { ticket, ...values },
+    const roll = await saving('import', async () =>
+      api(
+        'import',
+        remote ? { ...values, image: await sheetData(drawSheet(scanSet.thumbs, importTitle())) } : { ticket, ...values },
+      ),
     );
     rolls.unshift(roll);
     rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));

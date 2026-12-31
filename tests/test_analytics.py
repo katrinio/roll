@@ -2,10 +2,12 @@
 
 import gzip
 import json
+import sqlite3
+import subprocess
 import threading
 import time
 import unittest
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
@@ -18,6 +20,7 @@ from roll.web.server import create_app, prepare
 from tests.support import PUBLIC, server_settings, sign_in
 from tests.test_auth import ServerAuthCase
 from tests.test_server import encoded, jpeg
+from tests.test_tiff_decoder import NODE, ROOT, node_available
 
 OWNER, TESTER = 7, 8
 FILM = dict(film="HP5", film_iso=400, film_format="35mm")
@@ -163,6 +166,21 @@ class ConsentTests(AnalyticsCase):
         self.post("stock", **FILM, quantity=1)
         self.assertEqual([name for name, _ in self.said()], ["film_stocked"])
         self.assertEqual(self.stored(user.id).analytics_id, first)
+
+    def test_asking_again_keeps_the_id_and_the_first_consent(self):
+        user = self.user(allow=True)
+        with closing(accounts.connect(self.data)) as conn:
+            conn.execute(
+                "UPDATE users SET analytics_consent = NULL, analytics_consent_at = NULL"
+            )
+        self.assertEqual(self.client.get("/api/rolls").json()["analytics"], "ask")
+        self.post("stock", **FILM, quantity=1)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.post("analytics", allow=True).json(), {"analytics": "on"})
+        self.post("stock", **FILM, quantity=1)
+        events = self.sent()
+        self.assertEqual([e["event"] for e in events], ["film_stocked"])
+        self.assertEqual(events[0]["distinct_id"], user.analytics_id)
 
     def test_an_existing_user_starts_as_in_use(self):
         self.user("new", 1)
@@ -454,6 +472,8 @@ class EventTests(AnalyticsCase):
             ("sheet_prepared", dict(outcome="no_files")),
             ("section_opened", dict(section="camera")),
             ("section_opened", dict(section="lens")),
+            ("section_opened", dict(section="load")),
+            ("save_failed", dict(operation="attach", reason="network")),
             ("archive_searched", dict(tool="search", found=False)),
             ("archive_searched", dict(tool="filter", field="film", found=True)),
         ]
@@ -465,11 +485,116 @@ class EventTests(AnalyticsCase):
             dict(event="section_opened", section="camera/Leica M6"),
             dict(event="section_opened", section="roll", name="Kyoto"),
             dict(event="archive_searched", tool="search", found=True, query="Kir"),
+            dict(event="save_failed", operation="stock", reason="No film HP5"),
+            dict(
+                event="save_failed",
+                operation="stock",
+                reason="server",
+                detail="disk full",
+            ),
             dict(event="archive_searched", tool="filter", field="HP5", found=True),
         ):
             with self.subTest(values):
                 self.assertEqual(self.post("usage", **values).status_code, 422)
         self.assertEqual(self.sent(), [])
+
+
+class SaveFailedTests(AnalyticsCase):
+    def test_the_server_gives_the_reason_as_a_fixed_code(self):
+        self.user()
+        loaded = dict(camera="M6", loaded_at="2025-06-02")
+        sheet = dict(image=encoded(jpeg()))
+        roll = self.post("rolls", **FILM, **loaded).json()["id"]
+        full = patch(
+            "roll.app.archive.server_catalog.NamedTemporaryFile",
+            side_effect=OSError(28, "No space left on device"),
+        )
+        locked = patch(
+            "roll.web.server.rolls.create",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        )
+        wrong = {**loaded, "loaded_at": "yesterday"}
+        for path, data, broken, answer in (
+            ("rolls", {**FILM, **wrong}, None, (400, "validation")),
+            (f"rolls/{roll}/sheet", dict(image="aGk="), None, (400, "validation")),
+            ("import", {**FILM, **loaded, **sheet, "name": "x"}, full, (400, "server")),
+            (f"rolls/{roll}/sheet", sheet, full, (400, "server")),
+            ("rolls", {**FILM, **loaded}, locked, (400, "server")),
+            ("stock/99/load", loaded, None, (409, "conflict")),
+        ):
+            with self.subTest(path=path, answer=answer), broken or nullcontext():
+                response = self.post(path, **data)
+                self.assertEqual(
+                    (response.status_code, response.json()["reason"]), answer
+                )
+
+    @unittest.skipUnless(node_available(), "Node is not installed")
+    def test_the_browser_reports_a_failed_save_once(self):
+        out = subprocess.run(
+            [NODE, "-e", BROWSER, *(str(STATIC / f) for f in ("api.js", "sheet.js"))],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+        def failed(reason):
+            values = dict(event="save_failed", operation="import", reason=reason)
+            return [values]
+
+        self.assertEqual(
+            json.loads(out),
+            {
+                "saved": [],
+                "validation": failed("validation"),
+                "fields": failed("validation"),
+                "server": failed("server"),
+                "crash": failed("server"),
+                "conflict": failed("conflict"),
+                "network": failed("network"),
+                "no canvas": failed("browser"),
+                "too large": [dict(event="sheet_prepared", outcome="too_large")],
+                "analytics off": [],
+            },
+        )
+
+
+STATIC = ROOT / "src" / "roll" / "web" / "static"
+# Runs the page's own scripts with a fake server and canvas, and prints what they reported.
+BROWSER = """
+const vm = require('vm'), fs = require('fs');
+const answer = (status, body) => () => Promise.resolve(new Response(body, { status }));
+const code = (status, reason) => answer(status, JSON.stringify({ detail: 'SECRET', reason }));
+const blob = (size) => ({ toBlob: (done) => done(size && new Blob([new Uint8Array(size)])) });
+const cases = {
+  saved: [answer(200, '{}')],
+  validation: [code(400, 'validation')],
+  fields: [answer(422, '{"detail": []}')],
+  server: [code(400, 'server')],
+  crash: [answer(502, '<html>')],
+  conflict: [code(409, 'conflict')],
+  network: [() => Promise.reject(new TypeError('Failed to fetch'))],
+  'no canvas': [answer(200, '{}'), blob(0)],
+  'too large': [answer(200, '{}'), blob(16 * 2 ** 20)],
+  'analytics off': [code(400, 'server'), blob(1), null],
+};
+(async () => {
+  const reported = {};
+  for (const [name, [server, canvas = blob(1), analytics = 'on']] of Object.entries(cases)) {
+    const sent = (reported[name] = []);
+    const page = vm.createContext({
+      analytics, canvas, URL,
+      document: { currentScript: { src: 'http://roll/sheet.js' } },
+      FileReader: class { readAsDataURL() { this.result = 'data:,eA=='; this.onload(); } },
+      fetch: (url, options) => url === '/api/usage' ? (sent.push(JSON.parse(options.body)), Promise.resolve()) : server(),
+    });
+    for (const file of process.argv.slice(1)) vm.runInContext(fs.readFileSync(file, 'utf8'), page);
+    const save = "saving('import', async () => api('import', { image: await sheetData(canvas) }))";
+    const failed = await vm.runInContext(save, page).then(() => false, () => true);
+    if (failed === (name === 'saved')) throw Error(name + ': the page must still see the error');
+  }
+  console.log(JSON.stringify(reported));
+})();
+"""
 
 
 class PrivacyTests(AnalyticsCase):
@@ -540,6 +665,7 @@ class PrivacyTests(AnalyticsCase):
                              camera="SECRET-camera", tags="SECRET-tag-3")  # fmt: skip
         self.client.get("/api/rolls?q=SECRET-query")
         self.post("usage", event="archive_searched", tool="search", found=True)
+        self.post("usage", event="save_failed", operation="import", reason="server")
 
         self.sdk.flush(5)
         self.assertEqual(
