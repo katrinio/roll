@@ -17,6 +17,7 @@ ROLL = {
     "camera": "Leica M6",
     "keywords": ["CITY"],
     "comment": "Pushed one stop",
+    "lenses": ["Zoom · 35-70mm · f/3.5-4.5"],
 }
 CASES = {
     "leica hp5": True,
@@ -24,6 +25,9 @@ CASES = {
     "  WINT   2024-01 city ": True,
     "pushed leica": True,
     "": True,
+    "zoom 35–70 mm": True,  # as the web shows it
+    "f/3.5–4.5": True,
+    "35-70mm": True,
     "leica portra": False,
 }
 
@@ -43,7 +47,7 @@ class SearchTests(ArchiveCase):
             "const { matchesQuery } = require(script);"
             "console.log(JSON.stringify(JSON.parse(queries).map((q) => matchesQuery(JSON.parse(roll), q))))"
         )
-        roll = {**ROLL, "lenses": [], "features": []}
+        roll = {**ROLL, "features": []}
         out = subprocess.run(
             [NODE, "-e", code, SCRIPT, json.dumps(roll), json.dumps(list(CASES))],
             capture_output=True,

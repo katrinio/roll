@@ -103,6 +103,8 @@ Version 2 gives films an ISO and a format. Existing films keep both empty; nothi
 
 Version 3 adds equipment: mounts, a lens type and a mount for cameras, lenses, adapters and the lenses of a roll. Existing cameras keep the lens type and mount unset and existing rolls have no lenses; nothing is guessed.
 
+Version 4 gives lenses a macro mark, off for existing ones, and a note. It also rewrites focal lengths and apertures of existing lenses in one form: `f / 3,5 - 4,5` becomes `f/3.5-4.5`, `28–70` becomes `28-70mm`. Text it does not recognize stays. If a lens would become the same as another one, it stays as typed; nothing is merged. Rolls keep their lenses.
+
 ## Scans folders
 
 `rl load` creates a roll without a folder. A folder appears only when you ask for it:
@@ -166,7 +168,7 @@ rl import ~/Desktop/plenka-export
 ```
 
 - `rl backup` is safe while the CLI or `rl web` is running. The copy lives inside the archive, so it does not protect against losing the disk.
-- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. `rl import` reads this format 2 and format 1 exports of earlier versions, which have no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`.
+- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. `rl import` reads this format 3 and exports of earlier versions: format 2 has no macro mark or note, format 1 has no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`.
 - A **full copy** is the only way to keep your scans. Close `rl web` and any running `rl sheet --watch` before you copy the archive folder. Otherwise the copy can catch `roll.db-wal` and `roll.db-shm` in the middle of a write. If you cannot stop them, run `rl backup` first and keep that file with the copy.
 
 A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots `auth.db` and every user's database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).

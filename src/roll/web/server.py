@@ -101,18 +101,14 @@ class NewCamera(BaseModel):
     new: bool = False  # the add form: an existing camera is refused, not changed
 
 
-class NewLens(BaseModel):
+class LensForm(BaseModel):
     name: str = text()
     focal: str = text("")
     aperture: str = text("")
     mount: str = text("")
     with_camera: str = text("")  # fits this camera, so no mount name is needed
-
-
-class LensMount(BaseModel):
-    lens: str = text()
-    mount: str = text("")
-    with_camera: str = text("")
+    macro: bool = False  # a checked box sends "on", an unchecked one nothing
+    comment: str = text("")
 
 
 class NewAdapter(BaseModel):
@@ -186,7 +182,7 @@ class SheetPrepared(BaseModel):
 class SectionOpened(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["section_opened"]
-    section: Literal["fridge", "equipment", "camera", "roll", "new", "import"]
+    section: Literal["fridge", "equipment", "camera", "lens", "roll", "new", "import"]
 
 
 class ArchiveSearched(BaseModel):
@@ -476,7 +472,7 @@ def create_app(root: Path, port: int, settings=None):
             return shelf(conn)
 
     @app.post("/api/lenses")
-    def add_lens(body: NewLens, request: Request, root: Root):
+    def add_lens(body: LensForm, request: Request, root: Root):
         with connect(root) as conn:
             # One transaction: a refused duplicate leaves the camera as it was.
             with transaction(conn):
@@ -486,18 +482,32 @@ def create_app(root: Path, port: int, settings=None):
                     else body.mount
                 )
                 equipment.ensure_lens(
-                    conn, body.name, body.focal, body.aperture, mount, new=True
+                    conn,
+                    body.name,
+                    body.focal,
+                    body.aperture,
+                    mount,
+                    macro=body.macro,
+                    comment=body.comment,
+                    new=True,
                 )
             track(request, "equipment_added", kind="lens")
             return shelf(conn)
 
-    @app.post("/api/lenses/mount")
-    def lens_mount(body: LensMount, request: Request, root: Root):
+    @app.post("/api/lenses/{lens_id}")
+    def edit_lens(lens_id: int, body: LensForm, request: Request, root: Root):
         with connect(root) as conn:
-            if body.with_camera:
-                equipment.fit_lens(conn, body.lens, body.with_camera)
-            else:
-                equipment.set_lens_mount(conn, body.lens, body.mount)
+            equipment.update_lens(
+                conn,
+                lens_id,
+                body.name,
+                body.focal,
+                body.aperture,
+                body.mount,
+                with_camera=body.with_camera,
+                macro=body.macro,
+                comment=body.comment,
+            )
             track(request, "equipment_edited", kind="lens")
             return shelf(conn)
 

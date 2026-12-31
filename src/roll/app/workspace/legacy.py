@@ -17,7 +17,8 @@ from roll.filesystem import find_roll_folders
 from roll.messages import Storage
 from roll.version import get_version
 
-FORMAT = 2  # 2 adds equipment.toml and the lenses of a roll
+# 2 adds equipment.toml and the lenses of a roll, 3 the macro and comment of a lens.
+FORMAT = 3
 KINDS = ("films", "cameras", "features", "keywords")
 # equipment.toml; format 1 has none of them.
 EQUIPMENT = ("mounts", "cameras", "lenses", "adapters")
@@ -91,7 +92,7 @@ def read_export(path: Path) -> Source:
     manifest = _load(path / "manifest.toml", "manifest.toml", source)
     if manifest is None:
         return source
-    if manifest.get("format") not in (1, FORMAT):
+    if manifest.get("format") not in range(1, FORMAT + 1):
         source.errors.append(
             str(Storage.FORMAT_UNSUPPORTED).format(format=manifest.get("format"))
         )
@@ -140,6 +141,9 @@ def write(conn: sqlite3.Connection, source: Source) -> None:
             lens.get("focal"),
             lens.get("aperture"),
             lens.get("mount"),
+            macro=lens.get("macro", False),
+            comment=lens.get("comment"),
+            as_typed=True,  # rolls name it as the export does
         )
     for adapter in data["adapters"]:
         equipment.ensure_adapter(
@@ -150,6 +154,7 @@ def write(conn: sqlite3.Connection, source: Source) -> None:
     for record in source.rolls:
         values = dict(record.fields)
         rolls.create(conn, roll_id=values.pop("id", None), **values)
+    equipment.normalize_lenses(conn)
 
 
 def verify(conn: sqlite3.Connection, source: Source) -> list[str]:
@@ -161,6 +166,16 @@ def verify(conn: sqlite3.Connection, source: Source) -> list[str]:
                 what="rolls", expected=len(source.rolls), found=len(stored)
             )
         )
+    # Lens details may be normalized on the way: compare both sides in that form.
+    keys = {}
+    for lens in source.equipment["lenses"]:
+        name, focal, aperture = (lens.get(k) for k in ("name", "focal", "aperture"))
+        label = equipment.lens_label(name, focal, aperture)
+        keys[dictionaries.key(label)] = dictionaries.key(
+            equipment.lens_label(
+                name, equipment.focal(focal), equipment.aperture(aperture)
+            )
+        )
     by_id = {roll.id: roll for roll in stored}
     by_folder = {roll.scans_dir: roll for roll in stored if roll.scans_dir}
     for record in source.rolls:
@@ -170,7 +185,9 @@ def verify(conn: sqlite3.Connection, source: Source) -> list[str]:
             if "id" in values
             else by_folder.get(values["scans_dir"])
         )
-        if roll is None or _comparable(values) != _comparable(roll_fields(roll)):
+        if roll is None or _comparable(values, keys) != _comparable(
+            roll_fields(roll), keys
+        ):
             problems.append(str(Storage.DATA_DIFFERS).format(where=record.where))
 
     expected = Counter()
@@ -286,7 +303,7 @@ def roll_fields(roll: rolls.Roll) -> dict:
     }
 
 
-def _comparable(values: dict) -> dict:
+def _comparable(values: dict, lens_keys: dict[str, str]) -> dict:
     # Both sides of a transfer reduced to what must survive it.
     def keys(kind):
         return sorted(
@@ -303,7 +320,12 @@ def _comparable(values: dict) -> dict:
         "loaded_at": values["loaded_at"],
         "keywords": keys("keywords"),
         "features": keys("features"),
-        "lenses": sorted({equipment.lens_key(v) for v in values.get("lenses", [])}),
+        "lenses": sorted(
+            {
+                lens_keys.get(dictionaries.key(v), equipment.lens_key(v))
+                for v in values.get("lenses", [])
+            }
+        ),
         "name": values.get("name"),
         "comment": values.get("comment"),
         **{name: values.get(name, "unknown") for name in TEXT[2:]},
@@ -447,7 +469,7 @@ def equipment_data(conn: sqlite3.Connection) -> dict[str, list]:
             if camera["interchangeable"] is not None or camera["mount"]
         ],
         "lenses": [
-            {k: v for k, v in lens.items() if k != "label"}
+            {k: v for k, v in lens.items() if k not in ("id", "label")}
             for lens in equipment.lenses(conn)
         ],
         "adapters": equipment.adapters(conn),
@@ -460,6 +482,8 @@ def _equipment_keys(data):
     def fold(kind, name, value):
         if kind == "lenses" and name in ("focal", "aperture"):
             value = getattr(equipment, name)(value)
+        if (kind, name) == ("lenses", "macro"):
+            value = value or None  # format 2 has no macro
         return dictionaries.key(value) if isinstance(value, str) else value
 
     def entry(kind, item):
@@ -477,7 +501,10 @@ def _read_equipment(path, source):
         return
     fields = {
         "cameras": {"name": str, "interchangeable": bool, "mount": str},
-        "lenses": {"name": str, "focal": str, "aperture": str, "mount": str},
+        "lenses": {
+            **dict.fromkeys(("name", "focal", "aperture", "mount", "comment"), str),
+            "macro": bool,
+        },
         "adapters": {"name": str, "lens_mount": str, "camera_mount": str},
     }
     required = {
