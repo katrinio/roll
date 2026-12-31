@@ -419,6 +419,8 @@ function renderEquipment() {
   adapters.forEach((a, i) => onDelete(list.children[i], 'adapters', a.name, 'Lenses will no longer fit cameras through it. '));
 }
 
+// A lens card is titled with the name alone; the rest of the label goes below it.
+const lensFacts = (lens, last) => [lens.focal, lens.aperture, last].filter(Boolean).map(esc).join(' · ');
 const cameraLink = (name) => '#camera/' + encodeURIComponent(name);
 
 // Counts cover every roll; the archive link shows only rolls with a contact sheet, as the archive does.
@@ -500,8 +502,8 @@ function renderCamera() {
   lenses.innerHTML = fit.length
     ? fit
         .map(
-          ({ lens, via }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(lens.label)}">${esc(lens.label)}</h2></div>
-      <p class="technical">${esc(via ? 'Through ' + via : lens.mount)}</p></div></li>`,
+          ({ lens, via }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(lens.name)}">${esc(lens.name)}</h2></div>
+      <p class="technical">${lensFacts(lens, via ? 'Through ' + via : lens.mount)}</p></div></li>`,
         )
         .join('')
     : `<li class="empty">${camera.mount ? 'No lens with this mount or an adapter for it yet.' : 'No lens fits it yet. Choose this camera under Fits when you add or edit a lens in <a href="#equipment">Equipment</a>.'}</li>`;
@@ -525,9 +527,9 @@ function renderLenses(lenses) {
     const adapted = lens.fits.filter((f) => f.via).map((f) => `${esc(f.camera)} through ${esc(f.via)}`);
     const fits = [...direct, ...adapted].length ? 'Fits ' + [...direct, ...adapted].join(', ') : '';
     const li = document.createElement('li');
-    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(lens.label)}">${esc(lens.label)}</h2>
+    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(lens.name)}">${esc(lens.name)}</h2>
         <span class="count${own ? '' : ' none'}" aria-label="${plural(own, 'roll')}">${own}</span></div>
-      <p class="technical">${lens.mount ? esc(lens.mount) : 'Mount not set'}</p>
+      <p class="technical">${lensFacts(lens, lens.mount || 'Mount not set')}</p>
       <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit lens to say which cameras it fits.')}</p>
       ${menu(lens.label, 'Edit lens', archivedCount && `<a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a>`)}</div>
       <form hidden>
