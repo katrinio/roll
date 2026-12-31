@@ -4,7 +4,9 @@ _language = "en"
 
 
 def set_language(language: str) -> None:
-    """The interface chooses it: the CLI from its config, the web is always English."""
+    """The interface chooses it: the CLI from its config, the web is always English.
+
+    Global for the process: one interface and one language at a time, not one per request."""
     global _language
     _language = language.lower()
 
