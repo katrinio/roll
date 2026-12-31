@@ -123,6 +123,18 @@ class ServerScriptTests(unittest.TestCase):
         for path, mode in ((folder, 0o700), (log, 0o600)):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
 
+        # A folder and a log that were already there, open to everyone.
+        old = folder / "20260101T000000Z-old.log"
+        old.touch()
+        old.chmod(0o644)
+        folder.chmod(0o755)
+        self.run_in(str(self.site / "scripts/healthcheck.sh"), ROLL_TAG="next")
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        logs = {
+            log.name[17:]: stat.S_IMODE(log.stat().st_mode) for log in folder.iterdir()
+        }
+        self.assertEqual(logs, dict.fromkeys(("abc.log", "next.log", "old.log"), 0o600))
+
     def test_the_daily_snapshot_deletes_logs_after_two_weeks(self):
         shutil.copy(ROOT / "scripts/backup.sh", self.site / "scripts")
         folder = self.site / ".roll-failed"
