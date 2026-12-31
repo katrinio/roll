@@ -241,8 +241,12 @@ sup {
 .cards form select {
   field-sizing: fixed; /* a long mount label must not widen the card */
 }
-.cards form .primary {
+.cards form .primary,
+.cards form [data-act='delete'] {
   align-self: flex-start;
+}
+.cards form [data-act='delete'] {
+  color: var(--red);
 }
 #stock-add,
 .gear-add {

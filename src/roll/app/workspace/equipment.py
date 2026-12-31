@@ -11,6 +11,13 @@ from roll.messages import Storage
 SEPARATOR = " · "
 # How every list shows a lens: "Helios-44-2 · 58mm · f/2", or only the parts it has.
 LABEL = "l.name || coalesce(' · ' || l.focal, '') || coalesce(' · ' || l.aperture, '')"
+# The mounts of each kind, and where rolls refer to it. Table names come only from here.
+MOUNTS = {
+    "cameras": ("mount_id",),
+    "lenses": ("mount_id",),
+    "adapters": ("lens_mount_id", "camera_mount_id"),
+}
+ROLLS = {"cameras": ("rolls", "camera_id"), "lenses": ("roll_lenses", "lens_id")}
 NUMBER = r"\d+(?:\.\d+)?"
 FOCAL = re.compile(rf"({NUMBER})(?:\s*-\s*({NUMBER}))?\s*(?:mm)?", re.I)
 APERTURE = re.compile(rf"(?:f\s*/?\s*)?({NUMBER})", re.I)
@@ -223,6 +230,37 @@ def ensure_adapter(
             "VALUES (?, ?, ?, ?)",
             (name, dictionaries.key(name), lens_side, camera_side),
         ).lastrowid
+
+
+def delete(conn: sqlite3.Connection, kind: str, label: str) -> None:
+    """Delete a camera, a lens or an adapter that no roll uses. Its mounts go too once
+    nothing else has them: the lists offer every mount, and nobody could remove them."""
+    with transaction(conn):
+        row = conn.execute(
+            f"SELECT id, {', '.join(MOUNTS[kind])} FROM {kind} WHERE key = ?",
+            (lens_key(label) if kind == "lenses" else dictionaries.key(label),),
+        ).fetchone()
+        if row is None:
+            raise ValueError(str(Storage.VALUE_MISSING).format(value=label))
+        item, *mounts = row
+        if kind in ROLLS:
+            table, column = ROLLS[kind]
+            count = conn.execute(
+                f"SELECT count(*) FROM {table} WHERE {column} = ?", (item,)
+            ).fetchone()[0]
+            if count:
+                raise ValueError(
+                    str(Storage.EQUIPMENT_USED).format(value=label, count=count)
+                )
+        conn.execute(f"DELETE FROM {kind} WHERE id = ?", (item,))
+        for mount in mounts:
+            if not any(
+                conn.execute(
+                    f"SELECT 1 FROM {table} WHERE {column} = ?", (mount,)
+                ).fetchone()
+                for table, column in dictionaries.REFERENCES["mounts"]
+            ):
+                conn.execute("DELETE FROM mounts WHERE id = ?", (mount,))
 
 
 def cameras(conn: sqlite3.Connection) -> list[dict]:

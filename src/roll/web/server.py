@@ -121,6 +121,11 @@ class NewAdapter(BaseModel):
     name: str = text("")
 
 
+class DeleteEquipment(BaseModel):
+    kind: Literal["cameras", "lenses", "adapters"]
+    name: str = text()
+
+
 class NewRoll(FilmChoice):
     camera: str = text()
     loaded_at: str = text()
@@ -503,6 +508,12 @@ def create_app(root: Path, port: int, settings=None):
                 conn, body.lens_mount, body.camera_mount, body.name, new=True
             )
             track(request, "equipment_added", kind="adapter")
+            return shelf(conn)
+
+    @app.post("/api/equipment/delete")
+    def delete_equipment(body: DeleteEquipment, root: Root):
+        with connect(root) as conn:
+            equipment.delete(conn, body.kind, body.name)
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}")

@@ -22,6 +22,11 @@ class Storage:
         "{value} уже есть.",
         "{value} already exists.",
     )
+    EQUIPMENT_USED = Message(
+        "storage.equipment_used",
+        "{value} нельзя удалить. Роллов с этим снаряжением: {count}.",
+        "{value} cannot be deleted. Rolls that use it: {count}.",
+    )
     CAMERA_FIXED = Message(
         "storage.camera_fixed",
         "У {camera} несъёмный объектив.",
