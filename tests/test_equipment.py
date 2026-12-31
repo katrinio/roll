@@ -428,6 +428,49 @@ class EquipmentWebTests(ArchiveCase):
             with self.subTest(path=path):
                 self.assertEqual(self.post(path, **data)[0], 400)
 
+    def test_unused_equipment_is_deleted_with_its_own_mounts(self):
+        self.post("cameras", name="FM2", interchangeable=True, mount="Nikon F")
+        self.post("cameras", name="Typo", interchangeable=True, mount="Typo mount")
+        self.post("lenses", name="Zoom", focal="35-70", aperture="3.5-4.5", mount="M42")
+        self.post("adapters", lens_mount="M42", camera_mount="Nikon F")
+        lens = self.gear()["lenses"][0]["label"]
+        for kind, name, mounts in [
+            ("cameras", "Typo", ["M42", "Nikon F"]),
+            ("lenses", lens, ["M42", "Nikon F"]),  # the adapter still has M42
+            ("adapters", "M42 → Nikon F", ["Nikon F"]),  # FM2 still has Nikon F
+        ]:
+            with self.subTest(kind=kind):
+                status, shelf = self.post("equipment/delete", kind=kind, name=name)
+                self.assertEqual(status, 200)
+                self.assertEqual(shelf["equipment"]["mounts"], mounts)
+        gear = self.gear()
+        self.assertEqual([c["name"] for c in gear["cameras"]], ["FM2"])
+        self.assertEqual((gear["lenses"], gear["adapters"]), ([], []))
+
+    def test_used_or_unknown_equipment_is_not_deleted(self):
+        self.post(
+            "rolls",
+            film="Portra",
+            film_iso=400,
+            film_format="35mm",
+            camera="FM2",
+            loaded_at="2025-06-02",
+            lenses=["Nikkor · 50mm"],
+        )
+        before = self.gear()
+        for kind, name in [
+            ("cameras", "FM2"),
+            ("lenses", "Nikkor · 50mm"),
+            ("cameras", "Missing"),
+            ("lenses", "Missing"),
+            ("adapters", "Missing"),
+        ]:
+            with self.subTest(kind=kind, name=name):
+                status, body = self.post("equipment/delete", kind=kind, name=name)
+                self.assertEqual(status, 400)
+                self.assertIn(name, body["detail"])  # not a raw database error
+        self.assertEqual(self.gear(), before)
+
     def test_roll_forms_save_lenses(self):
         _, shelf = self.post(
             "stock", film="Portra", film_iso=400, film_format="35mm", quantity=1

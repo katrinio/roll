@@ -379,9 +379,25 @@ function mountData(form) {
 document.addEventListener('change', (e) => {
   if (e.target.name === 'mount_choice') e.target.form.querySelector('.mount-other').hidden = e.target.value !== 'other';
 });
-const menu = (label, action, step) =>
+// Rolls keep their equipment, so only what no roll uses can go.
+const deleteField = (what, used, link) =>
+  used
+    ? `<p class="step">Used by ${link ? `<a href="${esc(link)}">${plural(used, 'roll')}</a>` : plural(used, 'roll')}, so it cannot be deleted.</p>`
+    : `<button type="button" data-act="delete">Delete ${what}</button>`;
+function onDelete(li, kind, name, effect = '') {
+  const button = li.querySelector('[data-act="delete"]');
+  if (!button) return;
+  button.onclick = () => {
+    if (!confirm(`Delete ${name}? ${effect}This cannot be undone.`)) return;
+    run(button, async () => {
+      await loadShelf(await api('equipment/delete', { kind, name }));
+      if (!cameraView.hidden) location.replace('#equipment'); // its own page is gone
+    });
+  };
+}
+const menu = (label, action, step, act = 'edit') =>
   `<div class="card-actions">${step ? `<p class="step">${step}</p>` : ''}<details class="menu"><summary aria-label="More for ${esc(label)}">•••</summary>
-    <div><button data-act="edit">${action}</button></div></details></div>`;
+    <div><button data-act="${act}">${action}</button></div></details></div>`;
 
 function renderEquipment() {
   const { cameras, lenses, adapters } = shelf.equipment;
@@ -395,10 +411,12 @@ function renderEquipment() {
     ? adapters
         .map(
           (a) => `<li><div class="card"><div class="card-head"><h2 title="${esc(a.name)}">${esc(a.name)}</h2></div>
-      <p class="technical">Lens side ${esc(a.lens_mount)} · camera side ${esc(a.camera_mount)}</p></div></li>`,
+      <p class="technical">Lens side ${esc(a.lens_mount)} · camera side ${esc(a.camera_mount)}</p>
+      ${menu(a.name, 'Delete adapter', '', 'delete')}</div></li>`,
         )
         .join('')
     : '<li class="empty">No adapters yet. Add one when a lens needs it to fit a camera.</li>';
+  adapters.forEach((a, i) => onDelete(list.children[i], 'adapters', a.name, 'Lenses will no longer fit cameras through it. '));
 }
 
 const cameraLink = (name) => '#camera/' + encodeURIComponent(name);
@@ -436,11 +454,13 @@ function cameraCard(camera, list, page = false) {
         <span class="count${own.length ? '' : ' none'}" aria-label="${plural(own.length, 'roll')}">${own.length}</span></div>`}
       <p class="technical">${lens}</p>
       ${page ? '' : `<p class="technical">${last ? `Last: <a href="#${last.id}">${esc(last.name)}</a>${last.name.includes(last.loaded_at) ? '' : ' · ' + esc(last.loaded_at)}` : 'No rolls yet'}</p>`}
-      ${menu(name, 'Edit lens type', step)}</div>
+      ${menu(name, 'Edit camera', step)}</div>
       <form hidden>
         <label class="check"><input name="interchangeable" type="checkbox"${interchangeable ? ' checked' : ''}>Interchangeable lens</label>
         <div class="mount">${mountField('Takes lenses of', mount || '', name)}</div>
-        <button class="primary">Save</button></form>`;
+        <button class="primary">Save</button>
+        ${deleteField('camera', own.length, page ? '' : cameraLink(name))}</form>`;
+  onDelete(li, 'cameras', name);
   const form = li.querySelector('form');
   const save = (button, kind) =>
     run(button, async () =>
@@ -508,11 +528,13 @@ function renderLenses(lenses) {
     li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(lens.label)}">${esc(lens.label)}</h2>
         <span class="count${own ? '' : ' none'}" aria-label="${plural(own, 'roll')}">${own}</span></div>
       <p class="technical">${lens.mount ? esc(lens.mount) : 'Mount not set'}</p>
-      <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit fit to say which cameras it fits.')}</p>
-      ${menu(lens.label, 'Edit fit', archivedCount && `<a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a>`)}</div>
+      <p class="step">${fits || (lens.mount ? 'No camera with this mount or an adapter for it yet.' : 'Choose Edit lens to say which cameras it fits.')}</p>
+      ${menu(lens.label, 'Edit lens', archivedCount && `<a href="#" data-lenses="${esc(lens.label)}">${plural(archivedCount, 'roll')} in the archive</a>`)}</div>
       <form hidden>
         <div class="mount">${mountField('Fits', lens.mount || '')}</div>
-        <button class="primary">Save</button></form>`;
+        <button class="primary">Save</button>
+        ${deleteField('lens', own)}</form>`;
+    onDelete(li, 'lenses', lens.label);
     const form = li.querySelector('form');
     li.querySelector('[data-act="edit"]').onclick = () => openCardForm(list, li, form);
     form.onsubmit = (e) => {
