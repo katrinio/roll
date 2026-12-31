@@ -349,10 +349,11 @@ document.addEventListener('change', (e) => {
   if (e.target.name === 'mount_choice') e.target.form.querySelector('.mount-other').hidden = e.target.value !== 'other';
 });
 // Rolls keep their equipment, so only what no roll uses can go.
-const deleteField = (what, used, link) =>
-  used
+const saveRow = (what, used, link) =>
+  `<div class="actions"><button class="primary">Save</button>${used ? '' : `<button type="button" data-act="delete">Delete ${what}</button>`}</div>` +
+  (used
     ? `<p class="step">Used by ${link ? `<a href="${esc(link)}">${plural(used, 'roll')}</a>` : plural(used, 'roll')}, so it cannot be deleted.</p>`
-    : `<button type="button" data-act="delete">Delete ${what}</button>`;
+    : '');
 function onDelete(li, kind, name, effect = '') {
   const button = li.querySelector('[data-act="delete"]');
   if (!button) return;
@@ -436,8 +437,7 @@ function cameraCard(camera, list, page = false) {
       <form hidden>
         <label class="check"><input name="interchangeable" type="checkbox"${interchangeable ? ' checked' : ''}>Interchangeable lens</label>
         <div class="mount">${mountField('Takes lenses of', mount || '', name)}</div>
-        <button class="primary">Save</button>
-        ${deleteField('camera', own.length, page ? '' : cameraLink(name))}</form>`;
+        ${saveRow('camera', own.length, page ? '' : cameraLink(name))}</form>`;
   onDelete(li, 'cameras', name);
   const form = li.querySelector('form');
   const save = (button, kind) =>
@@ -519,8 +519,7 @@ function renderLens() {
         <label class="check"><input name="macro" type="checkbox"${lens.macro ? ' checked' : ''}>Macro capability</label>
         <div class="mount">${mountField('Fits', lens.mount || '')}</div>
         <label>Note<input name="comment" maxlength="512" value="${esc(lens.comment || '')}"></label>
-        <button class="primary">Save</button>
-        ${deleteField('lens', own.length)}</form>`;
+        ${saveRow('lens', own.length)}</form>`;
   about.replaceChildren(li);
   filterLinks(about, 'lenses');
   onDelete(li, 'lenses', lens.label);
