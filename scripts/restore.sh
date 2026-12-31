@@ -2,6 +2,7 @@
 # Restores a snapshot made by scripts/backup.sh. The current data is moved aside, never deleted.
 # Usage: scripts/restore.sh /srv/backups/roll/<stamp>
 set -euo pipefail
+umask 077 # auth.db names people: only the owner may read the restored data
 cd "$(dirname "$0")/.."
 
 snapshot="${1:?Usage: scripts/restore.sh <snapshot folder>}"
@@ -35,6 +36,7 @@ restore_catalog() {
 }
 
 aside="$data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+chmod 700 "$data" # it keeps this mode when it is set aside
 docker compose stop roll
 mv "$data" "$aside"
 mkdir -p "$data"
