@@ -428,7 +428,7 @@ class CliToWebTests(CliCase):
         self.rl("stock", "process", answers=["1"])  # 2024/12-24, the only loaded roll
 
         shown = {r["name"]: r for r in self.listed(self.web(archive)).values()}
-        self.assertEqual(shown["12-24"]["status"], "processed")
+        self.assertEqual(shown["2024-12-24"]["status"], "processed")
         self.assertEqual(shown["Kyoto"]["keywords"], ["CITY", "NIGHT"])
         self.assertIn(
             'status = "loaded"', (archive / "2024/12-24/roll.toml").read_text()

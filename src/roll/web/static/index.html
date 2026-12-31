@@ -57,7 +57,6 @@
     </section>
     <section id="detail" hidden></section>
     <section id="fridge" hidden>
-      <a href="#" class="back">← Archive</a>
       <div class="bar">
         <h1>Fridge</h1>
         <button id="add-film" aria-expanded="false">＋ Add film</button>
@@ -82,8 +81,7 @@
       <ul id="film-stats" class="cards"></ul>
     </section>
     <section id="equipment" hidden>
-      <a href="#" class="back">← Archive</a>
-      <h1>Equipment</h1>
+      <div class="bar"><h1>Equipment</h1></div>
       <div class="bar">
         <h3>Cameras <span id="cameras-count"></span></h3>
         <button class="add" aria-expanded="false" aria-controls="camera-add">＋ Add camera</button>
@@ -120,8 +118,7 @@
       <ul id="adapter-list" class="cards"></ul>
     </section>
     <section id="camera" hidden>
-      <a href="#equipment" class="back">← Equipment</a>
-      <h1 id="camera-name"></h1>
+      <div class="bar"><h1 id="camera-name"></h1></div>
       <ul id="camera-about" class="cards"></ul>
       <h3 id="camera-lenses-head">Lenses <span id="camera-lenses-count"></span></h3>
       <ul id="camera-lenses" class="cards"></ul>
@@ -129,8 +126,7 @@
       <ul id="camera-rolls" class="cards rolls"></ul>
     </section>
     <section id="new-roll" hidden>
-      <a href="#" class="back">← Archive</a>
-      <h1>Roll without stock</h1>
+      <div class="bar"><h1>Roll without stock</h1></div>
       <p class="lead">Creates a loaded roll. Nothing is taken from the fridge. To use a film from the fridge, choose <a href="#fridge">Load into camera</a> there.</p>
       <form id="manual">
         <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
@@ -146,8 +142,7 @@
     <datalist id="cameras"></datalist>
     <datalist id="mounts"></datalist>
     <section id="importer" hidden>
-      <a href="#" class="back">← Archive</a>
-      <h1>Add roll</h1>
+      <div class="bar"><h1>Add roll</h1></div>
       <form id="source">
         <label>Scan folder<input name="path" placeholder="/path/to/scans" required /></label>
         <button type="button" id="pick">Choose folder…</button>

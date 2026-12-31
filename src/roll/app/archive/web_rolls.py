@@ -1,7 +1,7 @@
 """Web views of rolls and their edits, through the same services as the CLI."""
 
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from roll.app.archive import sheets
 from roll.app.workspace import dictionaries, films, rolls, scans
@@ -34,10 +34,9 @@ def has_scans(root: Path, roll: rolls.Roll) -> bool:
 
 def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
     """stored_sheet comes from rl serve, which never looks into roll folders."""
-    folder_name = PurePosixPath(roll.scans_dir).name if roll.scans_dir else None
     return dict(
         id=roll.id,
-        name=roll.name or folder_name or rolls.label(roll),
+        name=roll.name or roll.loaded_at,
         custom_name=roll.name or "",
         comment=roll.comment or "",
         status=roll.status,

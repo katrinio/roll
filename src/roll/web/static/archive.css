@@ -14,6 +14,9 @@
 [hidden] {
   display: none !important;
 }
+html {
+  scrollbar-gutter: stable; /* short pages without a scrollbar keep the header in place */
+}
 body {
   margin: 0 auto;
   padding: 0 5vw 6rem;
@@ -45,7 +48,6 @@ select {
   cursor: pointer;
 }
 button:hover,
-a.back:hover,
 select:hover,
 .tags button:hover {
   color: var(--ink);
@@ -160,10 +162,6 @@ sup {
 #fridge h3 {
   margin-top: 0;
 }
-#equipment h1,
-#camera h1 {
-  margin-bottom: 40px;
-}
 .mount:not([hidden]) {
   display: contents; /* its labels sit in the form like the others */
 }
@@ -173,13 +171,17 @@ sup {
 #camera .cards + h3 {
   margin-top: 56px;
 }
-#equipment .bar {
+#equipment .bar:has(h3) {
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 26px;
+  margin: 0 0 26px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--rule);
 }
 #equipment .bar h3 {
   margin: 0;
+  padding: 0;
+  border: 0;
 }
 .technical button {
   font: inherit;
@@ -187,8 +189,10 @@ sup {
   text-decoration-color: var(--rule);
   text-underline-offset: 4px;
 }
+.card-actions .step + .menu,
 .card-actions .menu:only-child {
   margin-left: auto;
+  align-self: end;
 }
 #equipment .cards + .bar {
   margin-top: 56px;
@@ -244,11 +248,6 @@ sup {
 .gear-add {
   margin: 0 0 36px;
 }
-/* Two lines each: the lens type, the last roll and the next step often wrap. */
-#camera-list .technical,
-#camera-list .step {
-  min-height: 2lh;
-}
 #equipment .cards a,
 #camera-about a,
 #film-stats a {
@@ -275,14 +274,8 @@ sup {
   font-size: 14px;
 }
 /* The last line stays at the bottom, below fields of any length. */
-.rolls .step,
-#camera-list .step,
-#lens-list .step + .step {
+.rolls .step {
   margin-top: auto;
-}
-#camera-list .card-actions,
-#lens-list .step + .step + .card-actions {
-  margin-top: 0;
 }
 .menu {
   position: relative;
@@ -424,8 +417,9 @@ sup {
   margin-top: 7px;
   letter-spacing: 0;
 }
+/* Every page starts with this row, so its title stays in place from page to page */
 .bar {
-  margin: 46px 0 35px;
+  margin: 32px 0 28px;
   flex-wrap: wrap;
   gap: 22px;
 }
@@ -542,15 +536,6 @@ h3 {
 }
 .missing {
   text-align: center;
-}
-.back {
-  display: inline-block;
-  color: var(--grey);
-  margin: 30px 0;
-}
-#detail .line {
-  margin: 0 0 30px;
-  flex-wrap: wrap;
 }
 .zoom {
   gap: 16px;
@@ -677,7 +662,7 @@ form button {
     width: 100%;
   }
   .bar {
-    margin: 30px 0 24px;
+    margin: 24px 0 20px;
     gap: 18px;
   }
   .grid,
