@@ -112,6 +112,23 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 - Do not touch uncommitted changes you did not make. Check `git status` first.
 - Open a PR only when asked.
 
+### Releases
+
+A push to `main` with a `feat:` or `fix:` commit releases and deploys to production ([docs/deployment.md](docs/deployment.md)). Release only when the user asks.
+
+1. Open a pull request from `next` to `main` and wait for green CI.
+2. When the user allows it, merge with a merge commit: `gh pr merge <number> --merge`. Never squash or rebase a release: both copy the commits, and `next` and `main` diverge. Every other pull request is still merged by squash or rebase.
+3. Check the release and the deployment.
+4. Fast-forward `next` to `main`:
+
+```sh
+git fetch origin &&
+  git merge-base --is-ancestor origin/next origin/main &&
+  git push origin origin/main:refs/heads/next
+```
+
+If step 4 stops, `next` has commits that `main` does not: ask the user, never force. GitHub deletes merged branches by itself, but a ruleset keeps `next` and refuses a force push to it.
+
 ### Git and shell experiments
 
 The checkout of the user is not a place to try things. These rules are mandatory.
