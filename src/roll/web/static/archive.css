@@ -620,6 +620,11 @@ form button {
   display: grid;
   gap: 18px;
 }
+.fields > label > small {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+}
 /* The area where scans are chosen: upload.js. */
 .upload {
   display: grid;
