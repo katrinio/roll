@@ -109,7 +109,7 @@ class ServerModeTests(ServerCase):
         )
         self.assertEqual(refused.status_code, 403)
         roll = rolls.create(self.conn, film="HP5", camera="M6", loaded_at="2025-06-02")
-        for path in ["pick", "preview", f"rolls/{roll.id}/scans"]:
+        for path in ["pick", "scans", "preview", f"rolls/{roll.id}/scans"]:
             with self.subTest(path):
                 answer = self.post(path, path=str(self.base))
                 self.assertIn(answer.status_code, (404, 405))
