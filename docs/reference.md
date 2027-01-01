@@ -52,20 +52,39 @@ The camera a film was loaded into.
 
 ## Film
 
-The film stock type: a name, the nominal ISO printed on the box and a format. Lists show it as one label, for example `Kodak Portra · ISO 400 · 120`. The ISO of the film is not the exposure: a push or pull is a feature of the roll.
+The film stock type: a name, the ISO its maker advertises and a format. Lists show it as one label, for example `Kodak Portra · ISO 400 · 120`. The ISO of the film is not the exposure: see [Exposure index](#exposure-index-ei).
 
 - **Name.** Values that differ only in case or spaces are the same name. A name cannot contain `·`.
-- **ISO.** A whole number above zero.
+- **ISO.** A whole number above zero, or the range the maker recommends, from low to high: `200`, `100-400` or `100–400`. A range is shown with a dash, `ISO 100–400`. `200-200` is the same as `200`.
 - **Format.** One of `35mm`, `120`, `220`, `4×5`, `5×7`, `8×10`. `4x5` is accepted as `4×5`.
 
-The same name with another ISO or format is another film. Choose a saved film by its label to reuse it; a name that matches no saved film is a new film and needs its ISO and format. The Fridge, **Roll without stock**, **Import scans**, **Edit roll**, `rl stock add`, `rl load` and `rl stock edit` ask for them.
+The same name with another ISO or format is another film, and so are ISO 100 and ISO 100–400. Numbers in a name, such as `CineStill 800T`, stay part of the name. Choose a saved film by its label to reuse it; a name that matches no saved film is a new film and needs its ISO and format. The Fridge, **Roll without stock**, **Import scans**, **Edit roll**, `rl stock add`, `rl load` and `rl stock edit` ask for them.
 
-Films from an archive made before version 2 of the database have no ISO or format: Roll does not read them out of names such as `Kodak Gold 200`. They keep their name as the label and stay usable as they are.
+Films from an archive made before version 2 of the database have no ISO or format: Roll does not read them out of names such as `Kodak Gold 200`. They keep their name as the label and stay usable as they are. To move such a name into the fields, use **Edit** in the Fridge.
+
+**Joining two films.** If the corrected film is saved already, Roll names it and changes nothing until you confirm. This is the same for one position, one roll and all uses of the film. After you confirm:
+
+- Stock with the same note is added together. Other notes, failed film and its reasons stay apart.
+- Rolls change only their film: the EI, note, status, tags, lenses and scans stay.
+- The old film disappears when nothing uses it. This cannot be undone.
+- If either film changed after the question, nothing is saved and Roll asks you to check again.
 
 Examples:
 - Kodak Gold · ISO 200 · 35mm
 - Ilford HP5 Plus · ISO 400 · 120
 - Fomapan · ISO 100 · 4×5
+- LomoChrome Metropolis · ISO 100–400 · 35mm
+
+---
+
+## Exposure index (EI)
+
+The speed the photographer chose to expose a roll at: one whole number above zero, optional. It belongs to the roll and never changes its film.
+
+- Roll does not fill it in from the ISO of the film. It can be outside the range of the film.
+- The web asks for it, without requiring it, when a film is loaded, when scans are imported as a new roll and in **Edit roll**, where it can also be cleared, whatever the status. The roll page shows it only when it is set. The command line neither asks for it nor shows it; `rl export` and `rl import` keep it.
+- If it changed during the roll, leave it empty or keep the main one, and write the rest in the note.
+- It says nothing about development. A push or pull is a separate choice: note it in the [features](#features).
 
 ---
 
@@ -166,11 +185,11 @@ Run `rl web` from inside a configured archive to open it, or from elsewhere to u
   - **Delete.** A camera or a lens can be deleted only while no roll uses it; otherwise its form shows how many rolls do. An adapter can always be deleted from its ••• menu, and lenses stop fitting cameras through it. A mount that nothing else has goes with it. Every deletion asks first and cannot be undone.
 - **Lenses of a roll.** **Load into camera**, **Import scans** and **Edit roll** follow the camera. A fixed-lens camera shows no lens field. An interchangeable one lists every lens: those that fit first, then those that fit through an adapter, then the rest; tick any number of them, or none. A saved camera whose lens type is not set asks `Lens: Fixed · Interchangeable` once and saves the answer to the camera; the roll saves without an answer too. A camera typed anew lists every lens and is asked about next time. A roll that has lenses always shows them, and changing its camera keeps them. New lenses are added in **Equipment**. The roll card shows camera, lenses and film; the roll page lists the lenses.
 - **＋ Add roll.** The menu next to the title of the Archive offers **Load into camera** for a new roll and **Import scans** for developed film.
-- **Load into camera.** Opens from the menu, or from a film in the Fridge. In the menu **Choose from Fridge** takes one film from the stock and **New film** leaves the stock alone; an empty Fridge starts with **New film**. Choose a camera and date, and keep or drop the position's note. One transaction takes one film and creates a loaded roll. If the position was used up meanwhile, nothing is taken: the page shows the current Fridge and you choose again.
-- **Edit a roll.** **Edit roll** saves only the fields you changed: name, date, film, camera, note, tags, features and the original fields. For tags and features only the difference from what the form showed is saved: values added elsewhere meanwhile are kept, and values removed meanwhile do not come back. Unknown fields kept from the migration stay as they are. A new date, film or camera retitles the contact sheet of a processing or archived roll; a loaded or failed roll keeps the old title until it moves on. The folder keeps its name until `rl normalize`.
+- **Load into camera.** Opens from the menu, or from a film in the Fridge. In the menu **Choose from Fridge** takes one film from the stock and **New film** leaves the stock alone; an empty Fridge starts with **New film**. Choose a camera and date, an [EI](#exposure-index-ei) if you like, and keep or drop the position's note. One transaction takes one film and creates a loaded roll. If the position was used up meanwhile, nothing is taken: the page shows the current Fridge and you choose again.
+- **Edit a roll.** **Edit roll** saves only the fields you changed: name, date, film, camera, EI, note, tags, features and the original fields. For tags and features only the difference from what the form showed is saved: values added elsewhere meanwhile are kept, and values removed meanwhile do not come back. Unknown fields kept from the migration stay as they are. A new date, film or camera retitles the contact sheet of a processing or archived roll; a loaded or failed roll keeps the old title until it moves on. The folder keeps its name until `rl normalize`.
 - **Import scans.** Choose which film the scans are from. **New roll** comes first and leaves the Fridge alone. **Choose from Fridge** lists the films by section, without empty sections, failed and archived ones:
   - **In camera** and **Processing**: the contact sheet is added to that roll, which moves to the archive and keeps its ID and everything you entered. Change the details later in **Edit roll**. A sheet the roll already has is replaced, and the page says so.
-  - **Available film**: one film leaves the stock and an archived roll appears. Camera, date, name, tags and the note are asked as for a new roll.
+  - **Available film**: one film leaves the stock and an archived roll appears. Camera, date, EI, name, tags and the note are asked as for a new roll.
   - The stock and the status change only together with the saved contact sheet. If the film or the roll changed meanwhile, nothing is saved: the page shows the Fridge as it is now and keeps the scans and the form.
   - **Only on a server.** `rl web` offers **New roll** alone, because it saves a roll before its contact sheet. There, open a roll from the Fridge and choose **Add scans**; load a film from the stock first.
 - **The same request again.** If the connection is lost while a roll is saved, choose the button again: the roll is created once and the stock is taken once. If you changed the form in between, Roll opens the saved roll and says that it lacks the last changes. This lasts while the page stays open. `rl web` protects loading in the same way, and refuses to import the same scans twice.
@@ -180,6 +199,6 @@ Run `rl web` from inside a configured archive to open it, or from elsewhere to u
   - The area then shows the number of scans, the folder and the files left out. **Change selection** opens the same menu and keeps everything typed in the form; the roll name follows the folder until you type your own. A cancelled or failed choice keeps the previous selection, and a failed one says so.
 - **Scans.** In `rl web`, **Add scans** appears while a roll has none. It uses the same rules as `rl scans PATH`. **Build contact sheet** appears for a roll with scans and no sheet, unless it failed. A sheet that misses unreadable scans is incomplete: replace them and choose **Rebuild contact sheet**. All three archive the roll once the sheet is complete.
 - **Add.** The preview shows unreadable files. At least one scan must be readable. The latest preview replaces any previous one.
-- **Confirm.** Enter the film and camera, with ISO and format for a new film. The name and the date loaded are optional. Without a date the roll gets the date of the import: the contact sheet, sorting, the year filter and the folder use it until you correct it in **Edit roll**. Without a name the roll shows its date. A name taken from the folder can be cleared; a `roll.toml` next to the scans is not read. The roll is added as archived. External scans are copied into a dated folder. An unlinked flat scan folder under `YYYY/` is linked in place if it has no existing sheet. Folders that already belong to a roll and identical sets of scans in natural file order are rejected. If scans change, select the folder again. An import interrupted by a crash is finished by `rl doctor --fix`.
+- **Confirm.** Enter the film and camera, with ISO and format for a new film. The name, the date loaded and the EI are optional. Without a date the roll gets the date of the import: the contact sheet, sorting, the year filter and the folder use it until you correct it in **Edit roll**. Without a name the roll shows its date. A name taken from the folder can be cleared; a `roll.toml` next to the scans is not read. The roll is added as archived. External scans are copied into a dated folder. An unlinked flat scan folder under `YYYY/` is linked in place if it has no existing sheet. Folders that already belong to a roll and identical sets of scans in natural file order are rejected. If scans change, select the folder again. An import interrupted by a crash is finished by `rl doctor --fix`.
 
 The [archive](images/web-archive.jpg), [detail](images/web-detail.jpg) and [narrow layout](images/web-mobile.jpg) screenshots use a temporary demonstration archive with sample photographs from [Unsplash](https://unsplash.com/license).

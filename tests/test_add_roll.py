@@ -22,7 +22,7 @@ DATE = "2025-06-02"
 class ApiTests(test_server.ServerCase):
     def setUp(self):
         super().setUp()
-        self.item = stock.add(self.conn, ("Gold", 200, "35mm"), 3, "Expired").id
+        self.item = stock.add(self.conn, ("Gold", (200, 200), "35mm"), 3, "Expired").id
 
     def quantity(self):
         return sum(item.quantity for item in stock.items(self.conn))
@@ -117,7 +117,7 @@ class ApiTests(test_server.ServerCase):
                 self.assertEqual(again.json()["name"], "Trip")
 
     def test_the_same_id_with_other_data_is_refused(self):
-        second = stock.add(self.conn, ("Gold", 200, "35mm"), 5, "Fresh").id
+        second = stock.add(self.conn, ("Gold", (200, 200), "35mm"), 5, "Fresh").id
         for path, data in self.requests():
             request = str(uuid.uuid4())
             made = self.post(path, **data, request_id=request).json()["id"]

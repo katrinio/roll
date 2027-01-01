@@ -115,6 +115,13 @@ Version 5 replaces the status `processed`, which meant both a roll waiting for i
 
 The sheet is `contact-sheet.jpg` in the roll's folder or, on a server, `.roll/sheets/<uuid>.jpg`. UUIDs, tags, features, lenses, folders, sheets, notes and stock stay as they are. For rolls that failed earlier the previous stage stays unknown; nothing is guessed.
 
+Version 6 keeps the ISO of a film as two bounds, so that it can be a range such as 100–400, and adds an exposure index (EI) to rolls.
+
+- One ISO becomes two equal bounds, and a film without ISO stays without it. Names are not read or changed, and no films are merged: `Metropolis 100-400` stays a name until you edit it.
+- Every existing roll starts without EI. IDs, stock, notes, dates, folders, statuses and contact sheets stay as they are.
+- If your archive had a field `exposure_index` of its own, Roll does not know what it meant and does not read it as EI. It stays with the other unknown fields, and the EI of the roll stays empty. To find such fields, run `rl export` and look for `[extra]` in `rolls/`.
+- `rl export` writes format 5, which earlier versions do not read. An earlier Roll refuses the upgraded database too: the copy made before the upgrade is the way back, see [Restoring a backup](#restoring-a-backup).
+
 ### Upgrading to 0.24.0
 
 What stops working or works differently after 0.23:
@@ -193,7 +200,7 @@ rl import ~/Desktop/plenka-export
 ```
 
 - `rl backup` is safe while the CLI or `rl web` is running. The copy lives inside the archive, so it does not protect against losing the disk.
-- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. `rl import` reads this format 4 and exports of earlier versions: format 3 has the status `processed`, format 2 no macro mark or note, format 1 no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`. For formats 1 to 3 copy them **before** `rl import`: a processed roll becomes archived only if its contact sheet is already there.
+- `rl export` writes `manifest.toml`, one file per roll in `rolls/<uuid>.toml`, `stock.toml`, `vocabulary/*.txt` and `equipment.toml`: mounts, cameras with a lens type or mount, lenses and adapters. A roll lists its lenses by label. The label of a film holds its ISO or its range, a roll has `exposure_index` when it is set, and fields that Roll does not know are in its table `[extra]`. `rl import` reads this format 5 and exports of earlier versions: format 4 has no ranges or EI and keeps unknown fields next to the others, also an `exposure_index`, which is not read as EI, format 3 has the status `processed`, format 2 no macro mark or note, format 1 no equipment. It accepts only a new, empty archive, checks the counts in the manifest and keeps UUIDs. The rolls keep their folder paths: copy the scans folders into the new archive, otherwise `rl doctor` reports `Linked scans folder is missing`. For formats 1 to 3 copy them **before** `rl import`: a processed roll becomes archived only if its contact sheet is already there.
 - A **full copy** is the only way to keep your scans. Close `rl web` and any running `rl sheet --watch` before you copy the archive folder. Otherwise the copy can catch `roll.db-wal` and `roll.db-shm` in the middle of a write. If you cannot stop them, run `rl backup` first and keep that file with the copy.
 
 A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots `auth.db` and every user's database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).

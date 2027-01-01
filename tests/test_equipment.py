@@ -321,7 +321,7 @@ class TransferTests(ArchiveCase):
         )
         exported = archive_db.export_archive(self.archive)
         for path, changes in [
-            (exported / "manifest.toml", [("format = 4", "format = 2")]),
+            (exported / "manifest.toml", [("format = 5", "format = 2")]),
             # As earlier versions kept a range, and without the field they did not know.
             (
                 exported / "equipment.toml",
@@ -343,7 +343,7 @@ class TransferTests(ArchiveCase):
         exported = archive_db.export_archive(self.archive)
         (exported / "equipment.toml").unlink()
         manifest = (exported / "manifest.toml").read_text()
-        manifest = manifest.replace("format = 4", "format = 1")
+        manifest = manifest.replace("format = 5", "format = 1")
         manifest = "\n".join(
             line for line in manifest.splitlines() if "equipment." not in line
         )
