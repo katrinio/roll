@@ -179,10 +179,10 @@ class SheetUpload(BaseModel):
 class Seen(BaseModel):
     """What the page showed of a roll: its status and the title of the sheet."""
 
-    status: str = text()
-    loaded_at: str = text()
-    film: str = text()
-    camera: str = text()
+    status: str
+    loaded_at: str
+    film: str  # with ISO and format it may be longer than text() allows
+    camera: str
 
 
 class RollSheet(SheetUpload):

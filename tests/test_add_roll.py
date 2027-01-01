@@ -209,6 +209,12 @@ class ApiTests(test_server.ServerCase):
                 # The answer was lost: the same sheet again is not an error.
                 self.assertEqual(self.add_sheet(roll).json()["status"], "archived")
 
+    def test_scans_for_a_roll_with_the_longest_names(self):
+        film = dict(film="G" * 512, film_iso=200, film_format="35mm")
+        made = self.post("rolls", **film, camera="F" * 512, loaded_at=DATE).json()
+        answer = self.add_sheet(rolls.get(self.conn, made["id"]))
+        self.assertEqual(answer.status_code, 200, answer.text)
+
     def test_a_roll_changed_meanwhile_takes_no_sheet(self):
         changes = (
             lambda roll: rolls.set_status(self.conn, roll.id, "failed"),
