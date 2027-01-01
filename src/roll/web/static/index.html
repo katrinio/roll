@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/archive.css" />
   <script defer src="/api.js"></script>
   <script defer src="/sheet.js"></script>
+  <script defer src="/upload.js"></script>
   <script defer src="/search.js"></script>
   <script defer src="/status.js"></script>
   <script defer src="/archive.js"></script>
@@ -160,24 +161,15 @@
     <datalist id="mounts"></datalist>
     <section id="importer" hidden>
       <div class="bar"><h1>Add roll</h1></div>
-      <form id="source">
-        <label>Scan folder<input name="path" placeholder="/path/to/scans" required /></label>
-        <button type="button" id="pick">Choose folder…</button>
-        <button class="primary">Preview</button>
-      </form>
-      <form id="files" hidden>
-        <label>Scan folder<input type="file" name="folder" webkitdirectory multiple /></label>
-        <label>Or JPEG or TIFF files<input type="file" name="photos" multiple accept=".jpg,.jpeg,.tif,.tiff,image/jpeg,image/tiff" /></label>
-      </form>
+      <div id="scans"></div>
       <p id="destination"></p>
       <form id="confirm" hidden>
         <div>
           <img id="sample" alt="Contact sheet preview" />
-          <p id="summary"></p>
         </div>
         <div class="fields">
-          <label>Roll name<input name="name" required /></label>
-          <label>Date loaded<input name="loaded_at" type="date" required /></label>
+          <label>Roll name<input name="name" /></label>
+          <label>Date loaded<input name="loaded_at" type="date" /><small>Leave empty to use today's date.</small></label>
           <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
           <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
           <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>

@@ -49,7 +49,7 @@ def ensure_folder(conn: sqlite3.Connection, archive: Path, roll_id: str) -> Path
 def attach(conn: sqlite3.Connection, archive: Path, roll_id: str, source: Path) -> Path:
     """Add the scans directly inside source to a roll. Returns the roll folder."""
     archive = archive.resolve()
-    source, files = _source(archive, source)
+    source, files = source_scans(archive, source)
 
     with archive_lock(archive):
         roll = _ready(conn, archive, roll_id)
@@ -81,7 +81,7 @@ def import_new(conn: sqlite3.Connection, archive: Path, source: Path, **values) 
 
     values go to rolls.create. Returns the new roll id."""
     archive = archive.resolve()
-    source, files = _source(archive, source)
+    source, files = source_scans(archive, source)
     with archive_lock(archive):
         _reject_duplicates(conn, archive, "", files)
         if source.is_relative_to(archive):
@@ -106,7 +106,7 @@ def check_new(conn: sqlite3.Connection, archive: Path, source: Path):
 
     Returns the resolved source and its scans."""
     archive = archive.resolve()
-    source, files = _source(archive, source)
+    source, files = source_scans(archive, source)
     if source.is_relative_to(archive):
         _check_linkable(conn, archive, source, files)
     _reject_duplicates(conn, archive, "", files)
@@ -278,7 +278,8 @@ def _copy_in(conn, archive, source, files, destination, record):
     return roll_id, dst
 
 
-def _source(archive, source):
+def source_scans(archive: Path, source: Path):
+    """The folder scans can be taken from, resolved, and the scans directly in it."""
     source = Path(source).expanduser()
     if not source.is_absolute() or not source.is_dir():
         raise ValueError(str(Storage.SOURCE_INVALID))

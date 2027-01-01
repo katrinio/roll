@@ -10,8 +10,9 @@ const TIFF_WORKER = new URL('tiff.js', document.currentScript.src);
 const TIFF_TIMEOUT = 5 * 60 * 1000;
 
 // The same choice of files as sheets.sources, without PNG: JPEG and TIFF, no hidden files or folders.
+// others: the names of visible files that are not scans.
 function sheetScans(fileList) {
-  return [...fileList]
+  const visible = [...fileList]
     .map((file) => {
       const path = (file.webkitRelativePath || file.name).split('/');
       return { file, path, key: (path.length > 1 ? path.slice(1) : path).join('/') };
@@ -19,7 +20,6 @@ function sheetScans(fileList) {
     .filter(({ path }) => {
       const name = path.at(-1);
       return (
-        /\.(jpe?g|tiff?)$/i.test(name) &&
         !/^[.~]/.test(name) &&
         name.toLowerCase() !== 'contact-sheet.jpg' &&
         !path.slice(1, -1).some((folder) => folder.startsWith('.') || folder === '__MACOSX')
@@ -27,6 +27,8 @@ function sheetScans(fileList) {
     })
     .sort((a, b) => naturalOrder.compare(a.key, b.key))
     .map(({ file }) => file);
+  const isScan = (file) => /\.(jpe?g|tiff?)$/i.test(file.name);
+  return { files: visible.filter(isScan), others: visible.filter((file) => !isScan(file)).map((file) => file.name) };
 }
 
 // Decodes one TIFF in its own worker, which is always terminated: when it answers, fails,

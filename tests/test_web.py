@@ -102,7 +102,7 @@ class WebTests(WebCase):
         (self.source / "roll.toml").write_text(text)
         preview = self.preview().json()
         self.assertTrue(preview["image"])
-        self.assertEqual((preview["film"], preview["keywords"]), ("", []))
+        self.assertEqual(preview["name"], "scans")
         self.assertEqual(self.year_folders(), [])
         result = self.confirm(preview["ticket"])
         self.assertEqual(result.status_code, 200, result.text)
@@ -138,6 +138,16 @@ class WebTests(WebCase):
         self.assertEqual(
             folder.stat().st_mode & 0o777, self.root.stat().st_mode & 0o777
         )
+
+    def test_scans_are_counted_without_changing_anything(self):
+        scan(self.source / "2.png")
+        (self.source / "notes.txt").write_text("f/8")
+        before = list(self.conn.iterdump())
+        counted = self.post("scans", path=f" {self.source} ")
+        self.assertEqual(counted.json(), {"count": 2, "folder": "scans"})
+        self.assertEqual(self.post("scans", path=str(self.base)).status_code, 400)
+        self.assertEqual(list(self.conn.iterdump()), before)
+        self.assertEqual(self.year_folders(), [])
 
     def test_invalid_or_changed_source(self):
         self.assertEqual(self.post("preview", path="relative").status_code, 400)

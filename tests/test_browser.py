@@ -1,4 +1,4 @@
-"""The status control in a real browser: the installed Chrome, driven by Playwright."""
+"""The pages in a real browser: the installed Chrome, driven by Playwright."""
 
 import os
 import socket
@@ -7,13 +7,16 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import httpx
 import uvicorn
 from playwright.sync_api import Error, expect, sync_playwright
 
-from roll.app.workspace import archive_db, db, rolls, stock
-from roll.web.server import create_app
-from tests.support import scan
+from roll.app.workspace import accounts, archive_db, db, rolls, stock
+from roll.web import auth
+from roll.web.server import create_app, prepare
+from tests.support import scan, server_settings, sign_in
 
 STAGES = ["Available", "Loaded", "Processing", "Archived"]
 
@@ -34,17 +37,14 @@ class BrowserCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.archive = Path(tmp.name).resolve() / "archive"
-        self.archive.mkdir()
-        archive_db.create_archive(self.archive)
-        self.conn = db.connect(self.archive)
-        self.addCleanup(self.conn.close)
+        self.base = Path(tmp.name).resolve()
         listener = socket.create_server(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         self.url = f"http://127.0.0.1:{port}/"
-        server = uvicorn.Server(
-            uvicorn.Config(create_app(self.archive, port), log_level="error")
-        )
+        app = self.make_app(port)
+        self.conn = db.connect(self.archive)
+        self.addCleanup(self.conn.close)
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         thread = threading.Thread(target=server.run, args=([listener],))
         thread.start()
         self.addCleanup(thread.join)
@@ -54,6 +54,12 @@ class BrowserCase(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, "the server did not start")
             time.sleep(0.01)
         self.page = self.open_page()
+
+    def make_app(self, port):
+        self.archive = self.base / "archive"
+        self.archive.mkdir()
+        archive_db.create_archive(self.archive)
+        return create_app(self.archive, port)
 
     def open_page(self, **options):
         context = self.browser.new_context(**options)
@@ -295,6 +301,345 @@ class SectionTests(BrowserCase):
         expect(self.page.locator(".status summary").first).to_have_text("Loaded")
         (roll,) = rolls.list_all(self.conn)
         self.assertEqual((roll.status, roll.camera), ("loaded", "F3"))
+
+
+class UploadCase(BrowserCase):
+    def setUp(self):
+        super().setUp()
+        self.folder = self.base / "kyoto"
+        for name in ("10.jpg", "2.jpeg", "1.tif"):
+            scan(self.folder / name)
+        self.area = self.page.locator(".upload:visible")
+        self.picked = self.area.locator(".picked")
+        self.problem = self.area.locator(".problem")
+        self.confirm = self.page.get_by_role("button", name="Confirm import")
+
+    def choose(self, item):
+        self.area.locator("summary").click()
+        self.area.get_by_role("button", name=item).click()
+
+    def field(self, name):
+        return self.page.locator(f"#confirm [name={name}]")
+
+    def describe(self):
+        """Fill in everything the folder does not tell."""
+        values = dict(
+            loaded_at="2025-06-02",
+            film="Gold",
+            film_iso="200",
+            camera="F3",
+            tags="city",
+        )
+        for name, value in values.items():
+            self.field(name).fill(value)
+        self.field("film_format").select_option("35mm")
+        return values
+
+    def check_described(self, values):
+        for name, value in values.items():
+            expect(self.field(name)).to_have_value(value)
+        expect(self.field("film_format")).to_have_value("35mm")
+
+    def check_imported(self, name, title=None):
+        expect(self.page.locator("#detail h1")).to_have_text(title or name)
+        (roll,) = rolls.list_all(self.conn)
+        self.assertEqual(
+            (roll.name, roll.status, roll.film, roll.camera, roll.keywords),
+            (name, "archived", "Gold · ISO 200 · 35mm", "F3", ["CITY"]),
+        )
+
+
+class LocalUploadTests(UploadCase):
+    def test_import_by_the_picker_and_by_a_path(self):
+        other = self.base / "nara"
+        scan(other / "1.png", "blue")
+        self.page.goto(self.url + "#add")
+        expect(self.area).to_contain_text("JPEG · PNG · TIFF")
+        with patch("roll.web.server.pick_folder", return_value=str(self.folder)):
+            self.choose("Select folder")
+            expect(self.picked).to_have_text("3 scans · kyoto")
+        values = self.describe()
+
+        with self.subTest("a cancelled picker keeps the folder"):
+            refused = ValueError("No folder selected.")
+            with patch("roll.web.server.pick_folder", side_effect=refused):
+                self.choose("Select folder")
+                expect(self.problem).to_have_text(
+                    "No folder selected. Still using the previous selection: 3 scans."
+                )
+            expect(self.picked).to_have_text("3 scans · kyoto")
+            expect(self.confirm).to_be_enabled()
+        with self.subTest("another folder keeps what was typed"):
+            self.choose("Enter folder path")
+            path = self.area.get_by_label("Folder path")
+            expect(path).to_be_focused()
+            path.fill(str(other))
+            checks = []
+            self.page.on("request", lambda r: checks.append(r.url))
+            # A second Enter meanwhile must not start another check.
+            path.evaluate("i => (i.form.requestSubmit(), i.form.requestSubmit())")
+            expect(self.picked).to_have_text("1 scan · nara")
+            self.assertEqual(checks.count(self.url + "api/preview"), 1)
+            expect(self.problem).to_be_empty()
+            expect(self.field("name")).to_have_value("nara")
+            self.check_described(values)
+        with self.subTest("a folder without scans keeps the one before"):
+            (self.base / "empty").mkdir()
+            self.choose("Enter folder path")
+            path.fill(str(self.base / "empty"))
+            path.press("Enter")
+            expect(self.problem).to_contain_text("No JPEG, PNG or TIFF scans")
+            expect(self.problem).to_contain_text("previous selection: 1 scan.")
+        with self.subTest("without a date and a name"):
+            self.page.clock.set_fixed_time("2027-01-05T12:00:00")
+            self.field("name").fill("")
+            self.field("loaded_at").fill("")
+            self.confirm.click()
+            self.check_imported(None, title="2027-01-05")
+            self.assertTrue((self.archive / "2027/01-05/1.png").is_file())
+
+    def test_add_scans_to_a_roll_after_their_count(self):
+        roll = self.roll()
+        self.show(roll)
+        self.page.get_by_role("button", name="Add scans").click()
+        add = self.page.locator("#detail .attach > form .primary")
+        expect(add).to_be_disabled()
+        self.choose("Enter folder path")
+        self.area.get_by_label("Folder path").fill(str(self.folder))
+        self.area.get_by_role("button", name="Use folder").click()
+        expect(self.picked).to_have_text("3 scans · kyoto")
+        self.assertIsNone(rolls.get(self.conn, roll).scans_dir)
+        add.click()
+        expect(self.page.locator("#detail .status summary")).to_have_text("Archived")
+        self.assertEqual(rolls.get(self.conn, roll).scans_dir, "2025/06-02")
+
+
+class ServerUploadTests(UploadCase):
+    def make_app(self, port):
+        data = self.base / "data"
+        data.mkdir()
+        settings = server_settings(public_url=f"http://127.0.0.1:{port}")
+        prepare(data, settings)
+        with httpx.Client() as client:
+            user = sign_in(data, client, settings)
+            self.session = client.cookies[auth.SESSION]
+        self.archive = accounts.archive(data, user, False)
+        return create_app(data, port, settings)
+
+    def open_page(self, **options):
+        page = super().open_page(**options)
+        cookie = dict(name=auth.SESSION, value=self.session, url=self.url)
+        page.context.add_cookies([cookie])
+        return page
+
+    def select(self, item, files):
+        with self.page.expect_file_chooser() as chooser:
+            self.choose(item)
+        chooser.value.set_files(files)
+
+    def files(self, *names):
+        return [self.folder / name for name in names]
+
+    def test_both_ways_import_the_same_sheet_and_upload_nothing_else(self):
+        bodies = []
+        self.page.on(
+            "request",
+            lambda r: r.method == "POST" and bodies.append((r.url, r.post_data_json)),
+        )
+        sheets = []
+        for item, files, name in (
+            ("Select folder", self.folder, "kyoto"),
+            ("Select files", self.files("10.jpg", "1.tif", "2.jpeg"), ""),
+        ):
+            with self.subTest(item):
+                self.page.goto(self.url + "#add")
+                expect(self.area).to_contain_text(
+                    "Original scans stay on your device. Only the contact sheet is uploaded."
+                )
+                self.select(item, files)
+                expect(self.picked).to_have_text("3 scans" + (name and " · kyoto"))
+                expect(self.field("name")).to_have_value(name)
+                self.describe()
+                self.field("name").fill("Trip")
+                self.confirm.click()
+                self.check_imported("Trip")
+                ((url, body),) = bodies
+                self.assertEqual(url, self.url + "api/import")
+                self.assertEqual(
+                    set(body),
+                    {"name", "loaded_at", "film", "film_iso", "film_format"}
+                    | {"camera", "tags", "lenses", "image"},
+                )
+                sheets.append(body["image"])
+                bodies.clear()
+                (roll,) = rolls.list_all(self.conn)
+                self.conn.execute("DELETE FROM rolls WHERE id = ?", (roll.id,))
+                self.page.goto("about:blank")
+        self.assertEqual(sheets[0], sheets[1])  # the same scans in the same order
+
+    def test_another_selection_keeps_what_was_typed(self):
+        scan(self.base / "nara/1.jpg")
+        self.page.goto(self.url + "#add")
+        self.select("Select folder", self.folder)
+        expect(self.picked).to_have_text("3 scans · kyoto")
+        values = self.describe()
+        sample = self.page.locator("#sample")
+        before = sample.get_attribute("src")
+
+        with self.subTest("a cancelled choice changes nothing"):
+            self.area.locator("input").first.dispatch_event("change")
+            expect(self.picked).to_have_text("3 scans · kyoto")
+            expect(self.problem).to_be_empty()
+            expect(self.confirm).to_be_enabled()
+        with self.subTest("the name follows the folder until it is typed"):
+            self.select("Select folder", self.base / "nara")
+            expect(self.picked).to_have_text("1 scan · nara")
+            expect(self.field("name")).to_have_value("nara")
+            self.field("name").fill("Trip")
+            self.select("Select folder", self.folder)
+            expect(self.picked).to_have_text("3 scans · kyoto")
+            expect(self.field("name")).to_have_value("Trip")
+            self.check_described(values)
+        with self.subTest("the same files again"):
+            self.select("Select files", self.files("2.jpeg"))
+            expect(self.picked).to_have_text("1 scan")
+            # A browser reports a choice only if it differs from what the input holds.
+            for field in self.area.locator("input").all():
+                expect(field).to_have_value("")
+        with self.subTest("a failed choice says what is used instead"):
+            self.select("Select folder", self.folder)
+            expect(self.picked).to_have_text("3 scans · kyoto")
+            before = sample.get_attribute("src")
+            notes = self.base / "notes.txt"
+            notes.write_text("f/8")
+            self.select("Select files", notes)
+            expect(self.problem).to_have_text(
+                "No JPEG or TIFF scans in this selection. "
+                "Still using the previous selection: 3 scans."
+            )
+            expect(self.picked).to_have_text("3 scans · kyoto")
+            self.assertEqual(sample.get_attribute("src"), before)
+            self.check_described(values)
+        self.confirm.click()
+        self.check_imported("Trip")
+
+    def test_without_a_date_and_a_name_the_roll_gets_the_date_of_the_import(self):
+        self.page.clock.set_fixed_time("2027-01-05T12:00:00")
+        self.page.goto(self.url + "#add")
+        self.select("Select files", self.files("10.jpg"))
+        expect(self.field("name")).to_have_attribute("placeholder", "2027-01-05")
+        self.describe()
+
+        def sheet(loaded_at):
+            self.field("loaded_at").fill(loaded_at)
+            # The sheet is drawn on the next frame.
+            return self.page.evaluate(
+                """() => new Promise((done) => requestAnimationFrame(() =>
+                  requestAnimationFrame(() => done(document.querySelector('#sample').src))))"""
+            )
+
+        undated = sheet("")
+        self.assertNotEqual(sheet("2025-06-02"), undated)
+        self.assertEqual(sheet("2027-01-05"), undated)
+        sheet("")
+        self.confirm.click()
+        self.check_imported(None, title="2027-01-05")
+        (roll,) = rolls.list_all(self.conn)
+        self.assertEqual(roll.loaded_at, "2027-01-05")
+
+        # The name follows the date once it is corrected.
+        self.page.get_by_role("button", name="Edit roll").click()
+        form = self.page.locator("#detail .edit")
+        form.get_by_label("Date loaded").fill("2015-06-02")
+        form.get_by_role("button", name="Save roll").click()
+        expect(self.page.locator("#detail h1")).to_have_text("2015-06-02")
+
+    def test_files_that_are_not_scans(self):
+        for name in ("notes.txt", "cover.png", ".DS_Store", "contact-sheet.jpg"):
+            (self.folder / name).write_bytes(b"x")
+        broken = self.folder / "3.jpg"
+        broken.write_bytes(b"truncated")
+        self.page.goto(self.url + "#add")
+        for name, problem in (
+            ("notes.txt", "No JPEG or TIFF scans in this selection."),
+            ("3.jpg", "No readable scans. Unreadable: 3.jpg"),
+        ):
+            with self.subTest(name):
+                self.select("Select files", self.files(name))
+                expect(self.problem).to_have_text(problem)
+                expect(self.page.locator("#confirm")).to_be_hidden()
+        self.select("Select folder", self.folder)
+        expect(self.picked).to_have_text("3 scans · kyoto")
+        expect(self.area.locator(".notes").first).to_have_text(
+            "Skipped, not JPEG or TIFF: cover.png, notes.txt · Unreadable: 3.jpg"
+        )
+
+    def test_a_newer_selection_replaces_the_one_being_read(self):
+        # The first scan is read until the test lets it go.
+        self.page.add_init_script(
+            """const read = createImageBitmap; let first = true;
+            window.createImageBitmap = async (...args) => {
+              if (first) { first = false; await new Promise((go) => (window.go = go)); }
+              return read(...args);
+            };"""
+        )
+        self.page.goto(self.url + "#add")
+        self.select("Select files", self.files("10.jpg"))
+        expect(self.picked).to_have_text("Reading scan 1 of 1…")
+        self.select("Select files", self.files("10.jpg", "2.jpeg"))
+        expect(self.picked).to_have_text("2 scans")
+        self.page.evaluate("window.go()")
+        self.page.wait_for_timeout(200)
+        expect(self.picked).to_have_text("2 scans")
+        expect(self.problem).to_be_empty()
+        expect(self.confirm).to_be_enabled()
+
+    def test_a_roll_page_takes_a_folder_or_files(self):
+        for item, files in (
+            ("Select folder", self.folder),
+            ("Select files", self.files("10.jpg", "2.jpeg")),
+        ):
+            with self.subTest(item):
+                roll = self.roll(status="processing")
+                self.page.goto("about:blank")  # a fresh page lists the new roll
+                status = self.show(roll)
+                self.page.get_by_role("button", name="Add contact sheet").click()
+                save = self.page.get_by_role("button", name="Save contact sheet")
+                expect(save).to_be_disabled()
+                self.select(item, files)
+                expect(self.page.locator(".attach-preview")).to_be_visible()
+                self.select("Select files", __file__)
+                expect(self.problem).to_contain_text("Still using the previous")
+                save.click()
+                expect(status.locator("summary")).to_have_text("Archived")
+                expect(self.page.locator("#detail .viewer img")).to_be_visible()
+
+    def test_a_phone_without_a_folder_picker_offers_files(self):
+        self.page = self.open_page(
+            viewport={"width": 360, "height": 740}, has_touch=True, is_mobile=True
+        )
+        self.page.goto(self.url + "#add")
+        area = self.area = self.page.locator(".upload:visible")
+        # iOS before 18.4 knows the attribute and ignores it.
+        area.locator("input").first.evaluate(
+            "i => i.removeAttribute('webkitdirectory')"
+        )
+        for state in ("nothing chosen", "chosen"):
+            with self.subTest(state):
+                area.locator("summary").tap()
+                for target in area.locator("summary, .menu button").all():
+                    box = target.bounding_box()
+                    self.assertGreaterEqual(box["height"], 44)
+                    self.assertGreaterEqual(box["x"], 0)
+                    self.assertLessEqual(box["x"] + box["width"], 360)
+                with self.page.expect_file_chooser() as chooser:
+                    area.get_by_role("button", name="Select folder").tap()
+                self.assertTrue(chooser.value.is_multiple())
+                chooser.value.set_files(self.files("10.jpg", "2.jpeg"))
+                expect(area.locator(".picked")).to_have_text("2 scans")
+                box = area.bounding_box()
+                self.assertLessEqual(box["x"] + box["width"], 360)
+        expect(self.page.locator("#confirm")).to_be_visible()
 
 
 if __name__ == "__main__":

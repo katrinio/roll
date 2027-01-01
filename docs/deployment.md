@@ -1,6 +1,6 @@
 # Deployment
 
-`rl serve` runs the web catalog on a server: every user signs in with Telegram and gets a private catalog, a SQLite database and the contact sheets, no scans. Originals, their folders and names stay on your computer. The browser reads a folder of JPEG or TIFF scans, draws the contact sheet and sends only that JPEG with the metadata.
+`rl serve` runs the web catalog on a server: every user signs in with Telegram and gets a private catalog, a SQLite database and the contact sheets, no scans. Originals stay on your computer. The browser reads a folder or files, JPEG or TIFF, draws the contact sheet and sends only that JPEG with the metadata. The sheet shows the names of the files, and the folder name is offered as the roll name.
 
 The setup follows the other apps on the VPS: Docker Compose, nginx with certbot on the host, data in `/srv/data`, `scripts/deploy.sh`.
 
@@ -21,7 +21,7 @@ The nginx site and the daily snapshot timer live in `the-hub-infra`: `nginx/roll
 - Host must be the public host and every write must come from the public origin with the `X-Roll` header, as in local mode. nginx sets `Host`.
 - Every page and API call needs a session; [sign-in and users](#sign-in-and-users) describes it. Only `/health`, the sign-in pages and the static files answer without one.
 - No route takes a server path: the folder picker, path preview and import, **Add scans** and building a sheet from scans are off. `scans_dir` is kept as metadata and never read on the server.
-- **Import scans** and **Add contact sheet** on a roll page draw the sheet in the browser with the layout of `rl sheet`. A folder or single files can mix `.jpg`, `.jpeg`, `.tif` and `.tiff` in any case. Unreadable scans are left out and listed with the reason.
+- **Import scans** and **Add contact sheet** on a roll page draw the sheet in the browser with the layout of `rl sheet`. A folder or single files can mix `.jpg`, `.jpeg`, `.tif` and `.tiff` in any case. Unreadable scans are left out and listed with the reason; other files are left out and listed by name.
 - TIFF scans are decoded by `tiff.js`, which ships with Roll; there is no CDN or npm package. Each file is decoded in its own Web Worker, which ends when the file is done, fails, takes over five minutes, or another selection replaces this one. Only the thumbnail leaves the worker.
 - Supported TIFF: 8- or 16-bit RGB or greyscale, BlackIsZero or WhiteIsZero, alpha, little- or big-endian, strips or tiles, no compression, LZW, Deflate or PackBits, horizontal predictor, orientation 1–8. Only the first image of a file is read.
 - Refused by name: BigTIFF, JPEG, CCITT, Zstandard and other compressions, CMYK, Lab, YCbCr, palette, 1- or 4-bit, 32-bit or floating-point samples, separate colour planes, the floating-point predictor. Convert such scans to 8- or 16-bit RGB TIFF or to JPEG.
