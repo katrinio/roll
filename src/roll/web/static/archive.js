@@ -10,15 +10,13 @@ const archive = $('#archive'),
 const query = $('#query'),
   group = $('#group'),
   filters = $('#filters');
-const source = $('#source'),
-  confirmForm = $('#confirm');
+const confirmForm = $('#confirm');
 let rolls = [],
   remote = false, // rl serve: contact sheets are made in the browser, scans stay local
   analytics = null, // rl serve: ask, on or off; null when there is nothing to ask
   matches = 0, // rolls the archive shows now
   shelfReady = false, // a camera or lens page says "not found" only once equipment has arrived
-  scanSet,
-  ticket,
+  scanSet, // what the import page will import
   root,
   warnings = [],
   shelf = {
@@ -771,13 +769,9 @@ function showRoll(roll, typed) {
           ? `<button data-act="sheet">${roll.sheet ? 'Rebuild' : 'Build'} contact sheet</button>`
           : ''
     }<button data-act="edit">Edit roll</button></div>
-    <form class="scans" hidden><label>Scan folder<input name="path" placeholder="/path/to/scans" required></label>
-      <button type="button" class="pick">Choose folder…</button><button class="primary">Add scans</button></form>
-    <form class="attach" hidden>
-      <label>Scan folder<input type="file" webkitdirectory multiple></label>
-      <label>Or JPEG or TIFF files<input type="file" multiple accept=".jpg,.jpeg,.tif,.tiff,image/jpeg,image/tiff"></label>
-      <p class="technical"></p><img class="attach-preview" alt="Contact sheet preview" hidden>
-      <button class="primary" disabled>Save contact sheet</button></form>
+    <div class="attach" hidden><div></div>
+      <form><p class="technical"></p><img class="attach-preview" alt="Contact sheet preview" hidden>
+        <button class="primary">${remote ? 'Save contact sheet' : 'Add scans'}</button></form></div>
     <form class="edit fields" hidden>
       <label>Roll name<input name="name" maxlength="512" placeholder="${esc(roll.name)}"></label>
       <label>Date loaded<input name="loaded_at" type="date" required></label>
@@ -859,43 +853,39 @@ function showRoll(roll, typed) {
     },
     typed,
   );
-  const scansForm = $('#detail .scans'),
-    editForm = $('#detail .edit');
-  const attachForm = $('#detail .attach'),
-    attachButton = $('#detail [data-act="attach"]');
-  let attachCanvas;
-  if (attachButton) attachButton.onclick = () => (attachForm.hidden = !attachForm.hidden);
-  attachForm.onchange = (e) =>
-    run(attachForm.querySelector('.primary'), async () => {
-      const { thumbs } = await readSelection(e.target.files, attachForm.querySelector('.technical'));
-      // The sheet shows the roll as it is now; later edits keep this title until it is replaced.
-      attachCanvas = drawSheet(thumbs, sheetTitle(roll.loaded_at, roll.film, roll.camera));
-      const preview = attachForm.querySelector('img');
-      preview.src = attachCanvas.toDataURL('image/jpeg', 0.7);
-      preview.hidden = false;
-      if (!isArchived(roll) && roll.status !== 'failed')
-        attachForm.querySelector('.technical').textContent += ' · Saving moves the roll to the archive';
-    }).then(() => (attachForm.querySelector('.primary').disabled = !attachCanvas));
+  const editForm = $('#detail .edit'),
+    attach = $('#detail .attach'),
+    attachForm = attach.querySelector(':scope > form'),
+    attachSave = attachForm.querySelector('.primary'),
+    attachButton = $('#detail [data-act="attach"], #detail [data-act="scans"]');
+  let attached;
+  if (attachButton) attachButton.onclick = () => (attach.hidden = !attach.hidden);
+  uploadArea(attach.firstElementChild, {
+    button: attachSave,
+    read: remote ? readScans : async (path) => ({ ...(await api('scans', { path })), path, notes: [path] }),
+    done(selection) {
+      if (remote) {
+        // The sheet shows the roll as it is now; later edits keep this title until it is replaced.
+        const canvas = drawSheet(selection.thumbs, sheetTitle(roll.loaded_at, roll.film, roll.camera));
+        const preview = attachForm.querySelector('img');
+        preview.src = canvas.toDataURL('image/jpeg', 0.7);
+        preview.hidden = false;
+        if (!isArchived(roll) && roll.status !== 'failed')
+          attachForm.querySelector('.technical').textContent = 'Saving moves the roll to the archive';
+        attached = canvas;
+      } else attached = selection.path;
+    },
+  });
   attachForm.onsubmit = (e) => {
     e.preventDefault();
-    const button = attachForm.querySelector('.primary');
-    run(button, async () => {
-      keep(await saving('attach', async () => api(`rolls/${roll.id}/sheet`, { image: await sheetData(attachCanvas) })));
+    if (!remote) return change(attachSave, '/scans', { path: attached });
+    run(attachSave, async () => {
+      keep(await saving('attach', async () => api(`rolls/${roll.id}/sheet`, { image: await sheetData(attached) })));
       showRoll(rolls.find((r) => r.id === roll.id));
     });
   };
   const sheetButton = $('#detail [data-act="sheet"]');
   if (sheetButton) sheetButton.onclick = () => change(sheetButton, '/sheet', {});
-  const scansButton = $('#detail [data-act="scans"]');
-  if (scansButton) scansButton.onclick = () => (scansForm.hidden = !scansForm.hidden);
-  scansForm.querySelector('.pick').onclick = (e) =>
-    run(e.target, async () => {
-      scansForm.elements.path.value = await api('pick', {});
-    });
-  scansForm.onsubmit = (e) => {
-    e.preventDefault();
-    change(scansForm.querySelector('.primary'), '/scans', { path: scansForm.elements.path.value });
-  };
   // Only changed fields are sent, so edits made meanwhile in the CLI stay.
   const initial = {
     name: roll.custom_name,
@@ -972,12 +962,24 @@ function route() {
   } else if (!newRoll.hidden) $('#manual').elements.loaded_at.value ||= today();
   else if (!archive.hidden) browse();
   else if (!importer.hidden) {
-    source.reset();
-    $('#files').reset();
     confirmForm.hidden = true;
-    $('#destination').textContent = remote
-      ? 'The contact sheet is made in this browser. Scans stay on this computer.'
-      : 'Archive · ' + root;
+    confirmForm.reset();
+    syncFilm(confirmForm);
+    syncLenses(confirmForm, []);
+    let suggested; // a name taken from the folder follows the selection; a typed one stays
+    uploadArea($('#scans'), {
+      button: confirmForm.querySelector('.primary'),
+      read: remote ? readScans : previewFolder,
+      done(selection) {
+        scanSet = selection;
+        const { name } = confirmForm.elements;
+        if (selection.folder && (!name.value.trim() || name.value === suggested)) name.value = suggested = selection.folder;
+        if (remote) previewSheet();
+        else $('#sample').src = selection.image;
+        confirmForm.hidden = false;
+      },
+    });
+    $('#destination').textContent = remote ? '' : 'Archive · ' + root;
   }
   window.scrollTo(0, 0);
 }
@@ -1037,69 +1039,16 @@ $('#manual').onsubmit = (e) => {
     location.hash = roll.id;
   });
 };
-$('#pick').onclick = (e) =>
-  run(e.target, async () => {
-    source.elements.path.value = await api('pick', {});
-    source.requestSubmit();
-  });
-source.oninput = () => {
-  confirmForm.hidden = true;
-};
-source.onsubmit = (e) => {
-  e.preventDefault();
-  confirmForm.hidden = true;
-  run($('#source .primary'), async () => {
-    const path = source.elements.path.value;
-    const data = await api('preview', { path });
-    if (path !== source.elements.path.value) return;
-    ticket = data.ticket;
-    $('#sample').src = 'data:image/jpeg;base64,' + data.image;
-    $('#summary').textContent =
-      data.count +
-      ' scans · ' +
-      (data.in_place ? 'Index in place' : 'Copy scans to archive') +
-      (data.skipped.length ? ' · Unreadable: ' + data.skipped.join(', ') : '') +
-      (data.keywords.length ? ' · Existing tags: ' + data.keywords.join(', ') : '');
-    confirmForm.reset();
-    for (const field of ['name', 'film', 'camera', 'loaded_at']) {
-      const input = confirmForm.elements[field];
-      input.value = data[field];
-      input.readOnly = data.existing.includes(field);
-    }
-    syncFilm(confirmForm);
-    syncLenses(confirmForm, []);
-    confirmForm.hidden = false;
-  });
-};
-// Reads the scans of a selection into thumbnails and says how it went. A newer selection
-// stops the one still being read.
-let reading;
-async function readSelection(fileList, status) {
-  reading?.abort();
-  const controller = (reading = new AbortController());
-  const files = sheetScans(fileList);
-  if (!files.length) {
-    if (fileList.length) track('sheet_prepared', { outcome: 'no_files' });
-    throw Error('No JPEG or TIFF scans in this selection.');
-  }
-  const { thumbs, skipped, unconverted } = await sheetThumbs(
-    files,
-    (i, n) => (status.textContent = `Reading scan ${i + 1} of ${n}…`),
-    controller.signal,
-  );
-  // A big JPEG cannot be stopped midway; its result must not replace the newer selection.
-  if (controller.signal.aborted) throw new DOMException('The selection was replaced.', 'AbortError');
-  const tiffs = files.filter(isTiff).length;
-  track('sheet_prepared', {
-    outcome: thumbs.length ? 'ready' : 'unreadable',
-    format: !tiffs ? 'jpeg' : tiffs === files.length ? 'tiff' : 'mixed',
-  });
-  if (!thumbs.length) throw Error('No readable scans. ' + (skipped.length ? 'Unreadable: ' + skipped.join(', ') : 'Check the files.'));
-  status.textContent =
-    `${thumbs.length} scans · They stay on this computer` +
-    (skipped.length ? ' · Unreadable: ' + skipped.join(', ') : '') +
-    (unconverted.length ? ' · Colour profile not applied, colours may differ: ' + unconverted.join(', ') : '');
-  return { thumbs, folder: (files[0].webkitRelativePath || '').split('/')[0] };
+// rl web: checks a folder on this computer and draws its preview on the server.
+async function previewFolder(path) {
+  const data = await api('preview', { path });
+  return {
+    ticket: data.ticket,
+    image: 'data:image/jpeg;base64,' + data.image,
+    count: data.count,
+    folder: data.name,
+    notes: [data.in_place ? 'Index in place' : 'Copy scans to archive', data.skipped.length && 'Unreadable: ' + data.skipped.join(', ')],
+  };
 }
 const importTitle = () =>
   sheetTitle(confirmForm.elements.loaded_at.value, filmLabel(confirmForm), confirmForm.elements.camera.value);
@@ -1108,22 +1057,6 @@ function previewSheet() {
   previewQueued = false;
   $('#sample').src = drawSheet(scanSet.thumbs, importTitle()).toDataURL('image/jpeg', 0.7);
 }
-$('#files').onchange = (e) => {
-  notify('');
-  confirmForm.hidden = true;
-  readSelection(e.target.files, $('#summary'))
-    .then((selection) => {
-      scanSet = selection;
-      confirmForm.reset();
-      for (const input of confirmForm.elements) input.readOnly = false;
-      confirmForm.elements.name.value = selection.folder;
-      syncFilm(confirmForm);
-      syncLenses(confirmForm, []);
-      previewSheet();
-      confirmForm.hidden = false;
-    })
-    .catch((error) => error.name === 'AbortError' || notify(error.message));
-};
 confirmForm.oninput = () => {
   if (remote && scanSet && !previewQueued) previewQueued = requestAnimationFrame(previewSheet);
 };
@@ -1134,7 +1067,7 @@ confirmForm.onsubmit = (e) => {
     const roll = await saving('import', async () =>
       api(
         'import',
-        remote ? { ...values, image: await sheetData(drawSheet(scanSet.thumbs, importTitle())) } : { ticket, ...values },
+        remote ? { ...values, image: await sheetData(drawSheet(scanSet.thumbs, importTitle())) } : { ticket: scanSet.ticket, ...values },
       ),
     );
     rolls.unshift(roll);
@@ -1190,9 +1123,7 @@ api('rolls')
   .then((data) => {
     ({ rolls, root, warnings, remote, analytics } = data);
     showAnalytics();
-    source.hidden = remote;
     $('#logout').hidden = !remote;
-    $('#files').hidden = !remote;
     setupFilters();
     route();
     if (fridgeView.hidden) loadShelf().catch(() => {}); // fills the film and camera suggestions

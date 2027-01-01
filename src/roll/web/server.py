@@ -229,7 +229,7 @@ def pick_folder():
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
-        raise ValueError("Folder picker unavailable. Enter the path below.") from None
+        raise ValueError("Folder picker unavailable. Use Enter folder path.") from None
     if result.returncode:
         raise ValueError("No folder selected. Try again or enter its path.")
     return result.stdout.rstrip("\n")
@@ -720,6 +720,11 @@ def create_app(root: Path, port: int, settings=None):
     def pick():
         return pick_folder()
 
+    @app.post("/api/scans")
+    def count_scans(source: Source):
+        folder, files = scans.source_scans(root.resolve(), Path(source.path.strip()))
+        return dict(count=len(files), folder=folder.name)
+
     @app.post("/api/preview")
     def preview(source: Source):
         with connect(root) as conn:
@@ -749,11 +754,6 @@ def create_app(root: Path, port: int, settings=None):
             image=base64.b64encode(data.getvalue()).decode(),
             # roll.toml next to the scans is not read: the database is the only source.
             name=plan.folder.name,
-            existing=[],
-            film="",
-            camera="",
-            loaded_at="",
-            keywords=[],
         )
 
     @app.post("/api/import")
@@ -761,7 +761,7 @@ def create_app(root: Path, port: int, settings=None):
         with lock, connect(root) as conn:
             plan = pending.get(body.ticket)
             if not plan or plan_import(conn, root, str(plan.folder)) != plan:
-                raise ValueError("Folder or preview changed. Preview again.")
+                raise ValueError("The folder has changed. Select it again.")
             roll = import_roll(
                 conn, root, plan, body.model_dump(), body.tags.split(",")
             )
