@@ -8,9 +8,8 @@ from pathlib import Path
 import unittest
 
 
-import tests  # noqa: F401 - a temporary HOME, before Roll reads it
+from tests.support import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 CLI_ENTRY = "from roll.cli import app; app()"
 
@@ -62,7 +61,7 @@ class CliSmokeTests(unittest.TestCase):
             self.assertFalse((archive / ".roll" / "stock.toml").exists())
 
     def test_legacy_archive_is_migrated_before_use(self) -> None:
-        from tests.test_archive_db import legacy_archive
+        from tests.unit.test_archive_db import legacy_archive
 
         with (
             tempfile.TemporaryDirectory() as home,

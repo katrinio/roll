@@ -12,9 +12,9 @@ from unittest.mock import patch
 from roll.app.archive.sheet_watch import sync_sheets
 from roll.app.workspace import archive_db, db, rolls, server_catalog, stock
 from tests.support import ArchiveCase, scan
-from tests.test_cli_flows import CliCase
-from tests.test_server import ServerCase, encoded, jpeg
-from tests.test_web import WebCase
+from tests.integration.test_cli_flows import CliCase
+from tests.integration.test_server import ServerCase, encoded, jpeg
+from tests.integration.test_web import WebCase
 
 STAGES = ("loaded", "processing", "archived")
 MOVES = {

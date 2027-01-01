@@ -6,8 +6,7 @@ import unittest
 
 from roll.app.archive.search import search_rolls_by_filters
 from roll.app.workspace import rolls
-from tests.support import ArchiveCase
-from tests.test_tiff_decoder import NODE, ROOT, node_available
+from tests.support import NODE, ROOT, ArchiveCase
 
 SCRIPT = ROOT / "src" / "roll" / "web" / "static" / "search.js"
 ROLL = {
@@ -40,7 +39,7 @@ class SearchTests(ArchiveCase):
                 found = search_rolls_by_filters([self.archive], query=query)
                 self.assertEqual(bool(found), expected)
 
-    @unittest.skipUnless(node_available(), "Node is not installed")
+    @unittest.skipUnless(NODE, "Node is not installed")
     def test_browser(self):
         code = (
             "const [script, roll, queries] = process.argv.slice(1);"

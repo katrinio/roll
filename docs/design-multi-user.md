@@ -105,7 +105,7 @@ The same contract in every project that cockpit manages. `Authorization: Bearer 
 
 ## Plan
 
-1. **Accounts store** — done: `accounts.py`, `accounts_schema/0001_init.sql`, `tests/test_accounts.py`.
+1. **Accounts store** — done: `accounts.py`, `accounts_schema/0001_init.sql`, `tests/unit/test_accounts.py`.
 2. **Login and per-user archives** — done. In `rl serve`: Telegram OIDC, the session, `ensure_archive` with the adoption, the navigation rule, `login.html`, multi-archive scripts, environment in `compose.yml`. Deploy with Basic auth still on. *Accept:* two users never see each other's rolls; a disabled user gets 401 on the next request; an interrupted adoption finishes at startup; backup and restore round-trip.
 3. **Admin API** — done: `roll/web/admin.py`, the `hub` network in `compose.yml`, secrets from Infisical through `scripts/compose.sh`. *Accept:* contract tests pass; `/admin-api/` from outside is 404.
 4. **Remove Basic auth** in `the-hub-infra`.

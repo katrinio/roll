@@ -18,10 +18,9 @@ from fastapi.testclient import TestClient
 from roll.app.workspace import accounts, db, rolls
 from roll.web import analytics
 from roll.web.server import create_app, prepare
-from tests.support import PUBLIC, server_settings, sign_in
-from tests.test_auth import ServerAuthCase
-from tests.test_server import encoded, jpeg
-from tests.test_tiff_decoder import NODE, ROOT, node_available
+from tests.support import NODE, PUBLIC, ROOT, server_settings, sign_in
+from tests.integration.test_auth import ServerAuthCase
+from tests.integration.test_server import encoded, jpeg
 
 OWNER, TESTER = 7, 8
 FILM = dict(film="HP5", film_iso=400, film_format="35mm")
@@ -647,7 +646,7 @@ class SaveFailedTests(AnalyticsCase):
                     (response.status_code, response.json()["reason"]), answer
                 )
 
-    @unittest.skipUnless(node_available(), "Node is not installed")
+    @unittest.skipUnless(NODE, "Node is not installed")
     def test_the_browser_reports_a_failed_save_once(self):
         out = subprocess.run(
             [NODE, "-e", BROWSER, *(str(STATIC / f) for f in ("api.js", "sheet.js"))],

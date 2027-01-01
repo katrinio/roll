@@ -16,8 +16,8 @@ from roll.app.workspace import db, rolls, scans, sheets, stock
 from roll.cli import app
 from roll.messages import set_language
 from roll.web.server import create_app
-from tests.support import scan
-from tests.test_archive_db import legacy_archive
+from tests.support import ROOT, scan
+from tests.unit.test_archive_db import legacy_archive
 
 LEGACY_FILES = ("roll.toml", "stock.toml", "config.toml", ".txt")
 
@@ -486,7 +486,7 @@ class ImportCrashTests(CliCase):
         self.conn = self.connect(self.archive)
 
     def crash_at(self, step):
-        env = dict(os.environ, PYTHONPATH=str(Path(__file__).parents[1] / "src"))
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
         args = [sys.executable, "-c", CRASH, str(self.archive), str(self.source), step]
         self.assertEqual(subprocess.run(args, env=env).returncode, 9)
 

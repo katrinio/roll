@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 import tests
+from tests.support import ROOT
 
-ROOT = Path(__file__).parents[1]
 # What a careless test would do: save a config without patching anything.
 SAVE = """
 from roll.app.config import CONFIG_FILE, Config, save_config
@@ -46,9 +46,14 @@ class IsolationTests(unittest.TestCase):
 
     def test_every_test_module_has_the_temporary_home(self):
         self.assertEqual(os.environ["HOME"], tests._home.name)
-        for path in (ROOT / "tests").glob("test_*.py"):
+        modules = list((ROOT / "tests").rglob("test_*.py"))
+        self.assertIn(Path(__file__), modules)
+        for path in modules:
             with self.subTest(path.name):
                 self.assertRegex(path.read_text(), r"(?m)^(from tests|import tests\b)")
+
+    def test_every_test_module_is_in_a_folder_that_gives_it_a_marker(self):
+        self.assertEqual(list((ROOT / "tests").glob("test_*.py")), [])
 
 
 if __name__ == "__main__":

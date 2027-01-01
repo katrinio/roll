@@ -18,8 +18,8 @@ from PIL import Image
 
 from roll.app.workspace import accounts, db, server_catalog
 from roll.web import auth
-from tests.support import PUBLIC, server_settings
-from tests.test_lifecycle import version_4_archive
+from tests.support import PUBLIC, ROOT, server_settings
+from tests.integration.test_lifecycle import version_4_archive
 
 RL = "from roll.cli import app; app()"
 # /health then fails once with a handled error and once with an unhandled one.
@@ -62,7 +62,7 @@ class ServerLogTests(unittest.TestCase):
         with (self.home / "out").open("w") as out, (self.home / "err").open("w") as err:
             self.server = subprocess.Popen(
                 command,
-                cwd=Path(__file__).parents[1],
+                cwd=ROOT,
                 env={"HOME": str(self.home), **SECRETS, **env},
                 stdout=out,
                 stderr=err,
