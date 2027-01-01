@@ -104,6 +104,16 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 - Link to existing docs instead of copying them.
 - Keep the existing style: short, scannable, English.
 
+### Screenshots
+
+Before finalizing a PR that changes the interface, compare every screenshot of `README.md` and `docs/` with the real pages: the whole image, not only the part you changed. Retake the stale ones yourself in the same PR.
+
+- **README** (`readme-roll-*`): a temporary copy of the owner's catalog, from the newest local backup in `~/roll-backups` on the owner's computer. Run it on an isolated `rl serve` (see [Isolation](#isolation)) and compare checksums of the backup before and after. If the backup is missing, tell the user.
+- **Tests, experiments and other docs:** synthetic or demo data only, never the owner's catalog.
+- The backup also holds catalogs of other users. Use only the owner's one, never open the others. If it is not clear which one is the owner's, ask.
+- Publish no new personal data: show only rolls, tags, notes and equipment that the current image shows already. Anything else, and any secret, stays out or needs the user's consent.
+- Never go to production for data without a separate consent, also not to refresh the backup.
+
 ## Git workflow
 
 - Branch from the up-to-date `next`. Open PRs against `next`.
@@ -160,5 +170,5 @@ test "$(git branch --show-current)" = "$branch"
 1. The change matches the task, nothing more.
 2. You reviewed the full diff and removed extra code and unrelated edits.
 3. Lint, format and tests passed, and you ran them.
-4. Docs are current; the README has been explicitly reviewed and updated if necessary.
+4. Docs are current; the README has been explicitly reviewed and updated if necessary. Stale [screenshots](#screenshots) are retaken in the same PR, not left to the user.
 5. The final report states what changed, which checks ran, and what remains unverified or limited.
