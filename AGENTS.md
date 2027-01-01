@@ -120,7 +120,7 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 | `next` → `main` | merge commit | a release: the commits stay the same in both branches |
 | `main` → `next` | merge commit, only when the fast-forward after a release is not possible | joins the histories again without a force push |
 
-GitHub allows every method for every pull request, so check the method before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
+A ruleset lets `main` change only through a pull request with a merge commit. For `next` GitHub allows every method, so check it before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
 
 ### Releases
 
