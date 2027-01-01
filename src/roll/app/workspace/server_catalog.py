@@ -61,14 +61,34 @@ def store(conn: sqlite3.Connection, root: Path, data: bytes, apply) -> rolls.Rol
             roll = apply(conn)
             pending = sheet_file(root, roll.id).with_suffix(PENDING)
             os.replace(out.name, pending)
-    except BaseException:
+    except BaseException as exc:
         Path(out.name).unlink(missing_ok=True)
-        if pending:
+        if isinstance(exc, rolls.Repeated):
+            _finish(root, exc.roll.id)
+        elif pending:
             pending.unlink(missing_ok=True)
         raise
     # Committed. If this rename fails, the old sheet stays and recover() finishes the job.
-    os.replace(pending, sheet_file(root, roll.id))
+    _finish(root, roll.id)
     return roll
+
+
+def _finish(root: Path, roll_id: str) -> None:
+    target = sheet_file(root, roll_id)
+    try:
+        os.replace(target.with_suffix(PENDING), target)
+    except FileNotFoundError:  # the same request, sent twice, was here first
+        if not target.is_file():
+            raise
+
+
+def holds(root: Path, roll_id: str, data: bytes) -> bool:
+    """Whether data is the sheet of the roll, also one that waits for its last step."""
+    target = sheet_file(root, roll_id)
+    return any(
+        path.is_file() and path.read_bytes() == data
+        for path in (target.with_suffix(PENDING), target)
+    )
 
 
 def recover(conn: sqlite3.Connection, root: Path) -> None:

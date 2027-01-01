@@ -1,6 +1,6 @@
 // The status of a film: a control that shows its lifecycle and the moves the server allows.
 const LIFECYCLE = ['available', 'loaded', 'processing', 'archived'];
-const statusTitle = (status) => status[0].toUpperCase() + status.slice(1);
+const statusTitle = (status) => (status === 'loaded' ? 'In camera' : status[0].toUpperCase() + status.slice(1));
 const MOVES = {
   'available loaded': 'Load into camera…',
   'loaded processing': 'Finish shooting',

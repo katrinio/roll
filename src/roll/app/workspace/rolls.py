@@ -1,5 +1,6 @@
 """Rolls: one exposed film each, identified by a UUID."""
 
+import hashlib
 import sqlite3
 import tomllib
 import uuid
@@ -19,6 +20,22 @@ TERMS = {kind: dictionaries.REFERENCES[kind][0] for kind in ("keywords", "featur
 
 class StatusChanged(ValueError):
     """The status changed since it was shown."""
+
+
+class Repeated(Exception):
+    """The same request came again. roll is what the first one saved."""
+
+    def __init__(self, roll):
+        super().__init__(roll.id)
+        self.roll = roll
+
+
+class RequestReused(ValueError):
+    """Another request came with the id of one that saved roll."""
+
+    def __init__(self, roll):
+        super().__init__(str(Storage.REQUEST_REUSED))
+        self.roll = roll
 
 
 @dataclass(frozen=True)
@@ -51,6 +68,25 @@ SELECT = (
     "FROM rolls r JOIN films f ON f.id = r.film_id JOIN cameras c ON c.id = r.camera_id"
 )
 KNOWN_FIELDS = {field.name for field in fields(Roll)} | {"film", "camera"}
+
+
+def new_id(conn: sqlite3.Connection, request: uuid.UUID | None, content: bytes) -> str:
+    """The id of the roll that a request is about to create, in the same transaction.
+
+    A page sends a request again when the answer was lost. 24 characters of the id come from
+    the request and the last 12 are the digest of its content, so the roll itself tells a
+    repeat from a request that changed meanwhile."""
+    if request is None:
+        return str(uuid.uuid4())
+    start = str(request)[:24]
+    wanted = start + hashlib.sha256(content).hexdigest()[:12]
+    row = conn.execute(
+        "SELECT id FROM rolls WHERE substr(id, 1, 24) = ?", (start,)
+    ).fetchone()
+    if row is None:
+        return wanted
+    roll = get(conn, row[0])
+    raise Repeated(roll) if roll.id == wanted else RequestReused(roll)
 
 
 def create(
@@ -122,7 +158,8 @@ def load_from_stock(
     comment: str | None = None,
     **values,
 ) -> Roll:
-    """Take one film from a stock position and create a loaded roll in one transaction."""
+    """Take one film from a stock position and create a roll in one transaction: a loaded
+    one, or an archived one when its contact sheet is imported."""
     with transaction(conn):
         item = stock.take(conn, item_id)
         return create(

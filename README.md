@@ -62,7 +62,7 @@ for individual rolls.
 
 Follow each roll through its lifecycle:
 
-Available → Loaded → Processing → Archived
+Available → In camera → Processing → Archived
 
 A roll can also be marked as Failed at any stage.
 Mistakes happen. Occasionally, even before pressing the shutter.
