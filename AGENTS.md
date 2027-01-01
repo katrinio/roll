@@ -28,7 +28,7 @@ For changes to architecture, data models or storage, migrations or integrations,
 
 ## Quality gates
 
-Python 3.12 or newer. Set up with `pip install -e '.[dev]'` (see [docs/development.md](docs/development.md)).
+Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/development.md](docs/development.md)).
 
 | Check | Command | Where |
 |---|---|---|

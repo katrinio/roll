@@ -2,7 +2,7 @@
 name = "roll"
 dynamic = ["version"]
 description = "Personal film roll index"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = [
     "typer==0.29.5",
     # Click 8.5 overwrites argument help in Typer 0.16.
@@ -18,7 +18,7 @@ dependencies = [
 # rl serve only: the Telegram sign-in and the logs. The CLI and rl web do without it.
 # A tag archive, not git+https: the slim Docker image has no git.
 server = [
-    "hub-kit[admin,telegram] @ https://github.com/katrinio/hub-kit/archive/refs/tags/v1.4.0.tar.gz",
+    "hub-kit[admin,telegram] @ https://github.com/katrinio/hub-kit/archive/refs/tags/v2.0.0.tar.gz",
     # web/auth.py catches their errors directly.
     "httpx>=0.29.0,<1",
     "pyjwt[crypto]>=2.15.1,<3",
