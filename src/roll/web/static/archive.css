@@ -59,8 +59,9 @@ select:hover,
   outline-offset: 5px;
 }
 header,
+header nav,
 .bar,
-nav,
+#filters,
 .line,
 .tags,
 form,
@@ -75,6 +76,9 @@ header {
   border-bottom: 1px solid var(--rule);
   gap: 38px;
 }
+header nav {
+  gap: inherit;
+}
 .logo {
   font: italic bold 49px/1 var(--serif);
   letter-spacing: -3.5px;
@@ -82,15 +86,15 @@ header {
   padding-right: 4px;
 }
 .logo span,
-#add::first-letter,
+#add-menu summary::first-letter,
 #add-film::first-letter,
 .add::first-letter,
 sup {
   color: var(--red);
 }
-#add,
-#fridge-link,
-#equipment-link {
+header nav a,
+#add-menu summary {
+  line-height: 44px; /* easy to tap */
   white-space: nowrap;
 }
 .actions {
@@ -467,8 +471,42 @@ sup {
   font-size: 13px;
   line-height: 1.4;
 }
+#add-menu {
+  margin-block: -4px; /* the tall button does not move the title */
+}
+#add-menu > div,
+#settings-menu > div {
+  top: 100%;
+}
 #add-menu > div {
-  width: 300px;
+  width: min(300px, 90vw);
+}
+#settings-menu > div {
+  min-width: 180px;
+}
+#settings-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -11px; /* the icon, not its button, ends at the edge of the page */
+}
+header nav a,
+#settings-menu summary {
+  color: var(--grey);
+}
+header nav a:hover,
+header nav a[aria-current],
+#settings-menu[open] summary,
+#settings-menu summary:hover {
+  color: var(--ink);
+}
+#settings-menu svg {
+  width: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 .lead {
   margin-top: 18px;
@@ -571,7 +609,7 @@ sup {
 .bar h1 {
   margin-right: auto;
 }
-nav,
+#filters,
 .group {
   font-size: 14px;
   gap: 26px;
@@ -971,7 +1009,7 @@ fieldset {
 }
 /* The filters no longer fit in one row with the title and the search */
 @media (max-width: 1300px) {
-  nav {
+  #filters {
     order: 3;
     width: 100%;
     flex-wrap: wrap;
@@ -1031,11 +1069,14 @@ fieldset {
   .gear-add label {
     flex: 1 1 40%;
   }
-  nav {
-    justify-content: space-between;
-    gap: 9px;
+  #filters {
+    display: contents; /* Group by goes on after the filters */
   }
-  nav select {
+  #filters select,
+  #archive .group {
+    order: 3;
+  }
+  #filters select {
     max-width: 38vw;
     font-size: 13px;
     padding-right: 13px;
@@ -1182,15 +1223,7 @@ fieldset {
     width: min(320px, 90vw);
   }
 }
-/* No room in the header; the logo opens the archive too */
 @media (max-width: 370px) {
-  header {
-    gap: 8px;
-    font-size: 13px;
-  }
-  .logo {
-    font-size: 31px;
-  }
   #fridge .card,
   #fridge .cards > li > form {
     padding-inline: 16px;
@@ -1199,9 +1232,17 @@ fieldset {
     gap: 4px;
   }
 }
+/* The header is one row down to 320 px */
 @media (max-width: 520px) {
-  #archive-link {
-    display: none;
+  header {
+    gap: 3.7vw;
+    font-size: clamp(13px, 4vw, 15px);
+  }
+  .logo {
+    font-size: clamp(31px, 9.7vw, 38px);
+  }
+  #settings-menu {
+    margin-left: -8px; /* its button has space of its own around the icon */
   }
 }
 
@@ -1212,5 +1253,5 @@ fieldset {
 #consent .primary { margin-right: 10px; }
 .login { max-width: 34rem; padding-top: 12vh; }
 .login .primary { display: inline-block; margin-top: 12px; }
-#logout { margin: 0; } /* not the margin of page forms: it sits in the header row */
-#logout button { color: var(--grey); white-space: nowrap; }
+#logout { margin: 0; } /* not the margin of page forms: it is an item of a menu */
+#logout button { width: 100%; padding: 13px 18px; text-align: left; }

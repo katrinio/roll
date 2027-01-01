@@ -844,6 +844,14 @@ document.addEventListener('click', (event) => {
   for (const menu of document.querySelectorAll('details.menu[open]'))
     if (!menu.contains(event.target)) menu.open = false;
 });
+// Tab out of these menus closes them: left open, they cover what gets the focus.
+for (const menu of document.querySelectorAll('#add-menu, #settings-menu'))
+  menu.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+  });
+$('#settings-menu').ontoggle = (event) => {
+  if (event.target.open) track('settings_menu_opened');
+};
 document.addEventListener('keydown', (event) => {
   const menu = event.key === 'Escape' && document.querySelector('details.menu[open]');
   if (!menu) return;
@@ -898,6 +906,7 @@ function browse() {
 }
 
 function showRoll(roll, typed) {
+  if (!detail.hidden) showSection(isArchived(roll) ? '#' : '#fridge', false);
   const metadata = {
     Date: roll.loaded_at,
     Camera: roll.camera,
@@ -1102,6 +1111,13 @@ function showRoll(roll, typed) {
   };
 }
 
+// The section in the header. A page inside a section, such as a roll, is not the page of the link.
+function showSection(href, exact) {
+  for (const link of document.querySelectorAll('header nav a'))
+    if (link.getAttribute('href') === href) link.setAttribute('aria-current', exact ? 'page' : 'true');
+    else link.removeAttribute('aria-current');
+}
+
 function route() {
   const renamed = { shelf: 'fridge', cameras: 'equipment' }[location.hash.slice(1)]; // links from before the renames
   if (renamed) history.replaceState(null, '', '#' + renamed);
@@ -1118,6 +1134,8 @@ function route() {
   archive.hidden =
     !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden || !lensView.hidden;
   $('#add-menu').open = false;
+  const inEquipment = [equipmentView, cameraView, lensView].some((view) => !view.hidden);
+  if (!roll) showSection(inEquipment ? '#equipment' : fridgeView.hidden ? '#' : '#fridge', !archive.hidden || !fridgeView.hidden || !equipmentView.hidden);
   notify(archive.hidden ? notice : warnings.join(' '));
   notice = '';
   const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : !lensView.hidden ? 'lens' : { fridge: id, equipment: id, add: 'import' }[id];
@@ -1404,7 +1422,7 @@ api('rolls')
   .then((data) => {
     ({ rolls, root, warnings, remote, analytics } = data);
     showAnalytics();
-    $('#logout').hidden = !remote;
+    $('#settings-menu').hidden = !remote; // Sign out is all it has so far
     setupFilters();
     route();
     if (fridgeView.hidden) loadShelf().catch(() => {}); // fills the film and camera suggestions

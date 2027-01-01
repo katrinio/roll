@@ -19,17 +19,19 @@
   <script defer src="/archive.js"></script>
   <header>
     <a class="logo" href="#">Roll<span>.</span></a>
-    <a id="archive-link" href="#">Archive</a>
-    <a id="fridge-link" href="#fridge">Fridge</a>
-    <a id="equipment-link" href="#equipment">Equipment</a>
-    <details class="menu" id="add-menu">
-      <summary id="add">＋ Add roll</summary>
+    <nav aria-label="Main">
+      <a href="#">Archive</a>
+      <a href="#fridge">Fridge</a>
+      <a href="#equipment">Equipment</a>
+    </nav>
+    <details class="menu" id="settings-menu" hidden>
+      <summary aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.1 5.0L10.4 2.5L13.6 2.5L13.9 5.0L15.6 5.8L17.6 4.2L19.8 6.4L18.2 8.4L19.0 10.1L21.5 10.4L21.5 13.6L19.0 13.9L18.2 15.6L19.8 17.6L17.6 19.8L15.6 18.2L13.9 19.0L13.6 21.5L10.4 21.5L10.1 19.0L8.4 18.2L6.4 19.8L4.2 17.6L5.8 15.6L5.0 13.9L2.5 13.6L2.5 10.4L5.0 10.1L5.8 8.4L4.2 6.4L6.4 4.2L8.4 5.8Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </summary>
       <div>
-        <a href="#new">Load into camera<small>Start shooting a new roll.</small></a>
-        <a href="#add">Import scans<small>Create a contact sheet from developed film.</small></a>
+        <form id="logout" method="post" action="/logout"><button>Sign out</button></form>
       </div>
     </details>
-    <form id="logout" method="post" action="/logout" hidden><button>Sign out</button></form>
   </header>
   <main>
     <p id="notice" role="alert"></p>
@@ -56,6 +58,13 @@
             <option value="keywords">Tag</option>
           </select></label
         >
+        <details class="menu" id="add-menu">
+          <summary>＋ Add roll</summary>
+          <div>
+            <a href="#new">Load into camera<small>Start shooting a new roll.</small></a>
+            <a href="#add">Import scans<small>Create a contact sheet from developed film.</small></a>
+          </div>
+        </details>
       </div>
       <div id="results"><p class="empty">Loading archive…</p></div>
     </section>
