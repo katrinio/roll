@@ -62,7 +62,7 @@ def load_lang() -> str:
     """English without a readable config; the commands report what is wrong with it."""
     try:
         return _lang(read_config_data())
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return "EN"
 
 

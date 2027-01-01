@@ -119,7 +119,7 @@ def session_user(settings: Settings, data: Path, token: str) -> accounts.User | 
     """The active user of a session cookie: a disabled user is signed out on the next request."""
     try:
         user_id = jwt.decode(token, settings.secret, algorithms=["HS256"])["sub"]
-    except (jwt.InvalidTokenError, KeyError):
+    except jwt.InvalidTokenError, KeyError:
         return None
     with closing(accounts.connect(data)) as conn:
         user = accounts.get(conn, user_id)
