@@ -964,6 +964,7 @@ function route() {
   else if (!importer.hidden) {
     confirmForm.hidden = true;
     confirmForm.reset();
+    suggestDate();
     syncFilm(confirmForm);
     syncLenses(confirmForm, []);
     let suggested; // a name taken from the folder follows the selection; a typed one stays
@@ -1050,20 +1051,25 @@ async function previewFolder(path) {
     notes: [data.in_place ? 'Index in place' : 'Copy scans to archive', data.skipped.length && 'Unreadable: ' + data.skipped.join(', ')],
   };
 }
+// A roll imported without the date it was loaded gets the date of the import.
+const importDate = () => confirmForm.elements.loaded_at.value || today();
+// A roll without a name is shown by its date.
+const suggestDate = () => (confirmForm.elements.name.placeholder = importDate());
 const importTitle = () =>
-  sheetTitle(confirmForm.elements.loaded_at.value, filmLabel(confirmForm), confirmForm.elements.camera.value);
+  sheetTitle(importDate(), filmLabel(confirmForm), confirmForm.elements.camera.value);
 let previewQueued = false;
 function previewSheet() {
   previewQueued = false;
   $('#sample').src = drawSheet(scanSet.thumbs, importTitle()).toDataURL('image/jpeg', 0.7);
 }
 confirmForm.oninput = () => {
+  suggestDate();
   if (remote && scanSet && !previewQueued) previewQueued = requestAnimationFrame(previewSheet);
 };
 confirmForm.onsubmit = (e) => {
   e.preventDefault();
   run($('#confirm .primary'), async () => {
-    const values = { ...Object.fromEntries(new FormData(confirmForm)), lenses: checkedLenses(confirmForm) };
+    const values = { ...Object.fromEntries(new FormData(confirmForm)), loaded_at: importDate(), lenses: checkedLenses(confirmForm) };
     const roll = await saving('import', async () =>
       api(
         'import',

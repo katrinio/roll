@@ -145,8 +145,8 @@ def import_roll(conn, root: Path, plan: ImportPlan, fields: dict, tags: list[str
     values = {
         name: fields[name].strip() for name in ("name", "loaded_at", "camera", "film")
     }
-    if not all(values.values()):
-        raise ValueError("Name, date, camera and film are required.")
+    if not all(value for name, value in values.items() if name != "name"):
+        raise ValueError("Date, camera and film are required.")
     values["film"] = films.pick(
         conn, values["film"], fields.get("film_iso"), fields.get("film_format")
     )

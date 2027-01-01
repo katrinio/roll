@@ -170,7 +170,7 @@ class SheetUpload(BaseModel):
 
 
 class NewSheetRoll(SheetUpload, FilmChoice):
-    name: str = text()
+    name: str = text("")
     loaded_at: str = text()
     camera: str = text()
     tags: str = ""

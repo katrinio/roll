@@ -340,8 +340,8 @@ class UploadCase(BrowserCase):
             expect(self.field(name)).to_have_value(value)
         expect(self.field("film_format")).to_have_value("35mm")
 
-    def check_imported(self, name):
-        expect(self.page.locator("#detail h1")).to_have_text(name)
+    def check_imported(self, name, title=None):
+        expect(self.page.locator("#detail h1")).to_have_text(title or name)
         (roll,) = rolls.list_all(self.conn)
         self.assertEqual(
             (roll.name, roll.status, roll.film, roll.camera, roll.keywords),
@@ -390,9 +390,13 @@ class LocalUploadTests(UploadCase):
             path.press("Enter")
             expect(self.problem).to_contain_text("No JPEG, PNG or TIFF scans")
             expect(self.problem).to_contain_text("previous selection: 1 scan.")
-        self.confirm.click()
-        self.check_imported("nara")
-        self.assertTrue((self.archive / "2025/06-02/1.png").is_file())
+        with self.subTest("without a date and a name"):
+            self.page.clock.set_fixed_time("2027-01-05T12:00:00")
+            self.field("name").fill("")
+            self.field("loaded_at").fill("")
+            self.confirm.click()
+            self.check_imported(None, title="2027-01-05")
+            self.assertTrue((self.archive / "2027/01-05/1.png").is_file())
 
     def test_add_scans_to_a_roll_after_their_count(self):
         roll = self.roll()
@@ -518,6 +522,37 @@ class ServerUploadTests(UploadCase):
             self.check_described(values)
         self.confirm.click()
         self.check_imported("Trip")
+
+    def test_without_a_date_and_a_name_the_roll_gets_the_date_of_the_import(self):
+        self.page.clock.set_fixed_time("2027-01-05T12:00:00")
+        self.page.goto(self.url + "#add")
+        self.select("Select files", self.files("10.jpg"))
+        expect(self.field("name")).to_have_attribute("placeholder", "2027-01-05")
+        self.describe()
+
+        def sheet(loaded_at):
+            self.field("loaded_at").fill(loaded_at)
+            # The sheet is drawn on the next frame.
+            return self.page.evaluate(
+                """() => new Promise((done) => requestAnimationFrame(() =>
+                  requestAnimationFrame(() => done(document.querySelector('#sample').src))))"""
+            )
+
+        undated = sheet("")
+        self.assertNotEqual(sheet("2025-06-02"), undated)
+        self.assertEqual(sheet("2027-01-05"), undated)
+        sheet("")
+        self.confirm.click()
+        self.check_imported(None, title="2027-01-05")
+        (roll,) = rolls.list_all(self.conn)
+        self.assertEqual(roll.loaded_at, "2027-01-05")
+
+        # The name follows the date once it is corrected.
+        self.page.get_by_role("button", name="Edit roll").click()
+        form = self.page.locator("#detail .edit")
+        form.get_by_label("Date loaded").fill("2015-06-02")
+        form.get_by_role("button", name="Save roll").click()
+        expect(self.page.locator("#detail h1")).to_have_text("2015-06-02")
 
     def test_files_that_are_not_scans(self):
         for name in ("notes.txt", "cover.png", ".DS_Store", "contact-sheet.jpg"):

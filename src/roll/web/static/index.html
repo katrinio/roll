@@ -168,8 +168,8 @@
           <img id="sample" alt="Contact sheet preview" />
         </div>
         <div class="fields">
-          <label>Roll name<input name="name" required /></label>
-          <label>Date loaded<input name="loaded_at" type="date" required /></label>
+          <label>Roll name<input name="name" /></label>
+          <label>Date loaded<input name="loaded_at" type="date" /><small>Leave empty to use today's date.</small></label>
           <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
           <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
           <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
