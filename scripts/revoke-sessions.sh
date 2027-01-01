@@ -10,9 +10,9 @@ if [[ ! -f "$db" ]]; then # sqlite3 would create it
   exit 1
 fi
 count=0
-# Versions of auth.db before 3 have no sessions.
-table="$(sqlite3 "$db" "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'sessions';")"
+# Versions of auth.db before 3 have no sessions. Without -init a ~/.sqliterc could change the output.
+table="$(sqlite3 -init /dev/null "$db" "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'sessions';")"
 if [[ "$table" == 1 ]]; then
-  count="$(sqlite3 -bail "$db" 'DELETE FROM sessions; SELECT changes();')"
+  count="$(sqlite3 -init /dev/null -bail "$db" 'DELETE FROM sessions; SELECT changes();')"
 fi
 echo "Sessions ended: $count"

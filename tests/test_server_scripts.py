@@ -94,6 +94,16 @@ class ServerScriptTests(unittest.TestCase):
             self.assertNotIn("Sessions ended", done.stdout)
         self.assertFalse((self.root / "missing.db").exists())
 
+    def test_sqlite_settings_of_the_operator_do_not_keep_sessions(self):
+        (self.root / "sqlite3").mkdir()
+        (self.root / "sqlite3/sqliterc").write_text(".headers on\n")
+        script = str(ROOT / "scripts/revoke-sessions.sh")
+        done = self.run_in(
+            script, str(self.data / "auth.db"), XDG_CONFIG_HOME=str(self.root)
+        )
+        self.assertEqual(done.stdout, "Sessions ended: 1\n", done.stderr)
+        self.assertEqual(self.sessions(), 0)
+
     def test_a_mistake_or_a_bad_copy_touches_nothing(self):
         backups = self.data / "backups"
         (backups / "empty.db").touch()
@@ -254,6 +264,20 @@ class ServerScriptTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertEqual(self.calls.read_text(), "")  # the container still runs
         self.assertEqual(self.name(), "Later")
+        self.assertEqual([*self.root.glob("data.*")], [])
+
+    def test_a_restore_works_without_the_data_folder(self):
+        self.snapshot(self.root / "snapshot")
+        shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
+        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        shutil.rmtree(self.data)
+        done = self.run_in(
+            str(self.site / "scripts/restore.sh"),
+            str(self.root / "snapshot"),
+            ROLL_DATA=f"{self.data}/",
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.name(), self.sessions()), ("Ann", 0))
         self.assertEqual([*self.root.glob("data.*")], [])
 
     def test_an_automatic_rollback_restores_for_the_owner_only(self):

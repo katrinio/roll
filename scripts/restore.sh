@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 snapshot="${1:?Usage: scripts/restore.sh <snapshot folder>}"
 data="${ROLL_DATA:-/srv/data/roll}"
+data="${data%/}"
 # The version that runs after the restore: the deployed one, or the one deploy.sh rolls back to.
 ROLL_TAG="${ROLL_TAG:-$(cat .roll-current 2>/dev/null || echo local)}"
 export ROLL_TAG
@@ -44,9 +45,14 @@ if [[ -f "$snapshot/auth.db" ]]; then
 fi
 
 aside="$data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
-chmod 700 "$data" # it keeps this mode when it is set aside
+# The folder is missing when it was lost, or after an interrupted restore.
+[[ ! -d "$data" ]] || chmod 700 "$data" # it keeps this mode when it is set aside
 docker compose stop roll
-mv "$data" "$aside"
+if [[ -d "$data" ]]; then
+  mv "$data" "$aside"
+else
+  aside="nowhere: $data was missing"
+fi
 mkdir -p "$data"
 if [[ -f "$snapshot/auth.db" ]]; then
   mv "$accounts" "$data/auth.db"

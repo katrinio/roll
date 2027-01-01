@@ -195,7 +195,7 @@ scripts/backup.sh
 sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
   DROP TABLE sessions;
   PRAGMA user_version = 2; COMMIT;"
-scripts/deploy.sh "$(cat .roll-previous)"
+scripts/deploy.sh v0.28.0
 ```
 
 An automatic rollback of `scripts/deploy.sh` to 0.28 uses the key too, so replace it right before the release that brings version 3, and again before every further attempt.
@@ -209,7 +209,7 @@ sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
   ALTER TABLE users DROP COLUMN analytics_consent_at;
   ALTER TABLE users DROP COLUMN analytics_id;
   PRAGMA user_version = 1; COMMIT;"
-scripts/deploy.sh "$(cat .roll-previous)"
+scripts/deploy.sh v0.14.3
 ```
 
 Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the owner has signed in, that catalog lives in the owner's folder, and such a version finds nothing. Going back to it means restoring the snapshot taken before the deployment that brought the sign-in. Once the new version runs, remove nginx Basic auth in `the-hub-infra`, so invited users reach `/invite/<code>`, and close `/admin-api/` there with `location /admin-api/ { return 404; }`.
@@ -218,7 +218,7 @@ Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the 
 
 `scripts/backup.sh` copies `auth.db` and then every catalog with the SQLite backup API, checks each copy, and hard-links each catalog's sheets next to it: `auth.db`, `users/<user id>/roll.db` and `users/<user id>/sheets/`. A catalog not yet moved to its owner keeps the earlier layout, `roll.db` and `sheets/` at the top, which the `restore.sh` of earlier versions reads. Taking a database before its sheets means every roll in the copy finds its sheet. It runs before every deployment and daily from the timer, and keeps snapshots, which only their owner can read, for 30 days (`ROLL_BACKUP_DAYS`). Snapshots on the same disk do not survive its loss. Until the off-site backup in `the-hub-infra` exists, copy them from your computer now and then: `rsync -a the-hub:/srv/backups/roll/ ~/roll-backups/`.
 
-To restore:
+To restore, first deploy the version that made the snapshot, or a newer one. This matters for snapshots with sessions: the `restore.sh` of 0.28 and earlier does not end them, and a session that was ended would work again after the next update.
 
 ```sh
 cd /home/katrin/projects/roll
@@ -278,7 +278,8 @@ The same version of Roll starts and upgrades `auth.db` again. An earlier version
 | `Session ended` | INFO | `session_id`, `reason`: `logout`, or `replaced` by a new sign-in in the same browser |
 | `Sessions ended` | INFO | `count`, `reason`: `disabled` |
 | `Session refused` | INFO | `session_id`, `reason`: `idle` or `expired` |
-| `Session not refreshed`, `Old sessions not deleted` | WARNING | `stack`: a database error; the request or the sign-in went on |
+| `Session not refreshed` | WARNING | `session_id`, `stack`: a database error; the request went on |
+| `Old sessions not deleted` | WARNING | `stack`: a database error; the sign-in went on |
 
 The messages and fields of Roll never hold a real address, a code, a cookie, a secret, a name, a Telegram ID or what a user typed. New records keep to this: a constant `message`, and counts, fixed words, a `roll_id` or a `session_id`, the number of a row, in fields. Never the token of a session or its digest.
 
