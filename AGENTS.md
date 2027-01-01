@@ -112,6 +112,22 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 - Do not touch uncommitted changes you did not make. Check `git status` first.
 - Open a PR only when asked.
 
+### Git and shell experiments
+
+The checkout of the user is not a place to try things. These rules are mandatory.
+
+- Experiment only in a separate worktree or a temporary copy. Never run an experimental `commit`, `rebase`, `reset` or `checkout` in the checkout of the user.
+- Before the first command that changes anything, check that the isolated place was created, that the current folder is that place, and that the branch is the expected one.
+- Stop at once if any part of this setup fails. Nothing after it may run: `a && cd b; c` still runs `c` in the old folder.
+
+```sh
+set -euo pipefail
+git -C "$repo" worktree add -q -b "$branch" "$tree" origin/next
+cd "$tree"
+test "$(git rev-parse --show-toplevel)" = "$(pwd -P)"
+test "$(git branch --show-current)" = "$branch"
+```
+
 ## Definition of Done
 
 1. The change matches the task, nothing more.
