@@ -108,11 +108,11 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 
 Before finalizing a PR that changes the interface, compare every screenshot of `README.md` and `docs/` with the real pages: the whole image, not only the part you changed. Retake the stale ones yourself in the same PR.
 
-- **README** (`readme-roll-*`): a temporary copy of the owner's catalog, from the newest local backup in `~/roll-backups` on the owner's computer. Run it on an isolated `rl serve` (see [Isolation](#isolation)) and compare checksums of the backup before and after. If the backup is missing, tell the user.
+- **README** (`readme-roll-*`): the owner's catalog alone, kept in `~/roll-readme-archive` on the owner's computer. Work with a temporary copy of it on an isolated `rl serve` (see [Isolation](#isolation)) and compare checksums of the original before and after. If it is missing, tell the user.
 - **Tests, experiments and other docs:** synthetic or demo data only, never the owner's catalog.
-- The backup also holds catalogs of other users. Use only the owner's one, never open the others. If it is not clear which one is the owner's, ask.
+- Never take screenshots from the server backups: they hold catalogs of other users.
 - Publish no new personal data: show only rolls, tags, notes and equipment that the current image shows already. Anything else, and any secret, stays out or needs the user's consent.
-- Never go to production for data without a separate consent, also not to refresh the backup.
+- Never go to production for data without a separate consent, also not to refresh that catalog.
 
 ## Git workflow
 
