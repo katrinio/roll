@@ -12,7 +12,7 @@ The path of a film through Roll, from the stock to the archive, as a user walks 
 - **Scope.** Writes are allowed, only on this server. Use the run name, such as `smoke-0101-1200`, as the name or the note of what you create.
 - **Cleanup.** Stop the server with Ctrl+C: the catalog, the scans and the temporary home are deleted. Check that the folder it printed is gone. There is nothing else to remove.
 
-Run the scenarios in order, in one session. All are required, at a width of 1280 px. 5 and 6 are also required at 390 px.
+Run the scenarios in order, in one session. All are required, at a width of 1280 px. 5, 6 and 7 are also required at 390 px.
 
 ## 1. Stock up
 
@@ -49,3 +49,27 @@ Run the scenarios in order, in one session. All are required, at a width of 1280
 - **Needs.** An open session. Independent of the steps before.
 - **Do.** You found `old-scans-2019`. The film was never in Roll, and you do not remember when it was loaded. Make up the film and the camera. Make its contact sheet.
 - **Expect.** A new archived roll with 8 frames and today's date. The stock is as it was.
+
+## 7. Replace a contact sheet
+
+- **Needs.** 4 and 6.
+- **Do.** The roll from step 6 got the wrong scans. Open it and replace its contact sheet with `lab-scans`. Do not reload the page. Then go to the archive and back to the roll.
+- **Expect.** The page shows 12 frames instead of 8 right after saving, and so does the archive. Same `id`, still one roll for it.
+
+## 8. Two rolls of one day
+
+- **Needs.** 6.
+- **Do.** Import `old-scans-2019` once more as a new roll with another name and the date of the roll from step 6. Go to the archive without a reload, then reload it.
+- **Expect.** The new roll stands before the older one of that day, both before and after the reload.
+
+## 9. A page that is out of date
+
+- **Needs.** 1. Two windows of the same session.
+- **Do.** Load a film into a camera. In the first window prepare the import of `lab-scans` for it, but do not save. In the second window move this roll to processing. Save in the first window, read what it says, and finish the import there.
+- **Expect.** The first save is refused and names the new status. Nothing is saved, and the scans stay chosen. The second attempt puts the contact sheet on the same `id`, `status` `archived`.
+
+## 10. Leave in the middle, and a long name
+
+- **Needs.** An open session.
+- **Do.** Choose `lab-scans` for import, type in a field and go to another page at once, then come back. After that load a new film with a name of 500 characters into a camera and add `lab-scans` to that roll.
+- **Expect.** No error on any page, and nothing saved by leaving. The roll with the long name takes the scans and is archived.
