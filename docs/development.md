@@ -29,7 +29,7 @@ pre-commit run --all-files
 
 ```bash
 ruff check .
-PYTHONPATH=src python -m unittest discover -s tests
+scripts/test.sh
 ```
 
 `tests/test_browser.py` drives the installed Google Chrome with Playwright; no other browser is downloaded. Without Chrome these tests are skipped locally and fail in CI.
@@ -88,6 +88,6 @@ This preserves the important UX bits:
 
 GitHub Actions runs:
 - `ruff check .`
-- `python -m unittest discover -s tests`
+- `scripts/test.sh`, the test files in parallel
 
 The workflow triggers on pull requests and pushes to `main`.

@@ -264,6 +264,11 @@ class ArchiveSearched(BaseModel):
     found: bool
 
 
+class SettingsMenuOpened(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: Literal["settings_menu_opened"]
+
+
 class Confirm(FilmChoice):
     ticket: str
     name: str
@@ -777,7 +782,11 @@ def create_app(root: Path, port: int, settings=None):
         @app.post("/api/usage")
         def usage(
             body: Annotated[
-                SheetPrepared | SaveFailed | SectionOpened | ArchiveSearched,
+                SheetPrepared
+                | SaveFailed
+                | SectionOpened
+                | ArchiveSearched
+                | SettingsMenuOpened,
                 Field(discriminator="event"),
             ],
             request: Request,

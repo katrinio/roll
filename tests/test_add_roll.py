@@ -239,7 +239,7 @@ class ServerPageTests(test_browser.ServerUploadCase):
 
     def open(self, item):
         self.page.goto(self.url, wait_until="networkidle")
-        self.page.locator("#add").click()
+        self.page.locator("#add-menu summary").click()
         self.page.locator("#add-menu").get_by_role("link", name=item).click()
         expect(self.page.locator("h1:visible")).to_have_text(item)
 
@@ -335,7 +335,8 @@ class ServerPageTests(test_browser.ServerUploadCase):
         self.page.goto(self.url + "#" + roll)
         expect(image).to_be_visible()
         old = image.evaluate(width)
-        self.page.locator("#add").click()
+        self.page.locator("header").get_by_role("link", name="Archive").click()
+        self.page.locator("#add-menu summary").click()
         self.page.locator("#add-menu").get_by_role("link", name="Import scans").click()
         self.way("Choose from Fridge").check()
         self.pick("Kyoto")

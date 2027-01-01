@@ -593,6 +593,7 @@ class EventTests(AnalyticsCase):
             ("save_failed", dict(operation="attach", reason="network")),
             ("archive_searched", dict(tool="search", found=False)),
             ("archive_searched", dict(tool="filter", field="film", found=True)),
+            ("settings_menu_opened", {}),
         ]
         for event, values in good:
             self.assertEqual(self.post("usage", event=event, **values).status_code, 200)
@@ -610,6 +611,7 @@ class EventTests(AnalyticsCase):
                 detail="disk full",
             ),
             dict(event="archive_searched", tool="filter", field="HP5", found=True),
+            dict(event="settings_menu_opened", item="Sign out"),
         ):
             with self.subTest(values):
                 self.assertEqual(self.post("usage", **values).status_code, 422)
@@ -783,6 +785,7 @@ class PrivacyTests(AnalyticsCase):
         self.client.get("/api/rolls?q=SECRET-query")
         self.post("usage", event="archive_searched", tool="search", found=True)
         self.post("usage", event="save_failed", operation="import", reason="server")
+        self.post("usage", event="settings_menu_opened")
 
         self.sdk.flush(5)
         self.assertEqual(
