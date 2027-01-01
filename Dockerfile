@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # setuptools-scm cannot see git in the build context; scripts/deploy.sh passes the version.
 ARG ROLL_VERSION=0.0.0

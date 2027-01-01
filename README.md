@@ -12,7 +12,7 @@ Keep your original scans where they belong — with you.
 [Instagram](https://instagram.com/roll.project) ·
 [Documentation](docs/_index.md)
 
-![Python](https://img.shields.io/badge/Python-3.12%2B-343430)
+![Python](https://img.shields.io/badge/Python-3.15%2B-343430)
 ![License](https://img.shields.io/badge/License-MIT-343430)
 ![Status](https://img.shields.io/badge/Status-Beta-b85343)
 
@@ -129,7 +129,7 @@ Feedback is particularly welcome at this stage.
 
 ### Run locally
 
-Requirements: Python 3.12 or newer.
+Requirements: Python 3.15 or newer.
 
 Install Roll using `uv`:
 

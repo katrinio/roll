@@ -40,7 +40,7 @@ def check_jpeg(data: bytes) -> None:
             if max(image.size) > MAX_SHEET_SIDE:
                 raise ValueError("The contact sheet is too large.")
             image.verify()
-    except (OSError, Image.DecompressionBombError):
+    except OSError, Image.DecompressionBombError:
         raise ValueError("The contact sheet is not a readable JPEG.") from None
 
 
@@ -102,7 +102,7 @@ def recover(conn: sqlite3.Connection, root: Path) -> None:
         try:
             with transaction(conn):
                 rolls.finish(conn, roll_id)
-        except (LookupError, ValueError):
+        except LookupError, ValueError:
             pending.unlink()  # the transaction that named it never committed
             log.warning("Interrupted contact sheet removed", extra={"roll_id": roll_id})
             continue

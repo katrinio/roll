@@ -65,7 +65,7 @@ def refresh_sheet(root: Path, roll: rolls.Roll, added: bool = False) -> None:
         state = sheets.inspect(folder, cfg)
         if state and sheets.needs_update(folder, state, force=False):
             sheets.rebuild(folder, state, cfg, lambda *_: None)
-    except (OSError, ValueError, sheets.SnapshotChanged):
+    except OSError, ValueError, sheets.SnapshotChanged:
         pass
 
 

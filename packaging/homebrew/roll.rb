@@ -8,7 +8,7 @@ class Roll < Formula
   license "MIT"
 
   depends_on "rust" => :build
-  depends_on "python@3.12"
+  depends_on "python@3.15"
 
   depends_on "jpeg-turbo"
   depends_on "libtiff"

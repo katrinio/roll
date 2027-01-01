@@ -17,7 +17,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.15"
 
       # Runs the browser TIFF decoder in tests/test_tiff_decoder.py; no npm packages.
       - name: Set up Node

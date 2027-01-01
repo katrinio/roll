@@ -256,7 +256,7 @@ def pick_folder():
         command = ["zenity", "--file-selection", "--directory"]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError, subprocess.TimeoutExpired:
         raise ValueError("Folder picker unavailable. Use Enter folder path.") from None
     if result.returncode:
         raise ValueError("No folder selected. Try again or enter its path.")
