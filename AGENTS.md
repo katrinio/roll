@@ -34,7 +34,7 @@ Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 |---|---|---|
 | Lint | `ruff check .` | CI, pre-commit |
 | Format | `ruff format .` | pre-commit (not CI) |
-| Tests | `python -m unittest discover -s tests` | CI |
+| Tests | `scripts/test.sh` | CI |
 | Hooks | `pre-commit run --all-files` | local |
 
 - During development run the relevant test module, for example `python -m unittest tests.test_web`.
@@ -104,6 +104,16 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 - Link to existing docs instead of copying them.
 - Keep the existing style: short, scannable, English.
 
+### Screenshots
+
+Before finalizing a PR that changes the interface, compare every screenshot of `README.md` and `docs/` with the real pages: the whole image, not only the part you changed. Retake the stale ones yourself in the same PR.
+
+- **README** (`readme-roll-*`): the owner's catalog alone, kept in `~/roll-readme-archive` on the owner's computer. Work with a temporary copy of it on an isolated `rl serve` (see [Isolation](#isolation)) and compare checksums of the original before and after. If it is missing, tell the user.
+- **Tests, experiments and other docs:** synthetic or demo data only, never the owner's catalog.
+- Never take screenshots from the server backups: they hold catalogs of other users.
+- Publish no new personal data: show only rolls, tags, notes and equipment that the current image shows already. Anything else, and any secret, stays out or needs the user's consent.
+- Never go to production for data without a separate consent, also not to refresh that catalog.
+
 ## Git workflow
 
 - Branch from the up-to-date `next`. Open PRs against `next`.
@@ -160,5 +170,5 @@ test "$(git branch --show-current)" = "$branch"
 1. The change matches the task, nothing more.
 2. You reviewed the full diff and removed extra code and unrelated edits.
 3. Lint, format and tests passed, and you ran them.
-4. Docs are current; the README has been explicitly reviewed and updated if necessary.
+4. Docs are current; the README has been explicitly reviewed and updated if necessary. Stale [screenshots](#screenshots) are retaken in the same PR, not left to the user.
 5. The final report states what changed, which checks ran, and what remains unverified or limited.
