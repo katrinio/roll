@@ -219,14 +219,17 @@ function renderRolls() {
   renderFilmStats();
 }
 
-// Rolls that are not in a camera, grouped by film. A roll names its film
-// by label, and labels are unique per film (films.key), so the label finds the film's id.
+// Rolls and stock name their film by label, and labels are unique per film (films.key).
+const filmOf = (label) => shelf.films.find((film) => film.label === label) || { id: label, name: label, label };
+const filmFacts = (film) =>
+  `<p class="technical">${film.iso ? 'ISO ' + film.iso : 'ISO not set'} · ${film.format ? esc(film.format) : 'Format not set'}</p>`;
+
+// Rolls that are not in a camera, grouped by film.
 function filmStats() {
-  const byLabel = new Map(shelf.films.map((film) => [film.label, film]));
   const groups = new Map();
   for (const roll of rolls) {
     if (roll.status === 'loaded') continue;
-    const film = byLabel.get(roll.film) || { id: roll.film, name: roll.film, label: roll.film };
+    const film = filmOf(roll.film);
     const group = groups.get(film.id) || { film, rolls: [] };
     group.rolls.push(roll);
     groups.set(film.id, group);
@@ -250,7 +253,7 @@ function renderFilmStats() {
     ? stats
         .map(({ film, shot, last, archived }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(film.name)}">${esc(film.name)}</h2>
         <span class="count" aria-label="${plural(shot, 'roll')} shot">${shot}</span></div>
-      <p class="technical">${film.iso ? 'ISO ' + film.iso : 'ISO not set'}<b>/</b>${film.format ? esc(film.format) : 'Format not set'}</p>
+      ${filmFacts(film)}
       <p class="step">Last used <time>${esc(last)}</time> · ${
         archived
           ? `<a href="#" data-film="${esc(film.label)}">${plural(archived, 'roll')} in the archive</a>`
@@ -623,6 +626,14 @@ function renderLenses(lenses) {
   filterLinks(list, 'lenses');
 }
 
+// A stock card down to its note; a failed one goes on with the reason.
+function stockFilm(item, state) {
+  const film = filmOf(item.film);
+  return `<div class="card-head"><h2 title="${esc(film.name)}">${esc(film.name)}</h2>
+      <span class="count" aria-label="${item.quantity} ${state}">×${item.quantity}</span></div>
+      ${filmFacts(film)}${item.comment ? `<p class="step">${esc(item.comment)}</p>` : ''}`;
+}
+
 function renderShelf() {
   const list = $('#positions');
   list.replaceChildren();
@@ -634,9 +645,7 @@ function renderShelf() {
   }
   for (const item of available) {
     const li = document.createElement('li');
-    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
-      <span class="count" aria-label="${item.quantity} in stock">×${item.quantity}</span></div>
-      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}<div class="card-status"></div>
+    li.innerHTML = `<div class="card">${stockFilm(item, 'in stock')}<div class="card-status"></div>
       <div class="card-actions"><button class="primary" data-act="load">Load into camera</button>
         <button data-act="restock" aria-label="Add one ${esc(item.film)}">+1</button>
         <details class="menu"><summary aria-label="More for ${esc(item.film)}">•••</summary>
@@ -713,10 +722,8 @@ function stockStatus(li, item, load) {
 // Film that failed before it was loaded: one card per film, note and reason.
 function failedCard(item) {
   const li = document.createElement('li');
-  li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
-      <span class="count" aria-label="${item.quantity} failed">×${item.quantity}</span></div>
-      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}
-      <div class="card-status"></div><p class="step">${['Never loaded', esc(item.failed_comment || '')].filter(Boolean).join(' · ')}</p></div>`;
+  li.innerHTML = `<div class="card">${stockFilm(item, 'failed')}
+      <p class="step">${['Never loaded', esc(item.failed_comment || '')].filter(Boolean).join(' · ')}</p><div class="card-status"></div></div>`;
   stockStatus(li, item);
   return li;
 }
