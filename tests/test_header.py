@@ -169,17 +169,21 @@ class SettingsEventTests(test_browser.ServerUploadCase):
             }"""
         )
         summary = self.page.locator("#settings-menu summary")
-        for count, key in enumerate(("Enter", "Enter", "Enter", "Escape"), 1):
-            summary.press(key)
+        self.assertEqual(events, [], "loading the page is not an opening")
+        # Each way opens the menu and closes it.
+        ways = [summary.click] * 2 + [summary.tap] * 2
+        ways += [lambda: summary.press("Enter"), lambda: summary.press("Escape")]
+        for count, act in enumerate(ways, 1):
+            act()
             self.page.wait_for_function("count => toggles === count", arg=count)
         self.page.wait_for_load_state("networkidle")
         self.page.wait_for_timeout(200)
         return events
 
     def test_each_opening_is_reported_once_and_only_with_consent(self):
-        for analytics, times in (("on", 2), ("ask", 0), ("off", 0), (None, 0)):
+        for analytics, times in (("on", 3), ("ask", 0), ("off", 0), (None, 0)):
             with self.subTest(analytics):
-                self.page = self.open_page()
+                self.page = self.open_page(has_touch=True)
                 self.assertEqual(
                     self.opened(analytics), [dict(event="settings_menu_opened")] * times
                 )
