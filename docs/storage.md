@@ -84,7 +84,7 @@ This archive uses the TOML format. Run rl migrate.
 After the migration:
 
 - every roll gets a UUID, and its folder becomes its `scans_dir`;
-- unknown fields of `roll.toml` are kept in the database with their types and come back in `rl export`;
+- unknown fields of `roll.toml` are kept in the database with their types and come back in `rl export`. Only names, values and types are kept: [comments are not](#toml-comments);
 - `roll.toml`, `stock.toml`, `vocabulary/*.txt` and `.roll/config.toml` stay byte for byte as they were. Roll no longer reads them. `rl doctor` counts the old `roll.toml` files as information. Keep them as a record of the migration or delete them yourself.
 
 ## Database upgrades
@@ -204,6 +204,14 @@ rl import ~/Desktop/plenka-export
 - A **full copy** is the only way to keep your scans. Close `rl web` and any running `rl sheet --watch` before you copy the archive folder. Otherwise the copy can catch `roll.db-wal` and `roll.db-shm` in the middle of a write. If you cannot stop them, run `rl backup` first and keep that file with the copy.
 
 A catalog served by `rl serve` keeps no scans: `scripts/backup.sh` snapshots `auth.db` and every user's database and contact sheets together. See [deployment.md](deployment.md#backups-and-restore).
+
+### TOML comments
+
+Roll keeps the data of a TOML file, not its text. Comments, order and number spelling such as `0xff` are not kept:
+
+- `rl migrate` and `rl import` do not store comments, also those next to fields Roll does not know. Up to 0.31.0 a comment on the line of an unknown field could survive.
+- `rl export` does not write comments, also those that an earlier version stored.
+- The source stays as it was: `rl migrate` does not change `roll.toml`, and `rl import` does not change the export. Keep these files if their comments matter, or move the text into the note of the roll.
 
 ### Restoring a backup
 

@@ -168,6 +168,8 @@ For step 4 the script puts files into `/run/hub-maintenance`, which nginx reads 
 
 The data folder is a volume, so the update never touches it. The deployed commit is written to `.roll-current`, the one before it to `.roll-previous`.
 
+For the release with schema 6, follow [its checklist](deploy-schema-6.md).
+
 A release with a new schema upgrades `auth.db` and every catalog when `rl serve` starts, after the snapshot of step 3. Before its upgrade each database is also copied next to itself: a catalog to its `.roll/backups`, `auth.db` to `/srv/data/roll/backups`. Without the copy the upgrade does not start.
 
 If the new version does not answer `/health` within a minute, the script starts the version that ran before and fails with an error. If the failed version had already changed the schema version, the older one could not open the database, so the script first restores the snapshot of step 3 with `scripts/restore.sh`: the data it replaces is moved to `/srv/data/roll.before-restore-<time>`, never deleted. Without a schema change the database is left as it is.
