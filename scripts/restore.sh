@@ -42,6 +42,7 @@ mv "$data" "$aside"
 mkdir -p "$data"
 if [[ -f "$snapshot/auth.db" ]]; then
   cp "$snapshot/auth.db" "$data/auth.db"
+  scripts/revoke-sessions.sh "$data/auth.db"
 fi
 if [[ -f "$snapshot/roll.db" ]]; then
   restore_catalog "$snapshot" "$data"

@@ -33,15 +33,14 @@ The nginx site and the daily snapshot timer live in `the-hub-infra`: `nginx/roll
 
 Design and reasons: [design-multi-user.md](design-multi-user.md).
 
-- **Sign-in.** `/login` sends the browser to Telegram (OpenID Connect with PKCE) and back to `/auth/telegram/callback`. Roll checks the ID token's signature, audience, issuer and nonce, then sets the `roll_session` cookie for 365 days. The server checks on every request that the user exists and is approved and not disabled, so a disabled user is signed out at once. **Sign out** in the header ends the session.
-- **Catalogs.** `/srv/data/roll/auth.db` holds users, invitations and the registration mode. Each user's catalog is `users/<user id>/`, made on their first request. One user never reaches another user's rolls or sheets.
+- **Sign-in.** `/login` sends the browser to Telegram (OpenID Connect with PKCE) and back to `/auth/telegram/callback`. Roll checks the ID token's signature, audience, issuer and nonce, then starts a session. `auth.db` holds the SHA-256 of its token; the token itself is only in the `__Host-roll_session` cookie. A session ends after 14 days without a request and 30 days after the sign-in. **Sign out** in the header ends the session of this browser only. Disabling a user ends all their sessions at once, and enabling brings none back: the user signs in again. To end every session of everyone, stop Roll, run `scripts/revoke-sessions.sh /srv/data/roll/auth.db` and start Roll.
+- **Catalogs.** `/srv/data/roll/auth.db` holds users, sessions, invitations and the registration mode. Each user's catalog is `users/<user id>/`, made on their first request. One user never reaches another user's rolls or sheets.
 - **Registration.** `invite` (default): a new user needs a link `/invite/<code>`; a code works once within a day. The code goes on to the sign-in page and its button, so a link opened in Telegram's built-in browser and finished in another browser still counts. `open`: anyone with Telegram. `closed`: nobody new. New users are approved at once while fewer than `ROLL_REGISTRATION_LIMIT` (5) users are approved and, in `open`, fewer than `ROLL_DAILY_REGISTRATION_LIMIT` (3) today. Over a limit they stay pending until approved. The owner, test accounts and disabled users count towards the total. The mode, invitations and approvals are managed from cockpit.
 - **Owner.** The Telegram user `ROLL_OWNER_TELEGRAM_ID` is always approved, even in `closed`. On the owner's first sign-in the single catalog of earlier versions, `/srv/data/roll/.roll`, moves into the owner's folder. If the move fails, the next request or the next start tries again; an empty catalog never takes its place.
 - **Admin API.** Cockpit calls `/admin-api/` ([contract](design-multi-user.md#admin-api)) on `http://roll:8000` over the external Docker network `hub`, with `Authorization: Bearer $ROLL_ADMIN_TOKEN` and `Host: roll.finpipe.net`. Without the token the API answers 404. nginx answers 404 to `/admin-api/` from outside.
 
 | Variable | Meaning |
 |---|---|
-| `ROLL_SECRET` | key that signs the session cookie: `openssl rand -hex 32`. Changing it signs everyone out. |
 | `ROLL_TELEGRAM_CLIENT_ID`, `ROLL_TELEGRAM_CLIENT_SECRET` | the Telegram OpenID client of Hub Bot, shared with postbox and cockpit |
 | `ROLL_OWNER_TELEGRAM_ID` | your numeric Telegram ID |
 | `ROLL_ADMIN_TOKEN` | bearer token of the admin API: the value of `COCKPIT_TOKEN_ROLL` in Infisical `prod /cockpit` |
@@ -49,7 +48,9 @@ Design and reasons: [design-multi-user.md](design-multi-user.md).
 | `ROLL_POSTHOG_KEY` | project token of PostHog EU for [analytics](analytics.md); analytics is off without it |
 | `ROLL_ANALYTICS_EXCLUDE` | numeric Telegram IDs of test accounts, separated by commas, that analytics ignores; `rl serve` refuses to start with a username here |
 
-`rl serve` refuses to start without the Telegram client or with a `ROLL_SECRET` shorter than 32 characters. Set the owner too: without one, nobody can sign in while the mode is `invite`.
+`rl serve` refuses to start without the Telegram client. Set the owner too: without one, nobody can sign in while the mode is `invite`.
+
+Roll does not read `ROLL_SECRET` any more. Versions up to 0.28 sign their session cookies with it, so it stays in Infisical while a [rollback](#rollback) to them is possible.
 
 ### Size limits
 
@@ -186,7 +187,20 @@ This checks out and starts the earlier version. Its image is usually still cache
 
 A version with an older schema cannot open an upgraded database. Rolling back across a migration fails its healthcheck, and the script starts the current version again, so the site stays up. Going back to the older schema means restoring the snapshot taken before the upgrade by hand; changes made since then are lost.
 
-Version 2 of `auth.db` only adds the three columns of [analytics](analytics.md), so this step back needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer):
+Version 3 of `auth.db` only adds the table of sessions, so going back to 0.28 needs no snapshot and loses nothing but the sessions: everyone signs in again. Version 0.28 accepts every cookie signed with `ROLL_SECRET`, also those of users who have signed out. So **replace `ROLL_SECRET` in Infisical first** (`openssl rand -hex 32`). Then:
+
+```sh
+docker compose stop roll
+scripts/backup.sh
+sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
+  DROP TABLE sessions;
+  PRAGMA user_version = 2; COMMIT;"
+scripts/deploy.sh "$(cat .roll-previous)"
+```
+
+An automatic rollback of `scripts/deploy.sh` to 0.28 uses the key too, so replace it right before the release that brings version 3, and again before every further attempt.
+
+Version 2 only adds the three columns of [analytics](analytics.md), so this step back needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer):
 
 ```sh
 docker compose stop roll
@@ -211,11 +225,11 @@ cd /home/katrin/projects/roll
 scripts/restore.sh /srv/backups/roll/<UTC time>
 ```
 
-The script checks the snapshot, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right.
+The script checks the snapshot, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, ends the sessions in it with `scripts/revoke-sessions.sh`, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made.
 
 ### Only the accounts
 
-If only `auth.db` has to go back, use the copy made before its upgrade. Everything in it returns to that moment: later sign-ups, invitations, approvals and answers about analytics are lost. Someone who signed up since gets a new, empty catalog; the old one stays in `users/`.
+If only `auth.db` has to go back, use the copy made before its upgrade. Everything in it returns to that moment: later sign-ups, invitations, approvals and answers about analytics are lost, and everyone signs in again. Someone who signed up since gets a new, empty catalog; the old one stays in `users/`.
 
 ```sh
 (
@@ -226,6 +240,7 @@ If only `auth.db` has to go back, use the copy made before its upgrade. Everythi
   test "$(sqlite3 "$copy" 'PRAGMA integrity_check;')" = ok
   sqlite3 "$copy" 'SELECT count(*) FROM users;'
   cp "$copy" auth.restored
+  /home/katrin/projects/roll/scripts/revoke-sessions.sh auth.restored
   aside="auth-before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir "$aside"
   (cd /home/katrin/projects/roll && docker compose stop roll)

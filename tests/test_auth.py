@@ -96,7 +96,7 @@ class LoginTests(ServerAuthCase):
             "/auth/telegram/callback?state=forged&code=c", headers=NAVIGATE
         )
         self.assertEqual(answer.headers["location"], "/login?message=telegram")
-        self.assertNotIn(auth.SESSION, answer.cookies)
+        self.assertNotIn(self.settings.session_cookie, answer.cookies)
 
     def test_pending_user_gets_no_session(self):
         self.settings = server_settings(limit=0)
@@ -146,21 +146,12 @@ class LoginTests(ServerAuthCase):
         self.assertEqual(client.get("/api/rolls").status_code, 401)
 
     def test_missing_settings_stop_the_start(self):
-        with patch.dict(os.environ, {"ROLL_SECRET": "s"}, clear=True):
+        with patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(ValueError, "ROLL_TELEGRAM_CLIENT_ID"):
-                auth.Settings.from_env(PUBLIC)
-        short = dict(
-            ROLL_SECRET="s",
-            ROLL_TELEGRAM_CLIENT_ID="1",
-            ROLL_TELEGRAM_CLIENT_SECRET="x",
-        )
-        with patch.dict(os.environ, short, clear=True):
-            with self.assertRaisesRegex(ValueError, "32 characters"):
                 auth.Settings.from_env(PUBLIC)
 
     def test_analytics_settings_are_off_by_default(self):
         env = dict(
-            ROLL_SECRET="s" * 32,
             ROLL_TELEGRAM_CLIENT_ID="1",
             ROLL_TELEGRAM_CLIENT_SECRET="x",
         )

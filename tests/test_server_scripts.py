@@ -29,10 +29,15 @@ class ServerScriptTests(unittest.TestCase):
         self.calls = self.root / "calls"
         self.program("bin/docker", 'echo "$2" >> "$CALLS"; [ "$2" != "$BROKEN" ]')
         self.program("site/scripts/healthcheck.sh", "true")
+        shutil.copy(ROOT / "scripts/revoke-sessions.sh", self.site / "scripts")
         self.data.mkdir()
         with closing(accounts.create(self.data)) as conn:
             conn.execute(
                 "INSERT INTO users (id, name, created_at) VALUES ('u', 'Ann', '2025')"
+            )
+            conn.execute(
+                "INSERT INTO sessions (digest, user_id, created_at, last_seen_at) "
+                "VALUES ('d', 'u', '2025', '2025')"
             )
         (self.data / "backups").mkdir()
         self.copy = self.data / "backups/auth-20250101-v1.db"
@@ -66,6 +71,29 @@ class ServerScriptTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "auth.db")) as conn:
             return conn.execute("SELECT name FROM users").fetchone()[0]
 
+    def sessions(self):
+        with closing(sqlite3.connect(self.data / "auth.db")) as conn:
+            return conn.execute("SELECT count(*) FROM sessions").fetchone()[0]
+
+    def test_revoking_sessions_can_be_repeated_and_needs_no_table(self):
+        script = str(ROOT / "scripts/revoke-sessions.sh")
+        for ended in (1, 0):
+            done = self.run_in(script, str(self.data / "auth.db"))
+            self.assertEqual(done.stdout, f"Sessions ended: {ended}\n", done.stderr)
+        self.assertEqual((self.sessions(), self.name()), (0, "Later"))
+        with closing(sqlite3.connect(self.data / "auth.db")) as conn:
+            conn.execute("DROP TABLE sessions")
+        done = self.run_in(script, str(self.data / "auth.db"))
+        self.assertEqual(done.stdout, "Sessions ended: 0\n", done.stderr)
+
+        damaged = self.root / "damaged.db"
+        damaged.write_bytes(b"no database" * 99)
+        for path in (self.root / "missing.db", damaged):
+            done = self.run_in(script, str(path))
+            self.assertNotEqual(done.returncode, 0)
+            self.assertNotIn("Sessions ended", done.stdout)
+        self.assertFalse((self.root / "missing.db").exists())
+
     def test_a_mistake_or_a_bad_copy_touches_nothing(self):
         backups = self.data / "backups"
         (backups / "empty.db").touch()
@@ -98,7 +126,7 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(done.stdout.endswith("Restored\n"))
         self.assertEqual(self.calls.read_text(), "stop\nstart\n")
-        self.assertEqual(self.name(), "Ann")
+        self.assertEqual((self.name(), self.sessions()), ("Ann", 0))
         self.assertFalse(journal.exists())
         (aside,) = self.data.glob("auth-before-restore-*")
         self.assertEqual(
@@ -187,7 +215,7 @@ class ServerScriptTests(unittest.TestCase):
         (user / "sheets/a.jpg").chmod(0o600)  # Roll writes its sheets closed
 
     def assert_restored_for_the_owner_only(self):
-        self.assertEqual(self.name(), "Ann")
+        self.assertEqual((self.name(), self.sessions()), ("Ann", 0))
         paths = {p.relative_to(self.data).as_posix() for p in self.data.rglob("*")}
         self.assertLessEqual(
             {"auth.db", "users/u/.roll/roll.db", "users/u/.roll/sheets/a.jpg"}, paths

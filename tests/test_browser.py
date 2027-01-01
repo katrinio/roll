@@ -422,7 +422,7 @@ class ServerUploadCase(UploadCase):
         prepare(data, settings)
         with httpx.Client() as client:
             user = sign_in(data, client, settings)
-            self.session = client.cookies[auth.SESSION]
+            self.session = client.cookies[settings.session_cookie]
         self.archive = accounts.archive(data, user, False)
         return create_app(data, port, settings)
 

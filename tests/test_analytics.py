@@ -760,7 +760,7 @@ class PrivacyTests(AnalyticsCase):
         for value in (
             "SECRET", "918273645", "2019-08-07", "203.0.113.77", "987654321", PUBLIC,
             user.id, user.created_at, roll, imported.json()["id"], sheet["image"][:40],
-            self.client.cookies["roll_session"], str(self.data),
+            self.client.cookies["__Host-roll_session"], str(self.data),
         ):  # fmt: skip
             with self.subTest(value=value[:20]):
                 self.assertNotIn(value, wire)
