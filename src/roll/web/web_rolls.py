@@ -1,6 +1,7 @@
 """Web views of rolls and their edits, through the same services as the CLI."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 
 from roll.app.workspace import dictionaries, films, rolls, scans, sheets
@@ -27,7 +28,9 @@ def has_scans(root: Path, roll: rolls.Roll) -> bool:
 
 def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
     """stored_sheet comes from rl serve, which never looks into roll folders."""
+    sheet = sheet_path(root, roll) is not None if stored_sheet is None else stored_sheet
     return dict(
+        revision=sha256(repr((roll, sheet)).encode()).hexdigest(),
         id=roll.id,
         name=roll.name or roll.loaded_at,
         custom_name=roll.name or "",
@@ -45,9 +48,7 @@ def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
         original_source=roll.original_source,
         digital_copy=roll.digital_copy,
         original_status=roll.original_status,
-        sheet=sheet_path(root, roll) is not None
-        if stored_sheet is None
-        else stored_sheet,
+        sheet=sheet,
         scans=has_scans(root, roll) if stored_sheet is None else False,
     )
 
