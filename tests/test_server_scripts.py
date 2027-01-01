@@ -241,6 +241,21 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text(), "stop\nup\n")
         self.assert_restored_for_the_owner_only()
 
+    def test_a_restore_that_cannot_end_the_sessions_touches_nothing(self):
+        self.snapshot(self.root / "snapshot")
+        shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
+        self.program("site/scripts/revoke-sessions.sh", "exit 1")
+        self.calls.write_text("")
+        done = self.run_in(
+            str(self.site / "scripts/restore.sh"),
+            str(self.root / "snapshot"),
+            ROLL_DATA=str(self.data),
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.calls.read_text(), "")  # the container still runs
+        self.assertEqual(self.name(), "Later")
+        self.assertEqual([*self.root.glob("data.*")], [])
+
     def test_an_automatic_rollback_restores_for_the_owner_only(self):
         """The real deploy.sh: the new version changes the schema and does not start."""
         self.addCleanup(os.umask, os.umask(0o022))

@@ -124,6 +124,12 @@ class SessionTests(SessionCase):
         self.assertEqual(self.status(other), 200)
         self.assertEqual(self.status(self.signed_in(self.start())), 200)
 
+    def test_a_disabled_user_is_refused_even_with_a_session_left(self):
+        token = self.signed_in()
+        self.sql("UPDATE users SET disabled_at = '2027-01-01'")
+        self.assertEqual(self.sql("SELECT count(*) FROM sessions"), [(1,)])
+        self.assertEqual(self.status(token), 401)
+
     def test_a_block_between_the_check_and_the_session_gives_no_cookie(self):
         real = accounts.archive
 

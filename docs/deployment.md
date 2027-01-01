@@ -200,7 +200,7 @@ scripts/deploy.sh "$(cat .roll-previous)"
 
 An automatic rollback of `scripts/deploy.sh` to 0.28 uses the key too, so replace it right before the release that brings version 3, and again before every further attempt.
 
-Version 2 only adds the three columns of [analytics](analytics.md), so this step back needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer):
+Version 2 only adds the three columns of [analytics](analytics.md), so the step from 2 back to 1 needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer). From version 3 run the block above first: with the table of sessions left behind, the next upgrade fails.
 
 ```sh
 docker compose stop roll
@@ -225,7 +225,7 @@ cd /home/katrin/projects/roll
 scripts/restore.sh /srv/backups/roll/<UTC time>
 ```
 
-The script checks the snapshot, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, ends the sessions in it with `scripts/revoke-sessions.sh`, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made.
+The script checks the snapshot, ends the sessions in a copy of its `auth.db` with `scripts/revoke-sessions.sh`, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made.
 
 ### Only the accounts
 
@@ -274,8 +274,13 @@ The same version of Roll starts and upgrades `auth.db` again. An earlier version
 | `Roll imported`, `Contact sheet saved` | INFO | `roll_id` |
 | `Telegram sign-in failed` | WARNING | `reason`: `state` or the kind of the error |
 | `Sign-in refused` | WARNING | `reason`: `closed`, `invite`, `pending`, `disabled` |
+| `Session started` | INFO | `session_id` |
+| `Session ended` | INFO | `session_id`, `reason`: `logout`, or `replaced` by a new sign-in in the same browser |
+| `Sessions ended` | INFO | `count`, `reason`: `disabled` |
+| `Session refused` | INFO | `session_id`, `reason`: `idle` or `expired` |
+| `Session not refreshed`, `Old sessions not deleted` | WARNING | `stack`: a database error; the request or the sign-in went on |
 
-The messages and fields of Roll never hold a real address, a code, a cookie, a secret, a name, a Telegram ID or what a user typed. New records keep to this: a constant `message`, and counts, fixed words or a `roll_id` in fields.
+The messages and fields of Roll never hold a real address, a code, a cookie, a secret, a name, a Telegram ID or what a user typed. New records keep to this: a constant `message`, and counts, fixed words, a `roll_id` or a `session_id`, the number of a row, in fields. Never the token of a session or its digest.
 
 A `stack` holds the text of the error as it is. The values of known secrets and the id of a user in a path (`<user>`) are hidden there, but an unexpected error could still quote other data. Look through a `stack` before showing it to anyone.
 

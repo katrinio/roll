@@ -35,14 +35,21 @@ restore_catalog() {
   fi
 }
 
+# The sessions of the snapshot end before anything is touched: a failure here changes nothing.
+if [[ -f "$snapshot/auth.db" ]]; then
+  accounts="$(mktemp "$data.auth-XXXXXX")"
+  trap 'rm -f "$accounts"' EXIT
+  cp "$snapshot/auth.db" "$accounts"
+  scripts/revoke-sessions.sh "$accounts"
+fi
+
 aside="$data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
 chmod 700 "$data" # it keeps this mode when it is set aside
 docker compose stop roll
 mv "$data" "$aside"
 mkdir -p "$data"
 if [[ -f "$snapshot/auth.db" ]]; then
-  cp "$snapshot/auth.db" "$data/auth.db"
-  scripts/revoke-sessions.sh "$data/auth.db"
+  mv "$accounts" "$data/auth.db"
 fi
 if [[ -f "$snapshot/roll.db" ]]; then
   restore_catalog "$snapshot" "$data"
