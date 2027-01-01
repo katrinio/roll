@@ -127,7 +127,7 @@ def finish(conn, roll_id: str, folder: Path | None) -> rolls.Roll | None:
     try:
         if folder is None or not is_current(folder, Settings()):
             return None
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
     return rolls.finish(conn, roll_id)[0]
 
@@ -161,7 +161,7 @@ def to_srgb(image: Image.Image, profile: bytes | None, mode="RGB") -> Image.Imag
             return ImageCms.profileToProfile(
                 image, io.BytesIO(profile), SRGB, outputMode=mode
             )
-        except (ImageCms.PyCMSError, OSError, ValueError):
+        except ImageCms.PyCMSError, OSError, ValueError:
             pass  # an unreadable or mismatched profile: the pixels stay as they are
     return image.convert(mode)
 

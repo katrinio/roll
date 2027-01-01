@@ -346,7 +346,7 @@ def _date(value):
     try:
         if date.fromisoformat(value).isoformat() == value:
             return value
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         pass
     raise ValueError(str(Storage.DATE_INVALID))
 

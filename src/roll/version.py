@@ -54,7 +54,7 @@ def _git_tag() -> str:
             text=True,
             cwd=repo,
         )
-    except (OSError, subprocess.CalledProcessError):
+    except OSError, subprocess.CalledProcessError:
         return ""
     return result.stdout.strip().removeprefix("v")
 
@@ -71,7 +71,7 @@ def _remote_tag() -> str:
             text=True,
             cwd=repo,
         )
-    except (OSError, subprocess.CalledProcessError):
+    except OSError, subprocess.CalledProcessError:
         return ""
 
     versions = [

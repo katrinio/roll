@@ -19,7 +19,7 @@ def report(path, error):
 def startup():
     try:
         archives = load_config().archives
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return
     for _ in sync_sheets(archives, warn=report, startup=True):
         pass
