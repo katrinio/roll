@@ -550,13 +550,13 @@ class PageTests(test_browser.FridgeCase):
         editor.get_by_label("ISO").fill("100-400")
         editor.get_by_label("Format").select_option("35mm")
         # Another film has this name, range and format: Roll says so and asks.
-        with self.page.expect_event("dialog") as asked:
-            editor.get_by_role("button", name="Save").click()
+        asked = []
+        self.page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        editor.get_by_role("button", name="Save").click()
+        expect(editor.get_by_role("button", name="Save")).to_be_enabled()  # answered
         self.assertIn(
-            "Metropolis · ISO 100–400 · 35mm” is already a saved film",
-            asked.value.message,
+            "Metropolis · ISO 100–400 · 35mm” is already a saved film", asked[0]
         )
-        asked.value.dismiss()
         self.assertEqual(rolls.get(self.conn, old).film, "Metropolis 100-400")
         self.assertEqual(rolls.get(self.conn, old).exposure_index, 200)
         expect(ei).to_have_value("400")  # what was typed stays
