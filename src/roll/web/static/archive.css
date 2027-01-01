@@ -162,6 +162,9 @@ sup {
 #fridge h3 {
   margin-top: 0;
 }
+#fridge .cards {
+  grid-auto-rows: auto; /* a long name makes its own row higher, not the whole list */
+}
 .mount:not([hidden]) {
   display: contents; /* its labels sit in the form like the others */
 }
@@ -202,17 +205,20 @@ sup {
 #fridge .cards + h3,
 #fridge .cards + div > h3,
 #fridge > div + h3,
-#fridge > div + div > h3,
-#failed:not(:empty) + ul:not(:empty) {
+#fridge > div + div > h3 {
   margin-top: 56px;
+}
+#failed:has(+ ul:not(:empty)) > li {
+  margin-bottom: 22px; /* the film below is the same section: the gap between rows */
 }
 .rolls a:hover h2 {
   color: var(--red);
 }
-.rolls .step {
+.cards .step {
   margin: 0;
   color: var(--grey);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .rolls .pending .step {
   color: var(--red);
@@ -284,17 +290,19 @@ sup {
 #equipment .count.none {
   color: var(--grey);
 }
-#equipment .step,
-#camera-about .step,
-#lens-about .step,
-#film-stats .step {
-  margin: 0;
-  color: var(--grey);
-  font-size: 14px;
-}
 /* The last line stays at the bottom, below fields of any length. */
-.rolls .step {
+.rolls .step,
+#film-stats .step,
+#fridge .card-status {
   margin-top: auto;
+}
+#fridge .card-actions {
+  margin-top: 0; /* stays with the status above it */
+}
+/* A short title leaves no empty line above its details, and a long one is not cut: film has no page of its own. */
+#fridge .card-head h2 {
+  display: block;
+  min-height: 0;
 }
 .menu {
   position: relative;
