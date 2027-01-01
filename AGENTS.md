@@ -112,12 +112,22 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 - Do not touch uncommitted changes you did not make. Check `git status` first.
 - Open a PR only when asked.
 
+### How each pull request is merged
+
+| From → to | Method | Why |
+|---|---|---|
+| feature → `next` | squash | one change, one commit, one line in the release notes |
+| `next` → `main` | merge commit | a release: the commits stay the same in both branches |
+| `main` → `next` | merge commit, only when the fast-forward after a release is not possible | joins the histories again without a force push |
+
+A ruleset lets `main` change only through a pull request with a merge commit. For `next` GitHub allows every method, so check it before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
+
 ### Releases
 
 A push to `main` with a `feat:` or `fix:` commit releases and deploys to production ([docs/deployment.md](docs/deployment.md)). Release only when the user asks.
 
 1. Open a pull request from `next` to `main` and wait for green CI.
-2. When the user allows it, merge with a merge commit: `gh pr merge <number> --merge`. Never squash or rebase a release: both copy the commits, and `next` and `main` diverge. Every other pull request is still merged by squash or rebase.
+2. When the user allows it, merge with a merge commit: `gh pr merge <number> --merge`.
 3. Check the release and the deployment.
 4. Fast-forward `next` to `main`:
 
@@ -127,7 +137,7 @@ git fetch origin &&
   git push origin origin/main:refs/heads/next
 ```
 
-If step 4 stops, `next` has commits that `main` does not: ask the user, never force. GitHub deletes merged branches by itself, but a ruleset keeps `next` and refuses a force push to it.
+If step 4 stops, `next` has commits that `main` does not: never force. Ask the user, and if they agree, open a pull request from `main` to `next`. GitHub deletes merged branches by itself, but a ruleset keeps `next` and refuses a force push to it.
 
 ### Git and shell experiments
 
