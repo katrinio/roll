@@ -86,7 +86,7 @@ function setupFilters() {
 
 function sheet(roll) {
   if (roll.sheet)
-    return `<img loading="lazy" src="/api/sheet/${roll.id}" alt="Contact sheet — ${esc(roll.name)}">`;
+    return `<img loading="lazy" src="/api/sheet/${roll.id}?${changed[roll.id] || ''}" alt="Contact sheet — ${esc(roll.name)}">`;
   const reason = remote
     ? 'No contact sheet yet.'
     : !roll.scans
@@ -99,9 +99,11 @@ function sheet(roll) {
 
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
+const changed = {}; // a new address per change: the browser shows the old sheet for a known one
 function keep(roll) {
+  changed[roll.id] = Date.now();
   const index = rolls.findIndex((r) => r.id === roll.id);
-  if (index < 0) rolls.push(roll);
+  if (index < 0) rolls.unshift(roll); // the newest of its day comes first, as on the server
   else rolls[index] = roll;
   rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));
   setupFilters();

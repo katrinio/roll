@@ -318,6 +318,44 @@ class ServerPageTests(test_browser.ServerUploadCase):
                 )
                 self.conn.execute("DELETE FROM rolls")
 
+    def test_a_replaced_contact_sheet_is_shown_at_once(self):
+        roll = self.roll(status="processing")
+        small = jpeg()
+        server_catalog.store(
+            self.conn, self.archive, small, lambda c: rolls.get(c, roll)
+        )
+        image = self.page.locator("#detail .viewer img")
+        width = "image => image.complete && image.naturalWidth"
+        self.page.goto(self.url + "#" + roll)
+        expect(image).to_be_visible()
+        old = image.evaluate(width)
+        self.page.locator("#add").click()
+        self.page.locator("#add-menu").get_by_role("link", name="Import scans").click()
+        self.way("Choose from Fridge").check()
+        self.pick("Kyoto")
+        self.select("Select folder", self.folder)
+        expect(self.page.locator("#confirm .step")).to_contain_text("replaces its")
+        self.confirm.click()
+        self.opened("Archived")
+        self.page.wait_for_function(
+            "old => { const i = document.querySelector('#detail .viewer img');"
+            " return i.complete && i.naturalWidth > old; }",
+            arg=old,
+            timeout=5000,
+        )
+
+    def test_an_imported_roll_comes_first_among_those_of_its_day(self):
+        self.roll(status="archived", name="Older", film="Portra", loaded_at=DATE)
+        self.open("Import scans")
+        self.select("Select folder", self.folder)
+        self.describe()
+        self.field("loaded_at").fill(DATE)
+        self.confirm.click()
+        self.opened("Archived")
+        self.page.locator("header").get_by_role("link", name="Archive").click()
+        names = self.page.locator("#results .grid h2")
+        expect(names).to_have_text(["kyoto", "Older"])
+
     def test_import_a_film_from_the_stock(self):
         stock.add(self.conn, LABEL, 2, "Expired")
         self.open("Import scans")
