@@ -270,8 +270,7 @@ sup {
 }
 #equipment .cards a,
 #camera-about a,
-#lens-about a,
-#film-stats a {
+#lens-about a {
   text-decoration: underline;
   text-decoration-color: var(--rule);
   text-underline-offset: 4px;
@@ -280,8 +279,7 @@ sup {
 #camera-about a:hover,
 #lens-about a:hover,
 #camera-lenses a:hover,
-#lens-cameras a:hover,
-#film-stats a:hover {
+#lens-cameras a:hover {
   color: var(--red);
 }
 #equipment .card-head a {
@@ -292,17 +290,140 @@ sup {
 }
 /* The last line stays at the bottom, below fields of any length. */
 .rolls .step,
-#film-stats .step,
-#fridge .card-status {
+#film-stats .technical + .step,
+#fridge .card-actions {
   margin-top: auto;
 }
-#fridge .card-actions {
-  margin-top: 0; /* stays with the status above it */
+#fridge .card {
+  position: relative;
+  overflow-wrap: anywhere;
 }
-/* A short title leaves no empty line above its details, and a long one is not cut: film has no page of its own. */
 #fridge .card-head h2 {
   display: block;
   min-height: 0;
+  overflow: visible;
+}
+#fridge .stock-facts {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+#fridge .stock-facts .technical {
+  margin: 0;
+}
+#fridge .count {
+  font-size: 24px;
+}
+#fridge .card-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#fridge .card-actions .step {
+  margin: 0;
+  flex: 1;
+  color: var(--grey);
+}
+#fridge .card-actions > button {
+  position: relative;
+  min-height: 44px;
+  min-width: 44px;
+  text-align: center;
+}
+#fridge .card-actions .primary {
+  padding: 8px 10px;
+}
+#fridge .card-actions [data-act="edit"] {
+  margin-left: auto;
+}
+/* The card opens the roll or editor, with the other actions above the hit area. */
+#fridge .card-link::after,
+#fridge .card:not(:has(.card-link)) [data-act="edit"]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+#fridge .card:not(:has(.card-link)) [data-act="edit"] {
+  position: static;
+}
+#fridge .card-actions > button:not([data-act="edit"]) {
+  z-index: 1;
+}
+#fridge .card:has(.card-link:focus-visible, [data-act="edit"]:focus-visible) {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+#fridge .card:has(.card-link:hover, [data-act="edit"]:hover) {
+  border-color: #6b685f;
+}
+#fridge .open .card-actions {
+  display: none;
+}
+#fridge .open .card {
+  padding-bottom: 16px;
+}
+#fridge .cards form .actions button {
+  min-height: 44px;
+}
+#fridge .cards form .step {
+  color: var(--grey);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#film-editor {
+  width: min(440px, 92vw);
+  max-height: 90dvh;
+  border: 1px solid #6b685f;
+  background: var(--paper);
+  color: var(--ink);
+  padding: clamp(16px, 5vw, 28px);
+  overflow-wrap: anywhere;
+}
+#film-editor::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+#film-editor h2 {
+  font-size: 28px;
+  margin-bottom: 16px;
+}
+#film-editor .step {
+  color: var(--grey);
+  margin: 6px 0 20px;
+}
+#film-editor .error:empty {
+  display: none;
+}
+#film-editor .error {
+  margin-bottom: 16px;
+  border-left: 2px solid var(--red);
+  padding-left: 12px;
+}
+#film-editor .film-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+#film-editor .actions {
+  margin: 0;
+  gap: 12px;
+  justify-content: space-between;
+}
+#film-editor .actions button {
+  min-height: 44px;
+}
+#film-editor .secondary {
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  color: var(--grey);
+}
+#film-editor .confirm .primary {
+  background: var(--red);
+  color: var(--ink);
+}
+#film-editor [data-act="delete"],
+#detail [data-act="delete"] {
+  color: var(--red);
+  margin-left: auto;
 }
 .menu {
   position: relative;
@@ -1048,23 +1169,6 @@ fieldset {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.card .status summary {
-  display: inline-block;
-  outline-offset: 0;
-  border: 0;
-  padding: 11px 0;
-}
-.card .status.failed summary {
-  color: var(--red);
-}
-.card .status > div {
-  left: 0;
-  right: auto;
-  width: min(320px, calc(90vw - 48px));
-}
-.card-status {
-  margin: -10px 0 -14px;
-}
 @media (max-width: 720px) {
   .roll-status {
     flex-basis: 100%;
@@ -1079,6 +1183,22 @@ fieldset {
   }
 }
 /* No room in the header; the logo opens the archive too */
+@media (max-width: 370px) {
+  header {
+    gap: 8px;
+    font-size: 13px;
+  }
+  .logo {
+    font-size: 31px;
+  }
+  #fridge .card,
+  #fridge .cards > li > form {
+    padding-inline: 16px;
+  }
+  #fridge .card-actions {
+    gap: 4px;
+  }
+}
 @media (max-width: 520px) {
   #archive-link {
     display: none;

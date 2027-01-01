@@ -91,6 +91,22 @@ def add(
         return get(conn, item_id)
 
 
+def check_quantity(item: StockItem, expected: int):
+    if item.quantity != expected:
+        raise StockChanged(
+            str(Msg.STOCK_CHANGED).format(film=item.film, quantity=item.quantity)
+        )
+
+
+def delete(conn: sqlite3.Connection, item_id: int, quantity: int, expected: int):
+    with transaction(conn):
+        item = get(conn, item_id)
+        check_quantity(item, expected)
+        if quantity not in (1, item.quantity):
+            raise ValueError("Delete one film or the whole position.")
+        _remove(conn, item, quantity)
+
+
 def restock(conn: sqlite3.Connection, item_id: int, quantity: int) -> StockItem:
     """Add quantity to a position: a delta, so a stale view cannot undo a load."""
     _check_quantity(quantity)
@@ -108,11 +124,8 @@ def set_quantity(
     """Set the quantity, only if it is still the expected one the user saw."""
     _check_quantity(quantity)
     with transaction(conn):
-        item = _open(conn, item_id)
-        if item.quantity != expected:
-            raise StockChanged(
-                str(Msg.STOCK_CHANGED).format(film=item.film, quantity=item.quantity)
-            )
+        item = get(conn, item_id)
+        check_quantity(item, expected)
         conn.execute("UPDATE stock SET quantity = ? WHERE id = ?", (quantity, item_id))
         return get(conn, item_id)
 
@@ -123,11 +136,11 @@ def set_comment(
     """Change the note. Film and note identify a position, so a duplicate is refused."""
     comment = (comment or "").strip() or None
     with transaction(conn):
-        _open(conn, item_id)
+        item = get(conn, item_id)
         if conn.execute(
-            "SELECT 1 FROM stock WHERE NOT failed AND comment IS ? AND id != ? AND film_id = "
-            "(SELECT film_id FROM stock WHERE id = ?)",
-            (comment, item_id, item_id),
+            "SELECT 1 FROM stock WHERE failed = ? AND failed_comment IS ? AND comment IS ? "
+            "AND id != ? AND film_id = (SELECT film_id FROM stock WHERE id = ?)",
+            (item.failed, item.failed_comment, comment, item_id, item_id),
         ).fetchone():
             raise ValueError(str(Msg.STOCK_DUPLICATE))
         conn.execute("UPDATE stock SET comment = ? WHERE id = ?", (comment, item_id))

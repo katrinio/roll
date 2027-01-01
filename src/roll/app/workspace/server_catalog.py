@@ -11,7 +11,7 @@ import logging
 import os
 import shutil
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -91,10 +91,44 @@ def holds(root: Path, roll_id: str, data: bytes) -> bool:
     )
 
 
+@contextmanager
+def deleting(conn: sqlite3.Connection, root: Path, roll_id: str):
+    """Keep the sheet recoverable until the database commits the deletion."""
+    target = sheet_file(root, roll_id)
+    pending = target.with_suffix(".deleting")
+    staged = False
+    try:
+        with transaction(conn):
+            yield
+            if target.with_suffix(PENDING).exists() or pending.exists():
+                raise rolls.StatusChanged(
+                    "The contact sheet is being updated. Try again later."
+                )
+            if target.is_file():
+                os.replace(target, pending)
+                staged = True
+    except BaseException:
+        if staged:
+            os.replace(pending, target)
+        raise
+    if staged:
+        try:
+            pending.unlink()
+        except OSError:
+            log.exception("Contact sheet cleanup deferred until recovery")
+
+
 def recover(conn: sqlite3.Connection, root: Path) -> None:
     target_dir = folder(root)
     if not target_dir.is_dir():
         return
+    for pending in target_dir.glob("*.deleting"):
+        try:
+            rolls.get(conn, pending.stem)
+        except LookupError:
+            pending.unlink()
+        else:
+            os.replace(pending, sheet_file(root, pending.stem))
     for part in target_dir.glob(".*.part"):
         part.unlink()
     for pending in target_dir.glob("*" + PENDING):

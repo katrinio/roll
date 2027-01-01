@@ -22,19 +22,26 @@ def key(name: str, iso: int | None, format: str | None) -> str:
     return "\x1f".join((dictionaries.key(name), str(iso or ""), format or ""))
 
 
-def check(name: str, iso, format) -> tuple[str, int, str]:
-    """Validate a new film: all three parts are required."""
+def check(
+    name: str, iso, format, *, existing=None
+) -> tuple[str, int | None, str | None]:
+    """New films need all three parts. A correction may keep a missing legacy value."""
     name = dictionaries.clean("films", name)
     if SEPARATOR.strip() in name:
         raise ValueError(str(Storage.FILM_NAME_INVALID))
-    try:
-        iso = int(str(iso).strip())
-    except ValueError:
-        iso = 0
-    if iso <= 0:
-        raise ValueError(str(Storage.FILM_ISO_INVALID))
+    if existing and existing["iso"] is None and iso in ("", None):
+        iso = None
+    else:
+        try:
+            iso = int(str(iso).strip())
+        except ValueError:
+            iso = 0
+        if iso <= 0:
+            raise ValueError(str(Storage.FILM_ISO_INVALID))
     format = str(format or "").strip().replace("x", "×")
-    if format not in FORMATS:
+    if existing and existing["format"] is None and not format:
+        format = None
+    elif format not in FORMATS:
         raise ValueError(
             str(Storage.FILM_FORMAT_INVALID).format(formats=", ".join(FORMATS))
         )

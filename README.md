@@ -45,7 +45,13 @@ instead of in my head.
 Keep track of your film stock, see what's loaded into your cameras,
 what's being processed, and what is still waiting in the fridge.
 
-Yes, the fridge is a feature.
+Choose **Edit** on a card to correct the film name, ISO or format.
+Apply the change to this card or to every use of the film, including archived rolls.
+Edit a stock position to change its quantity or note, mark one film as failed,
+or delete one film or the whole position.
+
+Deleting a roll also removes its uploaded contact sheet on the server.
+In a local archive, the scans and contact sheet stay in their folder.
 
 <img src="docs/images/readme-roll-fridge.png" width="500" alt="Fridge with available film stock and a roll in camera" />
 
