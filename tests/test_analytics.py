@@ -397,8 +397,40 @@ class EventTests(AnalyticsCase):
                 [("stock_edited", {"fields": ["comment", "quantity"]})],
             ),
             (
+                lambda: self.post(
+                    "films/edit",
+                    **dict(FILM, film="HP5 Plus"),
+                    previous="HP5 · ISO 400 · 35mm",
+                    stock_id=stock_id(),
+                    expected=9,
+                    quantity=8,
+                    comment="y",
+                ),
+                [("stock_edited", {"fields": ["comment", "film", "quantity"]})],
+            ),
+            # Saved without a change.
+            (
+                lambda: self.post(
+                    "films/edit",
+                    previous="HP5 Plus · ISO 400 · 35mm",
+                    stock_id=stock_id(),
+                    expected=8,
+                ),
+                [],
+            ),
+            (
                 lambda: self.post(f"stock/{stock_id()}/load", camera="f3", **loaded),
                 [created("stock", "fridge", False, 0, 1)],
+            ),
+            (
+                lambda: self.post(
+                    "films/edit",
+                    previous="HP5 Plus · ISO 400 · 35mm",
+                    roll_id=roll_id(),
+                    name="Kyoto",
+                    comment="z",
+                ),
+                [("roll_edited", {"fields": ["comment", "name"], "place": "fridge"})],
             ),
             (
                 lambda: move("processing", "loaded"),
@@ -523,6 +555,7 @@ class EventTests(AnalyticsCase):
             ("stock/99/load", dict(camera="M6", loaded_at="2025-06-02"), 409),
             ("stock/99/fail", dict(failed_comment="Torn"), 409),
             ("stock/99/restore", {}, 409),
+            ("films/edit", dict(previous="HP5", stock_id=99, comment="x"), 409),
             ("rolls/none/status", dict(status="failed", expected="loaded"), 404),
             # A stale page, a repeated click and a move that does not exist.
             (

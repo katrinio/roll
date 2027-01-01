@@ -24,10 +24,10 @@ The server sends every event, after the change is saved. The browser talks only 
 | `signed_in` | Telegram sign-in of a user who agreed earlier | |
 | `equipment_added`, `equipment_edited` | Equipment forms | `kind`: camera, lens, adapter |
 | `film_stocked` | film added to the fridge | `quantity`; `method`: form, plus_one |
-| `stock_edited` | quantity or note changed | `fields`: names only |
+| `stock_edited` | quantity, note or film of a stock position changed | `fields`: names only |
 | `roll_created` | a film loaded, or a sheet imported | `method`: stock, manual, import; `source`: new, fridge; `new_camera`; `lenses_count`; `rolls_total` |
 | `roll_lifecycle_transition` | a film moved from one status to another | `from_status`, `to_status`: available, loaded, processing, archived, failed; `trigger`: button, sheet |
-| `roll_edited` | roll form or tag buttons | `fields`: names only; `place`: form, tags |
+| `roll_edited` | roll form, tag buttons or the editor of the Fridge | `fields`: names only; `place`: form, tags, fridge |
 | `sheet_prepared` | the browser has read the scans | `outcome`: ready, no_files, unreadable, too_large; `format`: jpeg, tiff, mixed |
 | `contact_sheet_saved` | sheet stored | `method`: import, attach, replace |
 | `save_failed` | saving a roll or a contact sheet ended in an error the user sees | `operation`: stock, manual, import, attach; `reason`: validation, conflict, server, browser, network |
@@ -38,6 +38,8 @@ The server sends every event, after the change is saved. The browser talks only 
 - An import that makes a roll sends `roll_created` and `contact_sheet_saved` with `method` `import`. Scans imported into a roll of the Fridge make no roll: they send `contact_sheet_saved` with `attach` or `replace` and the steps of the status, like a sheet added on the roll page. Repeating the request that created a roll, or the import into a roll of the Fridge, sends nothing. Saving the same sheet again for a roll in the archive counts as another `replace`. `too_large` comes at saving, after `ready`, and sends no `save_failed`.
 - `roll_lifecycle_transition` is one step. A sheet added to a loaded roll passes two stages and sends two events, `loaded → processing` and `processing → archived`, both with `trigger` `sheet`. A repeated click, a refused step and an outdated page send nothing. A failed film from stock is `available → failed`, a restored one `failed → available`.
 - Loading a film and importing a roll are **not** transitions: `roll_created` alone counts them. For `available → loaded` count `roll_created` with `method` `stock`; a roll of the method `import` starts as archived, also one with `source` `fridge`, which is no transition either.
+- `film` in `fields` of `stock_edited` and `place` `fridge` of `roll_edited` arrive with the editor of the Fridge, in the first release after 0.29.0. A film corrected for all its uses is one event, of the card it was edited on.
+- Deleting a film or a roll sends nothing. `rolls_total` on the person goes down only with the next roll.
 - What a user writes about a failed film is never sent, not even whether they wrote anything.
 - Retired in 0.24.0: `roll_status_changed` (`to`: loaded, processed, failed; `trigger`). Its data stays in PostHog and is not comparable with the new event: `processed` covered both processing and archived.
 - The start of a roll is `section_opened`: `load` for `stock`, `new` for `manual`, `import` for `import`.

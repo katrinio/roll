@@ -547,7 +547,7 @@ def create_app(root: Path, port: int, settings=None):
         return view(root, roll)
 
     @app.post("/api/films/edit")
-    def correct_film(body: FilmCorrection, root: Root):
+    def correct_film(body: FilmCorrection, request: Request, root: Root):
         if (body.stock_id is None) == (body.roll_id is None):
             raise ValueError("Choose a stock position or a roll.")
         fields = {"comment", "quantity" if body.stock_id is not None else "name"}
@@ -571,6 +571,11 @@ def create_app(root: Path, port: int, settings=None):
         if not remote:
             for roll in changed:
                 refresh_sheet(root, roll)
+        edited = sorted([*changes, *(["film"] if details else [])])
+        if edited and body.stock_id is not None:
+            track(request, "stock_edited", fields=edited)
+        elif edited:
+            track(request, "roll_edited", fields=edited, place="fridge")
         return {"saved": True}
 
     @app.post("/api/rolls/{roll_id}/delete")
