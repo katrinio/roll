@@ -11,6 +11,7 @@ Start here:
 | [Storage](storage.md) | Migration from TOML, scans folders, recovery, backups |
 | [Deployment](deployment.md) | Running the web catalog on a server: deploy, migrate, update, roll back, restore |
 | [Analytics](analytics.md) | What `rl serve` reports to PostHog, about whom, and how to check, read and delete it |
+| [Smoke test](smoke-test.md) | The user scenario to check by hand or by an agent on an isolated `rl serve` |
 | [Development](development.md) | Setup, checks, and CI |
 | [SQLite storage design](design-sqlite-storage.md) | Design of the SQLite storage: data model, locking, folder moves |
 | [Multi-user server design](design-multi-user.md) | Telegram login, a catalog per user, the admin API for cockpit |

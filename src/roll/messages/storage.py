@@ -90,6 +90,11 @@ class Storage:
         "Статус этой плёнки уже изменился: сейчас {status}. Проверьте и попробуйте снова.",
         "This roll changed meanwhile: it is {status} now. Check and try again.",
     )
+    REQUEST_REUSED = Message(
+        "storage.request_reused",
+        "Эта плёнка уже сохранена, но без последних изменений. Проверьте её.",
+        "This roll was saved already, without your last changes. Check it and choose Edit roll.",
+    )
     STATUS_INVALID = Message(
         "storage.status_invalid",
         "Неверный статус: {status}. Допустимые: {valid}",

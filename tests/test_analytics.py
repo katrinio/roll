@@ -7,6 +7,7 @@ import subprocess
 import threading
 import time
 import unittest
+import uuid
 from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -339,9 +340,9 @@ class EventTests(AnalyticsCase):
         def roll_id():
             return self.client.get("/api/rolls").json()["rolls"][0]["id"]
 
-        def created(method, new_camera, lenses, total):
+        def created(method, source, new_camera, lenses, total):
             facts = dict(new_camera=new_camera, lenses_count=lenses, rolls_total=total)
-            return "roll_created", dict(method=method, **facts)
+            return "roll_created", dict(method=method, source=source, **facts)
 
         def move(status, expected, **data):
             return self.post(
@@ -397,7 +398,7 @@ class EventTests(AnalyticsCase):
             ),
             (
                 lambda: self.post(f"stock/{stock_id()}/load", camera="f3", **loaded),
-                [created("stock", False, 0, 1)],
+                [created("stock", "fridge", False, 0, 1)],
             ),
             (
                 lambda: move("processing", "loaded"),
@@ -425,7 +426,7 @@ class EventTests(AnalyticsCase):
                 lambda: self.post(
                     "rolls", **FILM, camera="M6", loaded_at="2025-07-01", lenses=[lens]
                 ),
-                [created("manual", True, 1, 2)],
+                [created("manual", "new", True, 1, 2)],
             ),
             (
                 lambda: self.post(f"rolls/{roll_id()}/sheet", **sheet),
@@ -463,7 +464,17 @@ class EventTests(AnalyticsCase):
                     "import", **FILM, **sheet, **loaded, name="Kyoto", camera="M6"
                 ),
                 [
-                    created("import", False, 0, 3),
+                    created("import", "new", False, 0, 3),
+                    ("contact_sheet_saved", {"method": "import"}),
+                ],
+            ),
+            # Taken from the stock and archived at once: a roll is made, nothing moves.
+            (
+                lambda: self.post(
+                    f"stock/{stock_id()}/import", **sheet, **loaded, camera="M6"
+                ),
+                [
+                    created("import", "fridge", False, 0, 4),
                     ("contact_sheet_saved", {"method": "import"}),
                 ],
             ),
@@ -473,7 +484,33 @@ class EventTests(AnalyticsCase):
                 self.assertEqual(act().status_code, 200)
                 self.assertEqual(self.said(), expected)
         with self.catalog(user) as conn:
-            self.assertEqual(len(rolls.list_all(conn)), 3)
+            self.assertEqual(len(rolls.list_all(conn)), 4)
+
+    def test_a_repeated_request_is_counted_once(self):
+        self.user(allow=True)
+        self.post("stock", **FILM, quantity=5)
+        item = self.client.get("/api/stock").json()["stock"][0]["id"]
+        common = dict(camera="M6", loaded_at="2025-06-02")
+        sheet = dict(image=encoded(jpeg()))
+        self.sent()
+        for number, (path, data) in enumerate(
+            (
+                ("rolls", FILM),
+                (f"stock/{item}/load", {}),
+                ("import", FILM | sheet),
+                (f"stock/{item}/import", sheet),
+            )
+        ):
+            with self.subTest(path):
+                request = str(uuid.UUID(int=number << 64))
+                for _ in range(2):
+                    answer = self.post(path, **data, **common, request_id=request)
+                    self.assertEqual(answer.status_code, 200)
+                answer = self.post(path, **data, **common, lenses=["X"], request_id=request)  # fmt: skip
+                self.assertEqual(answer.status_code, 409)
+                events = [event for event, _ in self.said()]
+                self.assertEqual(events.count("roll_created"), 1)
+                self.assertEqual(events.count("contact_sheet_saved"), int("image" in data))  # fmt: skip
 
     def test_a_refused_action_reports_nothing(self):
         self.user(allow=True)

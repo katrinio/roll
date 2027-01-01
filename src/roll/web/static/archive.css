@@ -620,10 +620,122 @@ form button {
   display: grid;
   gap: 18px;
 }
-.fields > label > small {
+.roll-fields > label > small {
   display: block;
   margin-top: 6px;
   font-size: 13px;
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.new-film,
+.roll-fields {
+  display: contents; /* they only switch fields off; the form lays them out */
+}
+.fields > .step {
+  color: var(--grey);
+}
+.fields > dl:empty,
+.fields > .step:empty {
+  display: none;
+}
+/* Which film a page is about: choice.js. */
+.source {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 24px;
+  border: 1px solid var(--rule);
+}
+.source label {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 16px 24px;
+  cursor: pointer;
+}
+.source label + label {
+  border-left: 1px solid var(--rule);
+}
+.source label:has(:checked),
+.films li button:hover {
+  background: #22221f;
+}
+.source input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--red);
+}
+.source small,
+.films small {
+  display: block;
+  color: var(--grey);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.films {
+  border: 1px solid var(--rule);
+  border-top: 0;
+  overflow-wrap: anywhere;
+}
+.films h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 18px 24px 8px;
+  border: 0;
+  color: var(--grey);
+  font: 12px/1.4 var(--mono);
+  text-transform: uppercase;
+}
+.films svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.films ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.films li button {
+  width: 100%;
+  min-height: 56px;
+  padding: 9px 24px;
+  border-top: 1px solid var(--rule);
+  text-align: left;
+}
+.films li button:hover {
+  text-decoration: none;
+}
+.films li button:focus-visible {
+  outline-offset: -2px;
+}
+.films .empty,
+.taken {
+  margin: 0;
+  padding: 18px 24px;
+}
+.taken {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.taken button {
+  flex: none;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+#choose-film:empty {
+  margin: 0;
 }
 /* The area where scans are chosen: upload.js. */
 .upload {
@@ -771,6 +883,13 @@ form button {
   }
   .upload .picked:not(:empty) {
     flex-basis: 100%; /* the menu below it opens from the left edge, inside the screen */
+  }
+  .source {
+    grid-template-columns: 100%;
+  }
+  .source label + label {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
   }
   /* A new film adds ISO and format: two fields a row */
   #stock-add,

@@ -17,10 +17,11 @@ async function api(path, data) {
   if (response.status === 401) location.assign('/login');
   if (!response.ok) {
     const failed = response.status >= 500; // from a crash or nginx, and not JSON
-    const { detail, reason } = failed ? {} : await response.json().catch(() => ({}));
+    const { detail, reason, saved } = failed ? {} : await response.json().catch(() => ({}));
     const text = failed ? 'The server could not do this. Try again.' : 'Check the submitted fields.';
     throw Object.assign(Error(typeof detail === 'string' ? detail : text), {
       status: response.status,
+      saved, // the roll an earlier request with the same id made
       reason: reason || (failed ? 'server' : 'validation'),
     });
   }

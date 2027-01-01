@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, closing
 from threading import Lock
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -79,6 +80,12 @@ def picked(conn, body: FilmChoice):
     return films.pick(conn, body.film, body.film_iso, body.film_format)
 
 
+class Creation(BaseModel):
+    """Creates a roll. The page sends the same request_id when it repeats the request."""
+
+    request_id: UUID | None = None
+
+
 class NewStock(FilmChoice):
     quantity: int
     comment: str = text("")
@@ -91,7 +98,7 @@ class StockEdit(BaseModel):
     comment: str | None = text(None)
 
 
-class Load(BaseModel):
+class Load(Creation):
     camera: str = text()
     loaded_at: str = text()
     keep_comment: bool = True
@@ -127,7 +134,7 @@ class DeleteEquipment(BaseModel):
     name: str = text()
 
 
-class NewRoll(FilmChoice):
+class NewRoll(FilmChoice, Creation):
     camera: str = text()
     loaded_at: str = text()
     name: str = text("")
@@ -169,12 +176,33 @@ class SheetUpload(BaseModel):
     image: str  # base64 JPEG made in the browser
 
 
-class NewSheetRoll(SheetUpload, FilmChoice):
+class Seen(BaseModel):
+    """What the page showed of a roll: its status and the title of the sheet."""
+
+    status: str
+    loaded_at: str
+    film: str  # with ISO and format it may be longer than text() allows
+    camera: str
+
+
+class RollSheet(SheetUpload):
+    seen: Seen | None = None
+
+
+class SheetImport(SheetUpload, Creation):
     name: str = text("")
     loaded_at: str = text()
     camera: str = text()
     tags: str = ""
     lenses: list[str] = []
+
+
+class NewSheetRoll(SheetImport, FilmChoice):
+    pass
+
+
+class StockSheetRoll(SheetImport):
+    keep_comment: bool = True
 
 
 class Consent(BaseModel):
@@ -285,6 +313,13 @@ def create_app(root: Path, port: int, settings=None):
             rolls_total=len(rolls.list_all(conn)) + 1,
         )
 
+    def new_id(conn, request, body):
+        # The address tells a film of the Fridge from a new one.
+        content = body.model_dump_json(exclude={"request_id"})
+        return rolls.new_id(
+            conn, body.request_id, f"{request.url.path}\n{content}".encode()
+        )
+
     def position(item):
         status, origin = ("failed", "available") if item.failed else ("available", None)
         return asdict(item) | dict(
@@ -378,6 +413,12 @@ def create_app(root: Path, port: int, settings=None):
         # reason is a fixed code for save_failed: the text of an error may hold user data.
         try:
             response = await call_next(request)
+        except rolls.Repeated as again:  # saved and reported the first time
+            return JSONResponse(view(archive_root(request), again.roll))
+        except rolls.RequestReused as exc:
+            return JSONResponse(
+                {"detail": str(exc), "reason": "conflict", "saved": exc.roll.id}, 409
+            )
         except (
             ArchiveBusy,
             stock.StockGone,
@@ -454,10 +495,15 @@ def create_app(root: Path, port: int, settings=None):
     @app.post("/api/rolls")
     def new_roll(body: NewRoll, request: Request, root: Root):
         with connect(root) as conn:
-            values = body.model_dump(exclude={"film_iso", "film_format"})
+            values = body.model_dump(exclude={"film_iso", "film_format", "request_id"})
             facts = roll_facts(conn, body)
-            roll = rolls.create(conn, **{**values, "film": picked(conn, body)})
-        track(request, "roll_created", method="manual", **facts)
+            with transaction(conn):
+                roll = rolls.create(
+                    conn,
+                    roll_id=new_id(conn, request, body),
+                    **{**values, "film": picked(conn, body)},
+                )
+        track(request, "roll_created", method="manual", source="new", **facts)
         return view(root, roll)
 
     @app.post("/api/rolls/{roll_id}")
@@ -603,16 +649,18 @@ def create_app(root: Path, port: int, settings=None):
     def load(item_id: int, body: Load, request: Request, root: Root):
         with connect(root) as conn:
             facts = roll_facts(conn, body)
-            roll = rolls.load_from_stock(
-                conn,
-                item_id,
-                camera=body.camera,
-                loaded_at=body.loaded_at,
-                # None takes the note from the position as it is now, not from the page.
-                comment=None if body.keep_comment else "",
-                lenses=body.lenses,
-            )
-        track(request, "roll_created", method="stock", **facts)
+            with transaction(conn):
+                roll = rolls.load_from_stock(
+                    conn,
+                    item_id,
+                    roll_id=new_id(conn, request, body),
+                    camera=body.camera,
+                    loaded_at=body.loaded_at,
+                    # None takes the note from the position as it is now, not from the page.
+                    comment=None if body.keep_comment else "",
+                    lenses=body.lenses,
+                )
+        track(request, "roll_created", method="stock", source="fridge", **facts)
         return view(root, roll)
 
     if remote:
@@ -659,11 +707,18 @@ def create_app(root: Path, port: int, settings=None):
             return {}
 
         @app.post("/api/rolls/{roll_id}/sheet")
-        def upload_sheet(roll_id: str, body: SheetUpload, request: Request, root: Root):
+        def upload_sheet(roll_id: str, body: RollSheet, request: Request, root: Root):
             data = base64.b64decode(body.image, validate=True)
             steps = []
 
             def finish(conn):
+                roll = rolls.get(conn, roll_id)
+                if body.seen and any(getattr(roll, k) != v for k, v in body.seen):
+                    if server_catalog.holds(root, roll_id, data):
+                        raise rolls.Repeated(roll)
+                    raise rolls.StatusChanged(
+                        "This roll changed meanwhile. Check it and save again."
+                    )
                 roll, passed = rolls.finish(conn, roll_id)
                 steps.extend(passed)
                 return roll
@@ -678,26 +733,46 @@ def create_app(root: Path, port: int, settings=None):
             log.info("Contact sheet saved", extra={"roll_id": roll.id})
             return view(root, roll)
 
-        @app.post("/api/import")
-        def import_sheet(body: NewSheetRoll, request: Request, root: Root):
+        def save_import(request, root, body, source, create):
+            """create(conn, **values) adds the archived roll in one step with its sheet."""
             data = base64.b64decode(body.image, validate=True)
             fields = body.model_dump(include={"name", "loaded_at", "camera", "lenses"})
             tags = [tag for tag in body.tags.split(",") if tag.strip()]
             with connect(root) as conn:
-                fields["film"] = picked(conn, body)
                 facts = roll_facts(conn, body)
                 roll = server_catalog.store(
                     conn,
                     root,
                     data,
-                    lambda c: rolls.create(
-                        c, status="archived", keywords=tags, **fields
+                    lambda c: create(
+                        c,
+                        roll_id=new_id(c, request, body),
+                        status="archived",
+                        keywords=tags,
+                        **fields,
                     ),
                 )
-            track(request, "roll_created", method="import", **facts)
+            track(request, "roll_created", method="import", source=source, **facts)
             track(request, "contact_sheet_saved", method="import")
             log.info("Roll imported", extra={"roll_id": roll.id})
             return view(root, roll)
+
+        @app.post("/api/import")
+        def import_sheet(body: NewSheetRoll, request: Request, root: Root):
+            def create(conn, **values):
+                return rolls.create(conn, film=picked(conn, body), **values)
+
+            return save_import(request, root, body, "new", create)
+
+        @app.post("/api/stock/{item_id}/import")
+        def import_from_stock(
+            item_id: int, body: StockSheetRoll, request: Request, root: Root
+        ):
+            def create(conn, **values):
+                comment = None if body.keep_comment else ""
+                return rolls.load_from_stock(conn, item_id, comment=comment, **values)
+
+            return save_import(request, root, body, "fridge", create)
 
         from roll.web import admin
 

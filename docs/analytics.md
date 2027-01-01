@@ -25,21 +25,23 @@ The server sends every event, after the change is saved. The browser talks only 
 | `equipment_added`, `equipment_edited` | Equipment forms | `kind`: camera, lens, adapter |
 | `film_stocked` | film added to the fridge | `quantity`; `method`: form, plus_one |
 | `stock_edited` | quantity or note changed | `fields`: names only |
-| `roll_created` | a film loaded, or a sheet imported | `method`: stock, manual, import; `new_camera`; `lenses_count`; `rolls_total` |
+| `roll_created` | a film loaded, or a sheet imported | `method`: stock, manual, import; `source`: new, fridge; `new_camera`; `lenses_count`; `rolls_total` |
 | `roll_lifecycle_transition` | a film moved from one status to another | `from_status`, `to_status`: available, loaded, processing, archived, failed; `trigger`: button, sheet |
 | `roll_edited` | roll form or tag buttons | `fields`: names only; `place`: form, tags |
 | `sheet_prepared` | the browser has read the scans | `outcome`: ready, no_files, unreadable, too_large; `format`: jpeg, tiff, mixed |
 | `contact_sheet_saved` | sheet stored | `method`: import, attach, replace |
 | `save_failed` | saving a roll or a contact sheet ended in an error the user sees | `operation`: stock, manual, import, attach; `reason`: validation, conflict, server, browser, network |
-| `section_opened` | a page opened, also by Roll after a roll is created; `load`: the form **Load into camera** in the Fridge | `section` |
+| `section_opened` | a page opened, also by Roll after a roll is created; `load`: a film of the Fridge chosen to load, on its card or in **Add roll**; `new`: the form for a film that is not there | `section` |
 | `archive_searched` | typing stopped for 2 seconds, or a filter or group chosen | `tool`; `field`; `found` |
 
-- An import sends `roll_created` and `contact_sheet_saved`. `too_large` comes at saving, after `ready`, and sends no `save_failed`.
+- `source` of `roll_created` arrives with the first release after 0.26.0: `fridge` when the film came from the stock, `new` when it did not. `stock` is always `fridge`, `manual` always `new`, `import` can be either. Older events have no `source`. That means **unknown**, never `new`: for them only `method` `stock` tells that the stock was used.
+- An import that makes a roll sends `roll_created` and `contact_sheet_saved` with `method` `import`. Scans imported into a roll of the Fridge make no roll: they send `contact_sheet_saved` with `attach` or `replace` and the steps of the status, like a sheet added on the roll page. Repeating the request that created a roll, or the import into a roll of the Fridge, sends nothing. Saving the same sheet again for a roll in the archive counts as another `replace`. `too_large` comes at saving, after `ready`, and sends no `save_failed`.
 - `roll_lifecycle_transition` is one step. A sheet added to a loaded roll passes two stages and sends two events, `loaded → processing` and `processing → archived`, both with `trigger` `sheet`. A repeated click, a refused step and an outdated page send nothing. A failed film from stock is `available → failed`, a restored one `failed → available`.
-- Loading a film and importing a roll are **not** transitions: `roll_created` alone counts them. For `available → loaded` count `roll_created` with `method` `stock`; a roll of the method `import` starts as archived.
+- Loading a film and importing a roll are **not** transitions: `roll_created` alone counts them. For `available → loaded` count `roll_created` with `method` `stock`; a roll of the method `import` starts as archived, also one with `source` `fridge`, which is no transition either.
 - What a user writes about a failed film is never sent, not even whether they wrote anything.
 - Retired in 0.24.0: `roll_status_changed` (`to`: loaded, processed, failed; `trigger`). Its data stays in PostHog and is not comparable with the new event: `processed` covered both processing and archived.
 - The start of a roll is `section_opened`: `load` for `stock`, `new` for `manual`, `import` for `import`.
+- The moment of `load` and `new` in `section_opened` changed with the first release after 0.26.0. Before it, `new` was every visit to the page **Roll without stock**, and `load` only the form on a card of the Fridge. Now **Add roll → Load into camera** has both ways: it sends `load` when a film of the Fridge is chosen, `new` when the form for a new film is shown, and nothing until then. So **`new` may fall and `load` may rise after the release. That is the new definition, not lower engagement.** Do not compare either value across the release; compare `roll_created` with `method` `stock` and `manual` instead, which did not change.
 - `reason` of `save_failed`: `validation`: input refused; `conflict`: changed or used meanwhile, or another task holds the catalog; `server`: a failing disk, database or server; `browser`: the page could not make the sheet; `network`: no answer. The server names the reason with a fixed code, the text of the error is not sent. A required field left empty is stopped by the browser and not counted.
 - Events of the browser are sent once, without a queue. When the connection is lost, some of them, `network` above all, never reach PostHog, so that count is too low.
 - `rolls_total` counts rolls, not stock, and includes rolls made before the consent. It is also kept on the person.
@@ -118,6 +120,13 @@ SELECT properties.from_status AS from_status, properties.to_status AS to_status,
        uniq(person_id) AS people, count() AS times
 FROM events WHERE event = 'roll_lifecycle_transition'
 GROUP BY from_status, to_status, trigger ORDER BY times DESC
+```
+
+```sql
+-- Imports by source; events before the property are unknown, not new
+SELECT coalesce(properties.source, 'unknown') AS source, uniq(person_id) AS people, count() AS times
+FROM events WHERE event = 'roll_created' AND properties.method = 'import'
+GROUP BY source ORDER BY times DESC
 ```
 
 ```sql
