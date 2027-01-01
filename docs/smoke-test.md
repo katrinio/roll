@@ -47,5 +47,5 @@ Run the scenarios in order, in one session. All are required, at a width of 1280
 ## 6. Import old scans
 
 - **Needs.** An open session. Independent of the steps before.
-- **Do.** You found `old-scans-2019`. The film was never in Roll, and you do not remember when it was loaded. Make its contact sheet.
+- **Do.** You found `old-scans-2019`. The film was never in Roll, and you do not remember when it was loaded. Make up the film and the camera. Make its contact sheet.
 - **Expect.** A new archived roll with 8 frames and today's date. The stock is as it was.

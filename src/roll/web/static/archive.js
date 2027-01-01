@@ -128,9 +128,12 @@ async function savingFilm(choice, operation, action) {
   } catch (error) {
     if (error.saved) await openSaved(error);
     else if (error.status === 409) {
+      const { film } = choice;
       await reload();
       choice.refresh?.(); // rl web has no choice at import
-      error.message += ' Nothing was saved; what you entered is still here.';
+      const now = film && rolls.find((r) => r.id === film.id);
+      if (now && now.status !== film.status) error.message = `This roll changed meanwhile: it is ${statusTitle(now.status)} now.`;
+      error.message += ' Nothing was saved this time; what you entered is still here.';
     }
     throw error;
   }
@@ -1106,7 +1109,7 @@ function openLoad() {
   }));
   loadShelf()
     .catch((error) => notify(error.message))
-    .then(() => choice.start(shelf.stock.some((item) => !item.failed) ? 'fridge' : 'new'));
+    .then(() => newRoll.hidden || choice !== loadFilm || choice.start(shelf.stock.some((item) => !item.failed) ? 'fridge' : 'new'));
 }
 $('#manual').onsubmit = (e) => {
   e.preventDefault();
@@ -1192,6 +1195,7 @@ function showImport() {
 let previewQueued = false;
 function previewSheet() {
   previewQueued = false;
+  if (!scanSet) return; // the page was left before this frame
   $('#sample').src = drawSheet(scanSet.thumbs, importTitle()).toDataURL('image/jpeg', 0.7);
 }
 confirmForm.oninput = () => {

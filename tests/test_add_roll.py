@@ -372,8 +372,34 @@ class ServerPageTests(test_browser.ServerUploadCase):
         expect(self.page.locator("#notice")).to_contain_text("changed meanwhile")
         expect(self.page.locator("#confirm dl")).to_contain_text("M6")
         self.assertEqual(rolls.get(self.conn, roll).status, "processing")
+        rolls.set_status(self.conn, roll, "archived")
         self.confirm.click()
-        self.opened("Archived")
+        expect(self.page.locator("#notice")).to_contain_text("it is Archived now")
+        expect(self.films()).to_contain_text("Nothing in the Fridge yet")
+        expect(self.picked).to_have_text("3 scans · kyoto")
+        self.assertFalse(server_catalog.sheet_file(self.archive, roll).exists())
+
+    def test_a_page_left_early_stays_closed(self):
+        errors = []
+        self.page.on("pageerror", errors.append)
+        self.open("Import scans")
+        self.select("Select folder", self.folder)
+        expect(self.confirm).to_be_visible()
+        # Typing queues a frame; the page is left before it is drawn.
+        self.page.evaluate(
+            """() => new Promise((done) => {
+              const field = document.querySelector('#confirm [name=camera]');
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              location.hash = 'new';
+              window.dispatchEvent(new Event('hashchange'));
+              location.hash = 'add';
+              window.dispatchEvent(new Event('hashchange'));
+              requestAnimationFrame(() => setTimeout(done, 50));
+            })"""
+        )
+        self.assertEqual(errors, [])
+        expect(self.page.locator("h1:visible")).to_have_text("Import scans")
+        expect(self.page.locator("#manual")).to_be_hidden()
 
     def lose_answer(self, path):
         """The server gets the next request to path, the page gets no answer."""
