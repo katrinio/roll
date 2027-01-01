@@ -100,6 +100,7 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 ## Documentation
 
 - Update docs in the same change when CLI behavior, the database schema or the export format changes: [docs/architecture.md](docs/architecture.md), [docs/reference.md](docs/reference.md) and [docs/storage.md](docs/storage.md). Update the README when user-visible behavior changes.
+- Before finalizing any PR, review `README.md` against the actual behavior in the final diff. Check feature descriptions, screenshots and examples affected by the change, setup commands, requirements, and links. Update only what is stale, in the same PR; never document planned functionality as shipped. If no change is needed, state that the README was reviewed and remains current in the final report.
 - Link to existing docs instead of copying them.
 - Keep the existing style: short, scannable, English.
 
@@ -116,5 +117,5 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 1. The change matches the task, nothing more.
 2. You reviewed the full diff and removed extra code and unrelated edits.
 3. Lint, format and tests passed, and you ran them.
-4. Docs are current.
+4. Docs are current; the README has been explicitly reviewed and updated if necessary.
 5. The final report states what changed, which checks ran, and what remains unverified or limited.
