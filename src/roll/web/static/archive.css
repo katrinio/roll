@@ -495,11 +495,16 @@ header nav a,
 #settings-menu summary {
   color: var(--grey);
 }
-header nav a:hover,
 header nav a[aria-current],
-#settings-menu[open] summary,
-#settings-menu summary:hover {
+#settings-menu[open] summary {
   color: var(--ink);
+}
+/* A touch screen keeps the hover after a tap: two sections would look current */
+@media (hover: hover) {
+  header nav a:hover,
+  #settings-menu summary:hover {
+    color: var(--ink);
+  }
 }
 #settings-menu svg {
   width: 22px;

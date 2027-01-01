@@ -122,6 +122,21 @@ class LocalHeaderTests(test_browser.BrowserCase):
             self.page.locator("#detail [data-to=processing]").click()
             expect(current).to_have_text(["Fridge"])
 
+    def test_only_one_section_is_bright_after_a_tap(self):
+        """A touch screen keeps the hover on the link of the last tap."""
+        self.page = self.open_page(
+            viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+        )
+        self.open_archive()
+        links = self.page.locator("header nav a")
+        links.get_by_text("Equipment").tap()
+        expect(links.get_by_text("Equipment")).to_have_attribute("aria-current", "page")
+        self.page.go_back()
+        expect(links.get_by_text("Archive")).to_have_attribute("aria-current", "page")
+        colors = links.evaluate_all("all => all.map((a) => getComputedStyle(a).color)")
+        self.assertNotEqual(colors[0], colors[1])
+        self.assertEqual(colors[1], colors[2])
+
     def test_settings(self):
         """Nothing to sign out of, so the menu would be empty."""
         self.open_archive()
