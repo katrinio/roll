@@ -34,7 +34,7 @@ Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 |---|---|---|
 | Lint | `ruff check .` | CI, pre-commit |
 | Format | `ruff format .` | pre-commit (not CI) |
-| Tests | `python -m unittest discover -s tests` | CI |
+| Tests | `scripts/test.sh` | CI |
 | Hooks | `pre-commit run --all-files` | local |
 
 - During development run the relevant test module, for example `python -m unittest tests.test_web`.
