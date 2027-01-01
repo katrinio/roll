@@ -8,7 +8,7 @@ on:
 jobs:
   python:
     name: 🐍 Python
-    uses: katrinio/shared-utils/.github/workflows/python-quality.yml@d8f0e48873af74eff2ad8e56470ce15073eda00e # v1.6.0 after its release
+    uses: katrinio/shared-utils/.github/workflows/python-quality.yml@ca40374f990efc4c4c2336dda983677213b35b10 # v1.6.0 after its release
     with:
       python-version: "3.15"
       installer: pip
