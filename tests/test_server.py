@@ -82,6 +82,25 @@ class ServerCase(unittest.TestCase):
 
 
 class ServerModeTests(ServerCase):
+    def test_delete_roll_with_its_uploaded_sheet(self):
+        roll = self.new_roll().json()
+        path = f"rolls/{roll['id']}/delete"
+        self.assertEqual(self.post(path, revision=roll["revision"]).status_code, 200)
+        self.assertEqual(self.sheet_files(), [])
+        self.assertEqual(rolls.list_all(self.conn), [])
+
+    def test_interrupted_delete_recovers_the_sheet_only_if_the_roll_survived(self):
+        roll = self.new_roll().json()
+        path = server_catalog.sheet_file(self.root, roll["id"])
+        staged = path.with_suffix(".deleting")
+        path.rename(staged)
+        server_catalog.recover(self.conn, self.root)
+        self.assertTrue(path.is_file())
+        path.rename(staged)
+        rolls.delete(self.conn, roll["id"])
+        server_catalog.recover(self.conn, self.root)
+        self.assertEqual(self.sheet_files(), [])
+
     def test_a_failing_disk_is_logged_and_not_described_to_the_user(self):
         roll_id = self.new_roll().json()["id"]
         sheets = server_catalog.folder(self.root)

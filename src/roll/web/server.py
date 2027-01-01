@@ -98,6 +98,30 @@ class StockEdit(BaseModel):
     comment: str | None = text(None)
 
 
+class FilmCorrection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previous: str
+    film: str | None = text(None)
+    film_iso: int | str | None = None
+    film_format: str | None = text(None)
+    name: str | None = text(None)
+    quantity: int | None = None
+    comment: str | None = text(None)
+    stock_id: int | None = None
+    roll_id: str | None = None
+    expected: int | None = None
+    everywhere: tuple[int, int] | None = None
+
+
+class DeleteStock(BaseModel):
+    expected: int
+    quantity: int
+
+
+class DeleteRoll(BaseModel):
+    revision: str
+
+
 class Load(Creation):
     camera: str = text()
     loaded_at: str = text()
@@ -522,6 +546,50 @@ def create_app(root: Path, port: int, settings=None):
             track(request, "roll_edited", fields=fields, place="form")
         return view(root, roll)
 
+    @app.post("/api/films/edit")
+    def correct_film(body: FilmCorrection, root: Root):
+        if (body.stock_id is None) == (body.roll_id is None):
+            raise ValueError("Choose a stock position or a roll.")
+        fields = {"comment", "quantity" if body.stock_id is not None else "name"}
+        changes = body.model_dump(include=fields, exclude_unset=True, exclude_none=True)
+        details = (
+            (body.film, body.film_iso, body.film_format)
+            if body.film is not None
+            else None
+        )
+        with connect(root) as conn:
+            changed = rolls.correct_film(
+                conn,
+                body.previous,
+                details,
+                stock_id=body.stock_id,
+                roll_id=body.roll_id,
+                expected=body.expected,
+                everywhere=body.everywhere,
+                changes=changes,
+            )
+        if not remote:
+            for roll in changed:
+                refresh_sheet(root, roll)
+        return {"saved": True}
+
+    @app.post("/api/rolls/{roll_id}/delete")
+    def delete_roll(roll_id: str, body: DeleteRoll, root: Root):
+        with connect(root) as conn:
+            deletion = (
+                server_catalog.deleting(conn, root, roll_id)
+                if remote
+                else transaction(conn)
+            )
+            with deletion:
+                roll = rolls.get(conn, roll_id)
+                if view(root, roll)["revision"] != body.revision:
+                    raise rolls.StatusChanged(
+                        "The roll changed. Check it before deleting."
+                    )
+                rolls.delete(conn, roll_id)
+        return {"deleted": True}
+
     @app.post("/api/rolls/{roll_id}/status")
     def change_status(roll_id: str, body: Status, request: Request, root: Root):
         with connect(root) as conn:
@@ -629,6 +697,12 @@ def create_app(root: Path, port: int, settings=None):
             fields = sorted(body.model_fields_set & {"quantity", "comment"})
             if fields:
                 track(request, "stock_edited", fields=fields)
+            return shelf(conn)
+
+    @app.post("/api/stock/{item_id}/delete")
+    def delete_stock(item_id: int, body: DeleteStock, root: Root):
+        with connect(root) as conn:
+            stock.delete(conn, item_id, body.quantity, body.expected)
             return shelf(conn)
 
     @app.post("/api/stock/{item_id}/fail")

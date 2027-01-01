@@ -280,27 +280,27 @@ class SectionTests(FridgeCase):
             self.page.locator("#positions"),
             self.page.locator("#failed-stock"),
         )
-        shelf.locator(".status summary").click()
-        shelf.locator("[data-to=failed]").click()
-        shelf.get_by_label("What happened?").fill("Dropped")
-        shelf.get_by_role("button", name="Mark as failed").click()
+        shelf.get_by_role("button", name="Edit Gold").click()
+        editor = self.page.get_by_role("dialog")
+        editor.get_by_role("button", name="Mark as failed").click()
+        editor.get_by_label("What happened?").fill("Dropped")
+        editor.get_by_role("button", name="Mark as failed").click()
         expect(failed).to_contain_text("Dropped")
         expect(shelf.locator(".count")).to_have_text("×2")
-        failed.locator(".status summary").click()
-        failed.locator("[data-to=available]").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        failed.get_by_role("button", name="Restore one film").click()
         expect(failed.locator("li")).to_have_count(0)
         expect(shelf.locator(".count")).to_have_text("×3")
 
-    def test_loading_from_the_status_asks_for_the_camera(self):
+    def test_loading_from_the_card_asks_for_the_camera(self):
         stock.add(self.conn, "Gold", 1)
         self.fridge()
         shelf = self.page.locator("#positions")
-        shelf.locator(".status summary").click()
-        shelf.locator("[data-to=loaded]").click()
+        shelf.get_by_role("button", name="Load into camera").click()
         form = shelf.locator("form:visible")
         form.locator("[name=camera]").fill("F3")
         form.locator("button.primary").click()
-        expect(self.page.locator(".status summary").first).to_have_text("In camera")
+        expect(self.page.locator("#detail .status summary")).to_have_text("In camera")
         (roll,) = rolls.list_all(self.conn)
         self.assertEqual((roll.status, roll.camera), ("loaded", "F3"))
 
@@ -396,6 +396,24 @@ class FridgeCardTests(FridgeCase):
                 technical = self.card("positions", name).locator(".technical")
                 expect(technical).to_have_text(details)
 
+    def test_edit_and_delete_are_in_one_dialog(self):
+        stock.add(self.conn, self.film("Gold", 200, "35mm"), 3)
+        self.fridge()
+        editor = self.page.get_by_role("dialog")
+        self.card("positions", "Gold").get_by_role("button", name="Edit").click()
+        editor.get_by_label("Film name").fill("Gold 200")
+        editor.get_by_label("Quantity").fill("2")
+        editor.get_by_role("button", name="Save").click()
+        card = self.card("positions", "Gold 200")
+        expect(card.locator(".count")).to_have_text("×2")
+        card.get_by_role("button", name="Edit").click()
+        editor.get_by_role("button", name="Delete").click()
+        editor.get_by_role("button", name="Back").click()
+        expect(editor.get_by_label("Film name")).to_have_value("Gold 200")
+        editor.get_by_role("button", name="Delete").click()
+        editor.get_by_role("button", name="Delete").click()
+        expect(card.locator(".count")).to_have_text("×1")
+
     def test_nothing_overlaps_or_is_cut_at_any_width(self):
         self.fill()
         for width in (320, 390, 768, 1440):
@@ -409,7 +427,7 @@ class FridgeCardTests(FridgeCase):
         self.fill()
         self.page.set_viewport_size(dict(width=1440, height=900))
         self.fridge()
-        for part in (".card", ".status summary", "[data-act=load]"):
+        for part in (".card", "[data-act=edit]", "[data-act=load]"):
             with self.subTest(part):
                 bottoms = self.page.locator("#positions").evaluate(
                     """(list, part) => [...list.querySelectorAll(part)]

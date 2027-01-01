@@ -215,6 +215,80 @@ def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Rol
         return get(conn, roll_id)
 
 
+def delete(conn: sqlite3.Connection, roll_id: str):
+    with transaction(conn):
+        get(conn, roll_id)
+        conn.execute("DELETE FROM rolls WHERE id = ?", (roll_id,))
+
+
+def correct_film(
+    conn: sqlite3.Connection,
+    previous: str,
+    details: tuple[str, int | str | None, str | None] | None,
+    *,
+    stock_id: int | None,
+    roll_id: str | None,
+    expected: int | None,
+    everywhere: tuple[int, int] | None,
+    changes: dict,
+) -> list[Roll]:
+    """Change one position or roll, or all uses of the film the user confirmed."""
+    with transaction(conn):
+        positions = [item for item in stock.items(conn) if item.film == previous]
+        records = [roll for roll in list_all(conn) if roll.film == previous]
+        selected = [item for item in positions if item.id == stock_id]
+        chosen = [roll for roll in records if roll.id == roll_id]
+        if len(selected) + len(chosen) != 1:
+            raise StatusChanged("The film changed. Check the fridge and try again.")
+        if selected:
+            stock.check_quantity(selected[0], expected)
+            if "quantity" in changes:
+                stock.set_quantity(conn, stock_id, changes["quantity"], expected)
+            if "comment" in changes:
+                stock.set_comment(conn, stock_id, changes["comment"])
+            if changes:
+                selected[0] = stock.get(conn, stock_id)
+                positions = [selected[0] if p.id == stock_id else p for p in positions]
+        elif changes:
+            update(conn, roll_id, **changes)
+        if details is None:
+            return []
+        if everywhere is not None:
+            if everywhere != (len(positions), len(records)):
+                raise StatusChanged(
+                    "The film is used elsewhere now. Check and try again."
+                )
+            selected, chosen = positions, records
+
+        current = next(f for f in films.items(conn) if f["label"] == previous)
+        source = current["id"]
+        details = films.check(*details, existing=current)
+        target = films.ref(conn, details)
+        if source == target:
+            if films.label(*details) != previous:
+                if len(positions) + len(records) > 1 and everywhere is None:
+                    raise ValueError(
+                        "To change capitalization, choose all uses of this film."
+                    )
+                dictionaries.rename(conn, "films", previous, details[0])
+        else:
+            for item in selected:
+                stock.delete(conn, item.id, item.quantity, item.quantity)
+                stock.add(
+                    conn,
+                    target,
+                    item.quantity,
+                    item.comment,
+                    item.failed,
+                    item.failed_comment,
+                )
+            for roll in chosen:
+                update(conn, roll.id, film=target)
+            if len(selected) == len(positions) and len(chosen) == len(records):
+                conn.execute("DELETE FROM films WHERE id = ?", (source,))
+        return [get(conn, roll.id) for roll in chosen]
+
+
 def set_status(
     conn: sqlite3.Connection,
     roll_id: str,
