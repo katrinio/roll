@@ -17,6 +17,10 @@ let rolls = [],
   matches = 0, // rolls the archive shows now
   shelfReady = false, // a camera or lens page says "not found" only once equipment has arrived
   scanSet, // what the import page will import
+  importFilm, // which film it is for, and the same of Load into camera: see choice.js
+  loadFilm,
+  requestId, // of the roll these pages create: a repeat of a lost request makes no second one
+  notice = '', // shown on the next page
   root,
   warnings = [],
   shelf = {
@@ -82,7 +86,7 @@ function setupFilters() {
 
 function sheet(roll) {
   if (roll.sheet)
-    return `<img loading="lazy" src="/api/sheet/${roll.id}" alt="Contact sheet — ${esc(roll.name)}">`;
+    return `<img loading="lazy" src="/api/sheet/${roll.id}?${changed[roll.id] || ''}" alt="Contact sheet — ${esc(roll.name)}">`;
   const reason = remote
     ? 'No contact sheet yet.'
     : !roll.scans
@@ -95,13 +99,46 @@ function sheet(roll) {
 
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
+const changed = {}; // a new address per change: the browser shows the old sheet for a known one
 function keep(roll) {
+  changed[roll.id] = Date.now();
   const index = rolls.findIndex((r) => r.id === roll.id);
-  if (index < 0) rolls.push(roll);
+  if (index < 0) rolls.unshift(roll); // the newest of its day comes first, as on the server
   else rolls[index] = roll;
   rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));
   setupFilters();
   return roll;
+}
+
+async function reload() {
+  ({ rolls } = await api('rolls'));
+  setupFilters();
+  await loadShelf();
+}
+
+// An earlier request saved the roll, but its answer was lost and the form changed since.
+async function openSaved(error) {
+  await reload();
+  notice = error.message;
+  location.replace('#' + error.saved);
+}
+// Saves a page with a film choice. When the roll or the stock changed meanwhile, the page shows
+// the film as it is now and keeps everything else.
+async function savingFilm(choice, operation, action) {
+  try {
+    return await saving(operation, action);
+  } catch (error) {
+    if (error.saved) await openSaved(error);
+    else if (error.status === 409) {
+      const { film } = choice;
+      await reload();
+      choice.refresh?.(); // rl web has no choice at import
+      const now = film && rolls.find((r) => r.id === film.id);
+      if (now && now.status !== film.status) error.message = `This roll changed meanwhile: it is ${statusTitle(now.status)} now.`;
+      error.message += ' Nothing was saved this time; what you entered is still here.';
+    }
+    throw error;
+  }
 }
 
 async function loadShelf(data) {
@@ -147,7 +184,7 @@ function filmLabel(form) {
 
 function nextStep(roll) {
   if (isArchived(roll)) return 'In the archive';
-  if (roll.status === 'loaded') return 'In the camera' + (roll.sheet ? ' · Has a contact sheet' : '');
+  if (roll.status === 'loaded') return 'In camera' + (roll.sheet ? ' · Has a contact sheet' : '');
   if (roll.status === 'failed')
     return ['Failed', roll.failed_from && 'was ' + statusTitle(roll.failed_from), esc(roll.failed_comment)].filter(Boolean).join(' · ');
   if (roll.sheet) return 'Has a contact sheet. Check it and move the roll to the archive';
@@ -246,6 +283,7 @@ function shelfAction(button, action) {
   });
 }
 async function shelfChanged(error) {
+  if (error.saved) return openSaved(error);
   if (error.status !== 409) return;
   await loadShelf();
   error.message += ' The fridge is up to date now.';
@@ -615,6 +653,7 @@ function renderShelf() {
         <button class="primary">Save</button></form>`;
     const [loadForm, editForm] = li.querySelectorAll(':scope > form');
     const open = (form) => openCardForm(list, li, form);
+    const request_id = crypto.randomUUID();
     const load = () => {
       open(loadForm);
       if (!loadForm.hidden) track('section_opened', { section: 'load' });
@@ -634,6 +673,7 @@ function renderShelf() {
             loaded_at: loadForm.elements.loaded_at.value,
             keep_comment: keepNote ? keepNote.checked : true,
             lenses: checkedLenses(loadForm),
+            request_id,
           }),
         );
         keep(roll);
@@ -843,6 +883,7 @@ function showRoll(roll, typed) {
         ({ rolls } = await api('rolls'));
         setupFilters();
         const now = rolls.find((r) => r.id === roll.id);
+        error.message = `This roll changed meanwhile: it is ${statusTitle(now.status)} now. Check and try again.`;
         const again = now.next.includes('failed') && failed_comment;
         showRoll(now, again);
         if (!again) $('#detail .status summary').focus();
@@ -880,7 +921,15 @@ function showRoll(roll, typed) {
     e.preventDefault();
     if (!remote) return change(attachSave, '/scans', { path: attached });
     run(attachSave, async () => {
-      keep(await saving('attach', async () => api(`rolls/${roll.id}/sheet`, { image: await sheetData(attached) })));
+      try {
+        keep(await saving('attach', async () => api(`rolls/${roll.id}/sheet`, { image: await sheetData(attached), seen: seen(roll) })));
+      } catch (error) {
+        if (error.status === 409) {
+          await reload();
+          showRoll(rolls.find((r) => r.id === roll.id));
+        }
+        throw error;
+      }
       showRoll(rolls.find((r) => r.id === roll.id));
     });
   };
@@ -941,8 +990,9 @@ function route() {
   archive.hidden =
     !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden || !lensView.hidden;
   $('#add-menu').open = false;
-  notify(archive.hidden ? '' : warnings.join(' '));
-  const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : !lensView.hidden ? 'lens' : { fridge: id, equipment: id, new: id, add: 'import' }[id];
+  notify(archive.hidden ? notice : warnings.join(' '));
+  notice = '';
+  const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : !lensView.hidden ? 'lens' : { fridge: id, equipment: id, add: 'import' }[id];
   if (section) track('section_opened', { section });
   if (roll) showRoll(roll);
   else if (!fridgeView.hidden) {
@@ -959,11 +1009,12 @@ function route() {
     $('#lens-about').replaceChildren(); // a form left open belongs to the page before
     renderLens();
     loadShelf().catch((error) => notify(error.message));
-  } else if (!newRoll.hidden) $('#manual').elements.loaded_at.value ||= today();
+  } else if (!newRoll.hidden) openLoad();
   else if (!archive.hidden) browse();
   else if (!importer.hidden) {
-    confirmForm.hidden = true;
     confirmForm.reset();
+    requestId = crypto.randomUUID();
+    scanSet = null;
     suggestDate();
     syncFilm(confirmForm);
     syncLenses(confirmForm, []);
@@ -975,11 +1026,11 @@ function route() {
         scanSet = selection;
         const { name } = confirmForm.elements;
         if (selection.folder && (!name.value.trim() || name.value === suggested)) name.value = suggested = selection.folder;
-        if (remote) previewSheet();
-        else $('#sample').src = selection.image;
-        confirmForm.hidden = false;
+        if (!remote) $('#sample').src = selection.image;
+        showImport();
       },
     });
+    openImport();
     $('#destination').textContent = remote ? '' : 'Archive · ' + root;
   }
   window.scrollTo(0, 0);
@@ -1027,12 +1078,51 @@ $('#stock-add').onsubmit = (e) => {
     $('#add-film').setAttribute('aria-expanded', 'false');
   });
 };
+// Shows only the fields the chosen film needs. Disabled ones are neither checked nor sent.
+function showFields(form, film) {
+  const off = (selector, hidden) => {
+    const part = form.querySelector(selector);
+    part.hidden = hidden;
+    for (const field of part.matches('fieldset') ? [part] : part.querySelectorAll('input')) field.disabled = hidden;
+  };
+  off('.new-film', !!film);
+  off('.keep-note', !film?.quantity || !film.comment);
+}
+function openLoad() {
+  const form = $('#manual');
+  form.hidden = true;
+  form.elements.loaded_at.value ||= today();
+  requestId = crypto.randomUUID();
+  let opened;
+  const choice = (loadFilm = filmChoice($('#load-film'), {
+    first: 'fridge',
+    fridge: ['Choose from Fridge', 'Takes one film from your stock.'],
+    fresh: ['New film', 'Not in the Fridge. The stock stays as it is.'],
+    groups: ['available'],
+    empty: 'No film in the Fridge. <a href="#fridge">Add film there</a> or choose New film.',
+    changed() {
+      form.hidden = choice.from === 'fridge' && !choice.film;
+      showFields(form, choice.film);
+      // The same two starts as before this page had both: a new film, or one chosen in the Fridge.
+      const start = form.hidden ? '' : choice.film ? 'load' : 'new';
+      if (start && start !== opened) track('section_opened', { section: start });
+      opened = start;
+    },
+  }));
+  loadShelf()
+    .catch((error) => notify(error.message))
+    .then(() => newRoll.hidden || choice !== loadFilm || choice.start(shelf.stock.some((item) => !item.failed) ? 'fridge' : 'new'));
+}
 $('#manual').onsubmit = (e) => {
   e.preventDefault();
-  const form = e.target;
+  const form = e.target,
+    { film } = loadFilm;
   run(form.querySelector('.primary'), async () => {
-    const values = { ...Object.fromEntries(new FormData(form)), lenses: checkedLenses(form) };
-    const roll = keep(await saving('manual', () => api('rolls', values)));
+    const values = { ...Object.fromEntries(new FormData(form)), lenses: checkedLenses(form), request_id: requestId };
+    if (film) values.keep_comment = form.elements.keep_comment.checked;
+    const roll = keep(
+      await savingFilm(loadFilm, film ? 'stock' : 'manual', () => api(film ? `stock/${film.id}/load` : 'rolls', values)),
+    );
     form.reset();
     syncFilm(form);
     syncLenses(form, []);
@@ -1055,29 +1145,79 @@ async function previewFolder(path) {
 const importDate = () => confirmForm.elements.loaded_at.value || today();
 // A roll without a name is shown by its date.
 const suggestDate = () => (confirmForm.elements.name.placeholder = importDate());
-const importTitle = () =>
-  sheetTitle(importDate(), filmLabel(confirmForm), confirmForm.elements.camera.value);
+// A roll in the Fridge, which the scans are added to; a film in stock becomes a new roll.
+const existing = () => (importFilm.film && !importFilm.film.quantity ? importFilm.film : null);
+const seen = ({ status, loaded_at, film, camera }) => ({ status, loaded_at, film, camera });
+const importTitle = () => {
+  const roll = existing();
+  return roll
+    ? sheetTitle(roll.loaded_at, roll.film, roll.camera)
+    : sheetTitle(importDate(), importFilm.film?.film || filmLabel(confirmForm), confirmForm.elements.camera.value);
+};
+function openImport() {
+  const host = $('#import-film');
+  host.hidden = !remote;
+  // rl web saves a roll before its contact sheet, so it cannot promise to take a film only with one.
+  if (!remote) importFilm = { from: 'new', film: null };
+  else {
+    importFilm = filmChoice(host, {
+      first: 'new',
+      fresh: ['New roll', 'Not in Roll yet. The Fridge stays as it is.'],
+      fridge: ['Choose from Fridge', 'In a camera, in processing or unused film.'],
+      groups: ['loaded', 'processing', 'available'],
+      empty: 'Nothing in the Fridge yet. Choose New roll to import these scans.',
+      changed: showImport,
+    });
+    importFilm.start('new');
+  }
+  showImport();
+}
+function showImport() {
+  if (!importFilm) return; // the choice is being made
+  const { from, film } = importFilm,
+    roll = existing(),
+    missing = from === 'fridge' && !film;
+  confirmForm.hidden = !scanSet || missing;
+  $('#choose-film').textContent = scanSet && missing ? 'Choose the film these scans are from.' : '';
+  showFields(confirmForm, film);
+  const own = confirmForm.querySelector('.roll-fields');
+  own.hidden = own.disabled = !!roll;
+  const about = roll && { Name: roll.custom_name, Date: roll.loaded_at, Camera: roll.camera, Lenses: roll.lenses.map(lensText).join(', '), 'Film stock': roll.film, Note: roll.comment };
+  confirmForm.querySelector('dl').innerHTML = Object.entries(about || {})
+    .filter(([, value]) => value)
+    .map(([name, value]) => `<dt>${name}</dt><dd>${esc(value)}</dd>`)
+    .join('');
+  confirmForm.querySelector(':scope .fields > .step').textContent = roll
+    ? `Saving ${roll.sheet ? 'replaces its contact sheet and ' : ''}moves this roll to the Archive. Its details stay as they are; change them later with Edit roll.`
+    : film
+      ? `Takes ${film.quantity === 1 ? 'the last film' : `one film of ${film.quantity}`} from the Fridge when the contact sheet is saved.`
+      : '';
+  if (remote && !confirmForm.hidden) previewSheet();
+}
 let previewQueued = false;
 function previewSheet() {
   previewQueued = false;
+  if (!scanSet) return; // the page was left before this frame
   $('#sample').src = drawSheet(scanSet.thumbs, importTitle()).toDataURL('image/jpeg', 0.7);
 }
 confirmForm.oninput = () => {
   suggestDate();
-  if (remote && scanSet && !previewQueued) previewQueued = requestAnimationFrame(previewSheet);
+  if (remote && !confirmForm.hidden && !previewQueued) previewQueued = requestAnimationFrame(previewSheet);
 };
 confirmForm.onsubmit = (e) => {
   e.preventDefault();
   run($('#confirm .primary'), async () => {
     const values = { ...Object.fromEntries(new FormData(confirmForm)), loaded_at: importDate(), lenses: checkedLenses(confirmForm) };
-    const roll = await saving('import', async () =>
-      api(
-        'import',
-        remote ? { ...values, image: await sheetData(drawSheet(scanSet.thumbs, importTitle())) } : { ticket: scanSet.ticket, ...values },
-      ),
-    );
-    rolls.unshift(roll);
-    rolls.sort((a, b) => b.loaded_at.localeCompare(a.loaded_at));
+    const { film } = importFilm,
+      into = existing();
+    const roll = await savingFilm(importFilm, into ? 'attach' : 'import', async () => {
+      if (!remote) return api('import', { ticket: scanSet.ticket, ...values });
+      const image = await sheetData(drawSheet(scanSet.thumbs, importTitle()));
+      if (into) return api(`rolls/${into.id}/sheet`, { image, seen: seen(into) });
+      if (film) values.keep_comment = confirmForm.elements.keep_comment.checked;
+      return api(film ? `stock/${film.id}/import` : 'import', { ...values, image, request_id: requestId });
+    });
+    keep(roll);
     loadShelf().catch(() => {}); // a new film joins the suggestions
     query.value = '';
     filters.replaceChildren();

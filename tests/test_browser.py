@@ -18,7 +18,7 @@ from roll.web import auth
 from roll.web.server import create_app, prepare
 from tests.support import scan, server_settings, sign_in
 
-STAGES = ["Available", "Loaded", "Processing", "Archived"]
+STAGES = ["Available", "In camera", "Processing", "Archived"]
 
 
 class BrowserCase(unittest.TestCase):
@@ -93,18 +93,18 @@ class BrowserCase(unittest.TestCase):
 class RollStatusTests(BrowserCase):
     def test_the_current_status_and_only_the_moves_allowed(self):
         cases = [
-            (self.roll(), "Loaded", ["Processing", "Failed"]),
+            (self.roll(), "In camera", ["Processing", "Failed"]),
             (
                 self.roll(status="processing"),
                 "Processing",
-                ["Loaded", "Archived", "Failed"],
+                ["In camera", "Archived", "Failed"],
             ),
             (self.roll(status="archived"), "Archived", ["Processing", "Failed"]),
             (self.failed("processing"), "Failed", ["Processing"]),
             (
                 self.roll(status="failed"),
                 "Failed",
-                ["Loaded", "Processing", "Archived"],
+                ["In camera", "Processing", "Archived"],
             ),
         ]
         for roll, current, moves in cases:
@@ -204,7 +204,7 @@ class RollStatusTests(BrowserCase):
         rolls.set_status(self.conn, roll, "processing")  # another tab or the CLI
         reason.press("Enter")
         expect(status.locator("summary")).to_have_text("Processing")
-        expect(self.page.get_by_text("it is processing now")).to_be_visible()
+        expect(self.page.get_by_text("it is Processing now")).to_be_visible()
         expect(reason).to_have_value("Light leak")
         self.assertEqual(self.saved(roll), ("processing", None, None))
         reason.press("Enter")
@@ -298,7 +298,7 @@ class SectionTests(BrowserCase):
         form = shelf.locator("form:visible")
         form.locator("[name=camera]").fill("F3")
         form.locator("button.primary").click()
-        expect(self.page.locator(".status summary").first).to_have_text("Loaded")
+        expect(self.page.locator(".status summary").first).to_have_text("In camera")
         (roll,) = rolls.list_all(self.conn)
         self.assertEqual((roll.status, roll.camera), ("loaded", "F3"))
 
@@ -312,7 +312,7 @@ class UploadCase(BrowserCase):
         self.area = self.page.locator(".upload:visible")
         self.picked = self.area.locator(".picked")
         self.problem = self.area.locator(".problem")
-        self.confirm = self.page.get_by_role("button", name="Confirm import")
+        self.confirm = self.page.get_by_role("button", name="Save to archive")
 
     def choose(self, item):
         self.area.locator("summary").click()
@@ -414,7 +414,7 @@ class LocalUploadTests(UploadCase):
         self.assertEqual(rolls.get(self.conn, roll).scans_dir, "2025/06-02")
 
 
-class ServerUploadTests(UploadCase):
+class ServerUploadCase(UploadCase):
     def make_app(self, port):
         data = self.base / "data"
         data.mkdir()
@@ -440,6 +440,8 @@ class ServerUploadTests(UploadCase):
     def files(self, *names):
         return [self.folder / name for name in names]
 
+
+class ServerUploadTests(ServerUploadCase):
     def test_both_ways_import_the_same_sheet_and_upload_nothing_else(self):
         bodies = []
         self.page.on(
@@ -468,7 +470,7 @@ class ServerUploadTests(UploadCase):
                 self.assertEqual(
                     set(body),
                     {"name", "loaded_at", "film", "film_iso", "film_format"}
-                    | {"camera", "tags", "lenses", "image"},
+                    | {"camera", "tags", "lenses", "image", "request_id"},
                 )
                 sheets.append(body["image"])
                 bodies.clear()

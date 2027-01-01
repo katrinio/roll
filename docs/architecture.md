@@ -54,11 +54,13 @@ The JPEG comment stores a versioned SHA-256 signature of the settings, displayed
 
 ## Local web interface
 
-`rl web` uses the current configured archive or falls back to the first one. Uvicorn listens on an ephemeral IPv4 loopback port. FastAPI serves the packaged HTML, CSS and vanilla JavaScript from `web/static`. `upload.js` is the area where both modes choose scans. In server mode `sheet.js` draws contact sheets in the browser and starts `static/tiff.js` as a Web Worker for TIFF scans; the same file runs in Node for `tests/test_tiff_decoder.py`. System fonts and local assets keep the viewer offline.
+`rl web` uses the current configured archive or falls back to the first one. Uvicorn listens on an ephemeral IPv4 loopback port. FastAPI serves the packaged HTML, CSS and vanilla JavaScript from `web/static`. `upload.js` is the area where both modes choose scans, `choice.js` the choice between a new film and one from the Fridge. In server mode `sheet.js` draws contact sheets in the browser and starts `static/tiff.js` as a Web Worker for TIFF scans; the same file runs in Node for `tests/test_tiff_decoder.py`. System fonts and local assets keep the viewer offline.
 
 `web/server.py` handles the picker, validation of the host and request origin, and a single pending preview ticket. The browser requests sheets and edits tags by roll UUID. The server finds files through the roll's `scans_dir` and skips symbolic links. There is no generic file download route. Writes require the local origin and a custom request header. Any process running as the user is trusted. A busy archive lock answers 409.
 
 The Fridge and roll pages call the same services as the CLI: `stock.add`, `stock.restock`, `stock.set_quantity` and `stock.set_comment` for the Fridge, `rolls.load_from_stock` and `rolls.create` for new rolls, `rolls.update`, `rolls.set_status` and `scans.attach` for a roll. A used-up position or a changed quantity answers 409, and the page reloads the Fridge.
+
+A page gives each roll it creates a `request_id` and sends the same one when it repeats the request. `rolls.new_id` builds the UUID of the roll from it: the first 24 characters are those of the request, the last 12 a digest of the address and the body. So the roll itself shows, inside the transaction, whether the request is a repeat, which gets the saved roll and reports no event, or another one with a used id, which gets 409 with `saved`, the ID of that roll. Nothing else is stored.
 
 `web/web_rolls.py` describes rolls, saves roll edits in one transaction, refreshes the sheet after a change of its title, scans or status, and runs single-folder imports through the same services as the CLI: `scans.check_new` for the preview, `scans.import_new` for the import. A copied folder is staged in `.roll/tmp/`; the roll, its `scans_dir` and the planned move are written in one transaction before the folder is moved into place. `rl doctor --fix` finishes a move that a crash interrupted.
 
@@ -118,9 +120,9 @@ These scopes are deliberate:
 
 `app/workspace/statuses.py` holds the one table of transitions. The server sends the moves allowed for each film as `next`, so neither the page nor the CLI repeats the rules. Meaning of each stage: [reference.md](reference.md#status).
 
-- **Data.** Available and failed stock are rows of `stock`; the rest is `rolls.status`. `failed_from` is the stage a roll failed at, NULL when it is unknown, and `failed_comment` says what happened. Both exist only while the film is failed. Loading creates a roll from one film of a position.
+- **Data.** Available and failed stock are rows of `stock`; the rest is `rolls.status`. `failed_from` is the stage a roll failed at, NULL when it is unknown, and `failed_comment` says what happened. Both exist only while the film is failed. Loading creates a loaded roll from one film of a position. `rl serve` can create an archived one, `POST /api/stock/{id}/import`, only in the transaction that saves its contact sheet; the table of transitions has no such step.
 - **Changing.** `rolls.set_status` checks the table and, with `expected`, the status the user saw; the web answers 409 when it has changed meanwhile. One stage back is made in the web or with `rl batch --set-status`. `stock.fail` and `stock.restore` move one film between positions.
-- **Contact sheets.** `rolls.finish` takes a roll to `archived` through every stage in between, in one transaction. It is called only for a sheet the user asked for: an upload, **Add scans**, **Build contact sheet** or `rl scans PATH`, and only when that sheet is complete and current.
+- **Contact sheets.** `rolls.finish` takes a roll to `archived` through every stage in between, in one transaction. It is called only for a sheet the user asked for: an upload, **Add scans**, **Build contact sheet** or `rl scans PATH`, and only when that sheet is complete and current. An upload may carry `seen`, the status, date, film and camera the page showed: if the roll is different now, the answer is 409 and nothing changes, unless the roll holds exactly this sheet already.
 
 ## Scenarios
 

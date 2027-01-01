@@ -47,7 +47,7 @@ what's being processed, and what is still waiting in the fridge.
 
 Yes, the fridge is a feature.
 
-<img src="docs/images/readme-roll-fridge.png" width="500" alt="Fridge with available film stock and loaded rolls" />
+<img src="docs/images/readme-roll-fridge.png" width="500" alt="Fridge with available film stock and a roll in camera" />
 
 ### Equipment
 
@@ -62,7 +62,7 @@ for individual rolls.
 
 Follow each roll through its lifecycle:
 
-Available → Loaded → Processing → Archived
+Available → In camera → Processing → Archived
 
 A roll can also be marked as Failed at any stage.
 Mistakes happen. Occasionally, even before pressing the shutter.

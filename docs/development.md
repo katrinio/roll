@@ -34,6 +34,8 @@ PYTHONPATH=src python -m unittest discover -s tests
 
 `tests/test_browser.py` drives the installed Google Chrome with Playwright; no other browser is downloaded. Without Chrome these tests are skipped locally and fail in CI.
 
+The path of a user through the pages is in [smoke-test.md](smoke-test.md); `tests/smoke_server.py` starts an isolated server for it.
+
 ## CLI Map
 
 | Flow | Command | Reads | Writes | Auto-fix |

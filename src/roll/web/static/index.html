@@ -13,6 +13,7 @@
   <script defer src="/api.js"></script>
   <script defer src="/sheet.js"></script>
   <script defer src="/upload.js"></script>
+  <script defer src="/choice.js"></script>
   <script defer src="/search.js"></script>
   <script defer src="/status.js"></script>
   <script defer src="/archive.js"></script>
@@ -24,8 +25,8 @@
     <details class="menu" id="add-menu">
       <summary id="add">＋ Add roll</summary>
       <div>
-        <a href="#new">Roll without stock<small>Create a loaded roll. The fridge stays as it is.</small></a>
-        <a href="#add">Import scans<small>Add an archived roll from a folder of scans.</small></a>
+        <a href="#new">Load into camera<small>Start shooting a new roll.</small></a>
+        <a href="#add">Import scans<small>Create a contact sheet from developed film.</small></a>
       </div>
     </details>
     <form id="logout" method="post" action="/logout" hidden><button>Sign out</button></form>
@@ -74,7 +75,7 @@
         <button class="primary">Add to fridge</button>
       </form>
       <ul id="positions" class="cards"></ul>
-      <h3>Loaded <span id="loaded-count"></span></h3>
+      <h3>In camera <span id="loaded-count"></span></h3>
       <ul id="loaded" class="cards rolls"></ul>
       <div id="processing-section" hidden>
         <h3>Processing <span id="processing-count"></span></h3>
@@ -144,15 +145,19 @@
       <ul id="lens-rolls" class="cards rolls"></ul>
     </section>
     <section id="new-roll" hidden>
-      <div class="bar"><h1>Roll without stock</h1></div>
-      <p class="lead">Creates a loaded roll. Nothing is taken from the fridge. To use a film from the fridge, choose <a href="#fridge">Load into camera</a> there.</p>
-      <form id="manual">
-        <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
-        <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
-        <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
+      <div class="bar"><h1>Load into camera</h1></div>
+      <p class="lead">Start shooting a new roll.</p>
+      <div id="load-film"></div>
+      <form id="manual" hidden>
+        <fieldset class="new-film">
+          <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+          <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+          <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
+        </fieldset>
         <label>Camera<input name="camera" list="cameras" required maxlength="512" /></label>
         <label>Date loaded<input name="loaded_at" type="date" required /></label>
-        <button class="primary">Create roll</button>
+        <label class="check keep-note"><input name="keep_comment" type="checkbox" checked />Keep the note</label>
+        <button class="primary">Load into camera</button>
         <div class="lenses" hidden></div>
       </form>
     </section>
@@ -160,23 +165,33 @@
     <datalist id="cameras"></datalist>
     <datalist id="mounts"></datalist>
     <section id="importer" hidden>
-      <div class="bar"><h1>Add roll</h1></div>
+      <div class="bar"><h1>Import scans</h1></div>
+      <p class="lead">Create a contact sheet from developed film.</p>
+      <div id="import-film"></div>
       <div id="scans"></div>
+      <p id="choose-film" class="lead" role="status"></p>
       <p id="destination"></p>
       <form id="confirm" hidden>
         <div>
           <img id="sample" alt="Contact sheet preview" />
         </div>
         <div class="fields">
-          <label>Roll name<input name="name" /></label>
-          <label>Date loaded<input name="loaded_at" type="date" /><small>Leave empty to use today's date.</small></label>
-          <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
-          <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
-          <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
-          <label>Camera<input name="camera" required /></label>
-          <div class="lenses" hidden></div>
-          <label>Tags<input name="tags" placeholder="Separate with commas" /></label>
-          <button class="primary">Confirm import</button>
+          <dl></dl>
+          <fieldset class="roll-fields">
+            <label>Roll name<input name="name" /></label>
+            <label>Date loaded<input name="loaded_at" type="date" /><small>Leave empty to use today's date.</small></label>
+            <fieldset class="new-film">
+              <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
+              <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+              <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
+            </fieldset>
+            <label>Camera<input name="camera" list="cameras" required /></label>
+            <div class="lenses" hidden></div>
+            <label>Tags<input name="tags" placeholder="Separate with commas" /></label>
+            <label class="check keep-note"><input name="keep_comment" type="checkbox" checked />Keep the note</label>
+          </fieldset>
+          <p class="step"></p>
+          <button class="primary">Save to archive</button>
         </div>
       </form>
     </section>
