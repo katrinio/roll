@@ -317,6 +317,7 @@ CARD_FAULTS = """() => [...document.querySelectorAll('#fridge .card')].flatMap((
     if (a.left < edge.left || a.right > edge.right || a.bottom > edge.bottom) faults.push(what + ' is outside');
     if (part.tagName !== 'SUMMARY' && part.scrollWidth > part.clientWidth + 1) faults.push(what + ' is too wide');
     for (const other of parts.slice(i + 1)) {
+      if (part.contains(other)) continue;
       const b = other.getBoundingClientRect();
       if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
         faults.push(`${what} is over ${other.className || other.tagName}`);
