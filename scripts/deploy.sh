@@ -13,6 +13,23 @@ fail() {
   exit 1
 }
 
+# Until the exit nginx calls a Roll that does not answer planned work. Each file counts for its own
+# 100 seconds, so after a killed deployment nginx stops believing them within 17 minutes.
+# The contract is in hub-infra, nginx/snippets/unavailable.conf. A deployment works without it.
+maintenance="${HUB_MAINTENANCE:-/run/hub-maintenance}"
+planned() {
+  local now slot
+  # Set here, so that a run refused earlier leaves the files of another deployment alone.
+  trap 'rm -f "$maintenance"/roll.* 2>/dev/null || true' EXIT
+  now="$(($(date +%s) / 100))"
+  for slot in {0..9}; do
+    touch "$maintenance/roll.$((now + slot))" 2>/dev/null || {
+      echo "::warning::The maintenance page could not be turned on. The deployment goes on without it."
+      return 0
+    }
+  done
+}
+
 # Checks out and builds one version. The data folder is a volume and is never touched here.
 # Chained with &&: the callers run it inside if, where set -e does not apply.
 start() {
@@ -81,12 +98,14 @@ main() {
     fail "Roll ${ref} could not be built, or the snapshot or the new catalog failed. The running version was not changed."
   fi
 
+  planned
   if ! { up && scripts/healthcheck.sh; }; then
     failed="$ROLL_TAG"
     if [[ -z "$previous" || "$previous" == "$failed" ]]; then
       fail "Roll ${failed} is not healthy and there is no previous version to start."
     fi
     echo "Roll ${failed} is not healthy. Starting ${previous} again." >&2
+    planned # the time starts again for the rollback
     start "$previous" || fail "Roll ${failed} failed, and ${previous} could not be built again."
     # An older version cannot open a migrated catalog: it gets the snapshot taken before.
     if [[ -n "$snapshot" && "$(schema)" != "$schema_before" ]]; then

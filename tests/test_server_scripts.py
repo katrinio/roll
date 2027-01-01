@@ -165,6 +165,13 @@ class ServerScriptTests(unittest.TestCase):
         for path, mode in ((snapshot, 0o700), (snapshot / "auth.db", 0o600)):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
 
+    def git(self, *args):
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.test")
+        command = ("git", "-C", str(self.site), *identity, *args)
+        return subprocess.run(
+            command, check=True, text=True, capture_output=True
+        ).stdout.strip()
+
     def snapshot(self, folder):
         """An older snapshot and data as they are on the server: open to everyone."""
         user = folder / "users/u"
@@ -217,13 +224,7 @@ class ServerScriptTests(unittest.TestCase):
         (catalog / ".roll/sheets").mkdir()
         shutil.copy(self.root / "older/users/u/sheets/a.jpg", catalog / ".roll/sheets")
 
-        def git(*args):
-            identity = ("-c", "user.name=t", "-c", "user.email=t@example.test")
-            command = ("git", "-C", str(self.site), *identity, *args)
-            return subprocess.run(
-                command, check=True, text=True, capture_output=True
-            ).stdout.strip()
-
+        git = self.git
         for name in ("deploy.sh", "backup.sh", "restore.sh"):
             shutil.copy(ROOT / "scripts" / name, self.site / "scripts")
         self.program("site/scripts/compose.sh", 'docker compose "$1"')
@@ -254,6 +255,104 @@ class ServerScriptTests(unittest.TestCase):
         self.assertIn(f"Rolled back to {working} with the snapshot", done.stderr)
         self.assertEqual(git("rev-parse", "--short=12", "HEAD"), working)
         self.assert_restored_for_the_owner_only()
+
+    def deploy(self, *healthy, **env):
+        """The real deploy.sh, which finds v1.1.0 and then v1.0.0 healthy or not."""
+        self.flags = self.root / "flags"
+        self.seen = self.root / "seen"
+        shutil.copy(ROOT / "scripts/deploy.sh", self.site / "scripts")
+        self.program("site/scripts/backup.sh", "echo snapshot")
+        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        # Each healthcheck writes down the flags it finds and takes the next answer.
+        self.program(
+            "site/scripts/healthcheck.sh",
+            'ls "$HUB_MAINTENANCE" 2>/dev/null | tr "\\n" " " >> "$SEEN"; echo >> "$SEEN"\n'
+            'answer=$(head -n 1 "$ANSWERS"); sed 1d "$ANSWERS" > "$ANSWERS.new"\n'
+            'mv "$ANSWERS.new" "$ANSWERS"; $answer',
+        )
+        self.program(
+            "bin/docker",
+            'ls "$HUB_MAINTENANCE" >> "$BUILD" 2>&1; [ "$2" != "$BROKEN" ]',
+        )
+        (self.root / "answers").write_text("\n".join(healthy) + "\n")
+        self.seen.write_text("")
+        self.git("init", "-q")
+        self.git("remote", "add", "origin", str(self.site))
+        self.git("add", ".")
+        self.git("commit", "-qm", "working")
+        self.git("tag", "v1.0.0")
+        self.git("commit", "-q", "--allow-empty", "-m", "new")
+        self.git("tag", "v1.1.0")
+        working = self.git("rev-parse", "--short=12", "v1.0.0")
+        (self.site / ".roll-current").write_text(working + "\n")
+        return self.run_in(
+            str(self.site / "scripts/deploy.sh"),
+            "v1.1.0",
+            **{
+                "ROLL_DATA": str(self.data),
+                "HUB_MAINTENANCE": str(self.flags),
+                "SEEN": str(self.seen),
+                "ANSWERS": str(self.root / "answers"),
+                "BUILD": str(self.root / "build"),
+                **env,
+            },
+        )
+
+    def assert_planned_for_a_quarter_of_an_hour(self, line):
+        slots = [int(name.removeprefix("roll.")) for name in line.split()]
+        now = int(time.time()) // 100
+        self.assertLessEqual(slots[0], now)
+        self.assertGreaterEqual(slots[0], now - 1)
+        self.assertEqual(slots, list(range(slots[0], slots[0] + 10)))
+
+    def test_a_restart_is_planned_until_the_deployment_ends(self):
+        cases = {
+            "deployed": (["true"], 0, "deployed: OK"),
+            "rolled back": (["false", "true"], 1, "Rolled back to"),
+            "both failed": (["false", "false"], 1, "did not start again either"),
+        }
+        for name, (healthy, code, text) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                (self.root / "flags").mkdir()
+                # Left by a killed deployment.
+                (self.root / "flags/roll.1").touch()
+                done = self.deploy(*healthy)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertIn(text, done.stdout + done.stderr)
+                self.assertNotIn("::warning::", done.stdout)
+                seen = self.seen.read_text().splitlines()
+                self.assertEqual(len(seen), len(healthy))
+                for line in seen:
+                    self.assert_planned_for_a_quarter_of_an_hour(
+                        line.removeprefix("roll.1 ")
+                    )
+                self.assertEqual(list(self.flags.iterdir()), [])
+
+    def test_the_old_version_still_works_during_the_build(self):
+        (self.root / "flags").mkdir()
+        (self.root / "flags/roll.2").touch()  # of another deployment
+        done = self.deploy("true", BROKEN="build")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("The running version was not changed", done.stderr)
+        self.assertEqual(set((self.root / "build").read_text().split()), {"roll.2"})
+        self.assertTrue((self.flags / "roll.2").exists())
+        self.assertEqual(self.seen.read_text(), "")
+
+    def test_a_deployment_goes_on_without_the_maintenance_page(self):
+        for name, healthy, code in (
+            ("no folder", ["true"], 0),
+            ("no right to write", ["true"], 0),
+            ("no folder, rolled back", ["false", "true"], 1),
+        ):
+            with self.subTest(name):
+                self.setUp()
+                if name == "no right to write":
+                    (self.root / "flags").mkdir(mode=0o500)
+                done = self.deploy(*healthy)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual(done.stdout.count("::warning::"), len(healthy))
+                self.assertNotIn(str(self.flags), done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

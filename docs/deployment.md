@@ -162,7 +162,9 @@ The script:
 1. checks out the version;
 2. builds the image `roll:<commit>` while the old container keeps serving;
 3. takes a snapshot;
-4. restarts the container and waits for `/health`.
+4. restarts the container and waits for `/health`. Meanwhile nginx answers pages with 503 and "We're updating Roll".
+
+For step 4 the script puts files into `/run/hub-maintenance`, which nginx reads only when Roll does not answer, and deletes them when it ends: after a success, a failure or a rollback. Files of a killed deployment stop counting within 17 minutes. Without the folder the script prints a warning and goes on, and pages show "Temporarily unavailable". The page and its rules are in `hub-infra`: `nginx/snippets/unavailable.conf`.
 
 The data folder is a volume, so the update never touches it. The deployed commit is written to `.roll-current`, the one before it to `.roll-previous`.
 
