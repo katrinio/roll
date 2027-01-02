@@ -179,6 +179,8 @@ def _item(row) -> StockItem:
 
 
 def _open(conn, item_id):
+    wrong: int = "a deliberate type error, never to be merged"
+    del wrong
     # An id belongs to one position for good, so a failed one was never the user's choice.
     item = get(conn, item_id)
     if item.failed:
