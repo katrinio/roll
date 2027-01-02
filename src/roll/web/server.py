@@ -431,7 +431,7 @@ def create_app(root: Path, port: int, settings=None):
         if request.method != "GET" and not (size.isdecimal() and int(size) <= MAX_BODY):
             return JSONResponse({"detail": "Request body missing or too large."}, 413)
         if remote and not auth.public(path):
-            token = request.cookies.get(settings.session_cookie, "")
+            token = auth.read_cookie(request, settings.session_cookie)
             user = await run_in_threadpool(auth.session_user, root, token)
             if user is None:
                 if path == "/":
