@@ -143,13 +143,19 @@ Nothing else runs in the background: analytics only sends, and the daily backup 
 - [ ] Refuse writes in nginx. This also holds after the deployment.
 
   ```bash
-  site=/etc/nginx/sites-available/roll.finpipe.net.conf
-  sudo cp "$site" /root/roll.nginx.before
-  printf '%s\n' 'if ($request_method !~ ^(GET|HEAD)$) { return 503; }' 'if ($uri ~ ^/(auth|invite)/) { return 503; }' |
-    sudo tee /etc/nginx/snippets/roll-read-only.conf >/dev/null
-  sudo sed -i '/server_name roll.finpipe.net;/a include snippets/roll-read-only.conf;' "$site"
-  sudo nginx -t && sudo systemctl reload nginx
+  site=/etc/nginx/sites-available/roll.finpipe.net   # without .conf, unlike the file in the-hub-infra
+  if [[ ! -f "$site" ]] || ! grep -q 'server_name roll.finpipe.net;' "$site"; then
+    echo "STOP: $site is not the site of Roll. Nothing was changed."
+  else
+    sudo cp "$site" /root/roll.nginx.before &&
+    printf '%s\n' 'if ($request_method !~ ^(GET|HEAD)$) { return 503; }' 'if ($uri ~ ^/(auth|invite)/) { return 503; }' |
+      sudo tee /etc/nginx/snippets/roll-read-only.conf >/dev/null &&
+    sudo sed -i '/server_name roll.finpipe.net;/a include snippets/roll-read-only.conf;' "$site" &&
+    sudo nginx -t && sudo systemctl reload nginx
+  fi
   ```
+
+  After `STOP` or an error, do not go on.
 
 - [ ] Prove it. The answers must be `503`, `503` and `200`.
 
