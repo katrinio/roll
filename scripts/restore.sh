@@ -4,6 +4,8 @@
 set -euo pipefail
 umask 077 # auth.db names people: only the owner may read the restored data
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/secrets.sh
+source scripts/secrets.sh
 
 snapshot="${1:?Usage: scripts/restore.sh <snapshot folder>}"
 data="${ROLL_DATA:-/srv/data/roll}"
@@ -24,6 +26,14 @@ for db in "$snapshot/auth.db" "$snapshot/roll.db" "$snapshot"/users/*/roll.db; d
 done
 if [[ "$found" == 0 ]]; then
   echo "ERROR: $snapshot holds no database" >&2
+  exit 1
+fi
+
+# Without the secrets Roll could not start after the restore.
+read_secrets || { echo "ERROR: the secrets could not be read from Infisical. Nothing was changed" >&2; exit 1; }
+missing="$(missing_secrets "$(<compose.yml)")"
+if [[ -n "$missing" ]]; then
+  echo "ERROR: Infisical has no value for $missing. Nothing was changed" >&2
   exit 1
 fi
 
@@ -65,6 +75,6 @@ for user in "$snapshot"/users/*/; do
     restore_catalog "${user%/}" "$data/users/$(basename "$user")"
   fi
 done
-scripts/compose.sh up -d --no-build roll
+docker compose up -d --no-build roll
 scripts/healthcheck.sh
 echo "Restored $snapshot. The previous data is in $aside"
