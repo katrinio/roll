@@ -117,6 +117,17 @@ Before finalizing a PR that changes the interface, compare every screenshot of `
 - Publish no new personal data: show only rolls, tags, notes and equipment that the current image shows already. Anything else, and any secret, stays out or needs the user's consent.
 - Never go to production for data without a separate consent, also not to refresh that catalog.
 
+## Issues
+
+Six labels name the [domain components](docs/architecture.md#domain-components) that an issue changes: `component:film-stock`, `component:equipment`, `component:rolls`, `component:scans-sheets`, `component:portability`, `component:accounts`.
+
+- Set a label when the rules or the data of the component change, not when they are only read or shown. One issue can have several.
+- `component:portability` also goes to a change of the export format or of the migration from TOML.
+- No component label: an issue only about the interface, CI, tests, deployment, docs or a mechanism such as `db.py` or `dictionaries.py`.
+- When a component depends on an open product decision, leave its label out and add it after the decision.
+- Component labels do not replace the type and the priority: keep those as they are.
+- Create, rename or delete a component label only together with the map in `docs/architecture.md`, and after the user agrees.
+
 ## Git workflow
 
 - Branch from the up-to-date `next`. Open PRs against `next`.
