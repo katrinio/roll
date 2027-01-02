@@ -19,6 +19,6 @@ updates:
       security:
         applies-to: security-updates
         patterns: ["*"]
-      # One pull request for the rest: every one changes the lock file and conflicts with the others.
+      # One pull request for the rest: they change neighbouring lines and conflict with each other.
       weekly:
         patterns: ["*"]
