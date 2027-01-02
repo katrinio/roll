@@ -6,33 +6,18 @@ on:
   workflow_call:
 
 jobs:
-  test:
-    name: 🧪 Tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.15"
-
-      # Runs the browser TIFF decoder in tests/test_tiff_decoder.py; no npm packages.
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install package
-        run: pip install -e '.[dev]'
-
-      - name: Run ruff
-        run: ruff check .
-
-      - name: Run tests
-        run: scripts/test.sh
+  python:
+    name: 🐍 Python
+    uses: katrinio/shared-utils/.github/workflows/python-quality.yml@v1.6.0
+    with:
+      python-version: "3.15"
+      installer: pip
+      # Runs the browser TIFF decoder in tests/unit/test_tiff_decoder.py; no npm packages.
+      node-version: "22"
+      format-check: true
+      type-checks: false
+      coverage: true
+      coverage-threshold: 89
 
   docker:
     name: 🐳 Docker
@@ -41,4 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker build .
+      - run: docker build -t roll .
+      # Production gets neither the test tools nor the test sign-in of tests/smoke_server.py.
+      - run: |
+          docker run --rm roll python -c '
+          from importlib.util import find_spec
+          names = ("pytest", "xdist", "pytest_cov", "coverage", "playwright", "tests")
+          raise SystemExit([name for name in names if find_spec(name)] or 0)'

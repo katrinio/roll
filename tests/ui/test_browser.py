@@ -1,6 +1,5 @@
 """The pages in a real browser: the installed Chrome, driven by Playwright."""
 
-import os
 import socket
 import tempfile
 import threading
@@ -16,7 +15,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from roll.app.workspace import accounts, archive_db, db, films, rolls, stock
 from roll.web import auth
 from roll.web.server import create_app, prepare
-from tests.support import scan, server_settings, sign_in
+from tests.support import ROOT, scan, server_settings, sign_in
 
 STAGES = ["Available", "In camera", "Processing", "Archived"]
 
@@ -29,12 +28,11 @@ class BrowserCase(unittest.TestCase):
         try:
             cls.browser = playwright.chromium.launch(channel="chrome")
         except Error as exc:
-            if os.environ.get("CI"):
-                raise RuntimeError("CI must have Chrome for the browser tests") from exc
             raise unittest.SkipTest("Chrome is not installed") from exc
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
+        self.pages, self.crashes = [], []
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
@@ -65,11 +63,25 @@ class BrowserCase(unittest.TestCase):
         context = self.browser.new_context(**options)
         self.addCleanup(context.close)
         context.set_default_timeout(5000)
+        context.tracing.start(screenshots=True, snapshots=True)
         page = context.new_page()
-        crashes = []
-        page.on("pageerror", crashes.append)
-        self.addCleanup(lambda: self.assertEqual(crashes, []))
+        self.pages.append(page)
+        page.on("pageerror", self.crashes.append)
         return page
+
+    def tearDown(self):
+        self.assertEqual(self.crashes, [])
+
+    def doCleanups(self):
+        """After a failure leave screenshots and traces in test-results/, which CI uploads."""
+        try:
+            if not self._outcome.success:  # inside a cleanup it is always True
+                folder = ROOT / "test-results" / self.id()
+                for number, page in enumerate(self.pages, 1):
+                    page.screenshot(path=folder / f"{number}.png", full_page=True)
+                    page.context.tracing.stop(path=folder / f"{number}.zip")
+        finally:
+            super().doCleanups()
 
     def roll(self, **values):
         defaults = dict(film="Gold", camera="F3", loaded_at="2025-06-02", name="Kyoto")

@@ -11,9 +11,9 @@ import jwt
 
 from roll.app.workspace import accounts, db
 from roll.web import auth
+from tests.integration.test_auth import ServerAuthCase
 from tests.support import PUBLIC, server_settings
-from tests.test_accounts import AccountsCase
-from tests.test_auth import ServerAuthCase
+from tests.unit.test_accounts import AccountsCase
 
 COOKIE = "__Host-roll_session"
 NOW = datetime(2027, 1, 1, tzinfo=UTC)

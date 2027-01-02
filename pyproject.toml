@@ -28,8 +28,11 @@ dev = [
     "roll[server]",
     "ruff==0.17.8",
     "pre-commit (>=4.7.0,<5.0.0)",
-    # tests/test_browser.py; drives the installed Chrome, so it downloads no browser.
+    # tests/ui; drives the installed Chrome, so it downloads no browser.
     "playwright>=1.66.1,<2",
+    "pytest>=9.2.0,<10",
+    "pytest-cov>=7.1.0,<8",
+    "pytest-xdist>=3.9.0,<4",
 ]
 
 [project.scripts]
@@ -53,6 +56,26 @@ version_file = "src/roll/_version.py"
 [tool.setuptools.package-data]
 "roll.web" = ["static/*", "static/icons/*", "static/icons/*/*"]
 "roll.app.workspace" = ["schema/*.sql", "accounts_schema/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Four processes, and a file stays in one of them. To debug, add -n 0.
+addopts = "-n 4 --dist loadfile --strict-markers"
+# tests/conftest.py gives each test the marker of its folder.
+markers = [
+    "unit: one module, called directly",
+    "integration: the HTTP API, the CLI, a process or a script",
+    "ui: the pages in a real browser",
+    "visual: screenshots compared with a baseline",
+    "smoke: the main commands of the real rl",
+]
+
+[tool.coverage.run]
+source_pkgs = ["roll"]
+branch = true
+# Tests also start rl as a process, and stop rl serve with SIGTERM.
+patch = ["subprocess"]
+sigterm = true
 
 # The defaults of Ruff 0.6. Newer versions turn on more rules by default, so an update would fail the check.
 [tool.ruff.lint]

@@ -54,7 +54,7 @@ The JPEG comment stores a versioned SHA-256 signature of the settings, displayed
 
 ## Local web interface
 
-`rl web` uses the current configured archive or falls back to the first one. Uvicorn listens on an ephemeral IPv4 loopback port. FastAPI serves the packaged HTML, CSS and vanilla JavaScript from `web/static`. `upload.js` is the area where both modes choose scans, `choice.js` the choice between a new film and one from the Fridge. In server mode `sheet.js` draws contact sheets in the browser and starts `static/tiff.js` as a Web Worker for TIFF scans; the same file runs in Node for `tests/test_tiff_decoder.py`. System fonts and local assets keep the viewer offline.
+`rl web` uses the current configured archive or falls back to the first one. Uvicorn listens on an ephemeral IPv4 loopback port. FastAPI serves the packaged HTML, CSS and vanilla JavaScript from `web/static`. `upload.js` is the area where both modes choose scans, `choice.js` the choice between a new film and one from the Fridge. In server mode `sheet.js` draws contact sheets in the browser and starts `static/tiff.js` as a Web Worker for TIFF scans; the same file runs in Node for `tests/unit/test_tiff_decoder.py`. System fonts and local assets keep the viewer offline.
 
 `web/server.py` handles the picker, validation of the host and request origin, and a single pending preview ticket. The browser requests sheets and edits tags by roll UUID. The server finds files through the roll's `scans_dir` and skips symbolic links. There is no generic file download route. Writes require the local origin and a custom request header. Any process running as the user is trusted. A busy archive lock answers 409.
 
@@ -178,7 +178,7 @@ rl doctor --fix
 | `app/diagnostics/` | doctor |
 | `messages/` | localized user-facing text |
 
-Core imports neither the web nor the CLI, and these two do not import each other. `tests/test_borders.py` checks this by reading the import statements. It does not see dynamic imports (`importlib.import_module`, `__import__`) or code run in another process: do not use them to cross a border. Reasons: [design-web-first.md](design-web-first.md).
+Core imports neither the web nor the CLI, and these two do not import each other. `tests/unit/test_borders.py` checks this by reading the import statements. It does not see dynamic imports (`importlib.import_module`, `__import__`) or code run in another process: do not use them to cross a border. Reasons: [design-web-first.md](design-web-first.md).
 
 ## Principles
 

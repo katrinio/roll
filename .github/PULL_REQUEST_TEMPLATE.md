@@ -5,5 +5,6 @@
 ## Checklist
 
 - [ ] `ruff check .` passes
-- [ ] `scripts/test.sh` passes
+- [ ] `ruff format --check .` passes
+- [ ] `pytest` passes
 - [ ] Updated `docs/model.md` / `docs/glossary.md` if CLI behavior or `roll.toml` format changed

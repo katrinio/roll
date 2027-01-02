@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,6 +6,9 @@ from pathlib import Path
 from PIL import Image
 
 from roll.app.workspace import db
+
+ROOT = Path(__file__).resolve().parents[1]
+NODE = shutil.which("node")
 
 
 class ArchiveCase(unittest.TestCase):

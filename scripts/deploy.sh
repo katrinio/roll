@@ -7,6 +7,8 @@
 # then comes from SSH_ORIGINAL_COMMAND.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/secrets.sh
+source scripts/secrets.sh
 
 fail() {
   echo "::error::$1" >&2
@@ -50,13 +52,18 @@ start() {
     docker compose build roll
 }
 
+# GitHub shows the output of a deployment to everyone, and the folder of a catalog is a user ID.
+# Hides it in the errors of a script and of the programs it runs; the output stays as it is.
+without_users() {
+  { "$@" 2>&1 >&3 3>&- | sed -E 's#/users/[^/[:space:]]+#/users/<id>#g' >&2; } 3>&1
+}
+
 # The first deployment starts an empty catalog; later ones take a snapshot first.
 prepare_data() {
   if [[ -e "$data" ]]; then
     # Nobody writes after the snapshot: a rollback that restores it would lose that.
-    # Without the secrets nothing could start afterwards, so they are checked before.
-    compose config --quiet && stopped=1 && docker compose stop roll &&
-      snapshot="$(scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
+    stopped=1 && docker compose stop roll &&
+      snapshot="$(without_users scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
   elif [[ -n "$previous" ]]; then
     # A catalog that vanished after a deployment is restored from a snapshot, not replaced.
     echo "::error::${data} is missing. Restore it with scripts/restore.sh." >&2
@@ -67,22 +74,14 @@ prepare_data() {
   fi
 }
 
-# Docker Compose with the secrets of the checked-out version. Versions before Telegram sign-in have
-# no scripts/compose.sh and need no secrets: a rollback to one of them starts it as it is.
-compose() {
-  if [[ -x scripts/compose.sh ]]; then
-    scripts/compose.sh "$@"
-  else
-    docker compose "$@"
-  fi
-}
-
+# Not scripts/compose.sh: that of an earlier version asks Infisical again.
 up() {
   stopped=""
-  compose up -d roll
+  docker compose up -d roll
 }
 
 # The schema versions of all databases, to tell whether a failed version migrated any of them.
+# Only for comparing: it has the user IDs.
 schema() {
   local db versions=""
   for db in "$data/auth.db" "$data/.roll/roll.db" "$data"/users/*/.roll/roll.db; do
@@ -108,6 +107,16 @@ main() {
   # The deploy key runs scripts/deploy.sh from this checkout, so it must stay in every version.
   git cat-file -e "${ref}^{commit}:scripts/deploy.sh" 2>/dev/null \
     || fail "${ref} is not a commit with scripts/deploy.sh, so it cannot be deployed here."
+
+  # Before anything is stopped, and for both versions: the earlier one is the way back.
+  read_secrets || fail "The secrets could not be read from Infisical. The running version was not changed."
+  for version in "$ref" ${previous:+"$previous"}; do
+    definition="$(git show "${version}:compose.yml")"
+    missing="$(missing_secrets "$definition")"
+    [[ -z "$missing" ]] \
+      || fail "Infisical has no value for ${missing}, and ${version} needs it. The running version was not changed."
+  done
+
   if ! { start "$ref" && echo "Deploying Roll ${ROLL_VERSION} (${ROLL_TAG}), running now: ${previous:-none}" \
     && planned && prepare_data; }; then
     [[ -z "$previous" ]] || git checkout --quiet --detach "$previous"
@@ -125,8 +134,8 @@ main() {
     start "$previous" || fail "Roll ${failed} failed, and ${previous} could not be built again."
     # An older version cannot open a migrated catalog: it gets the snapshot taken before.
     if [[ -n "$snapshot" && "$(schema)" != "$schema_before" ]]; then
-      echo "Roll ${failed} changed the schema from ${schema_before} to $(schema). Restoring ${snapshot}." >&2
-      scripts/restore.sh "$snapshot" \
+      echo "Roll ${failed} changed the schema. Restoring ${snapshot}." >&2
+      without_users scripts/restore.sh "$snapshot" \
         || fail "Roll ${failed} failed, and restoring ${snapshot} for ${previous} failed too."
       fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous} with the snapshot ${snapshot}; the data it replaced is kept in ${data}.before-restore-*."
     fi

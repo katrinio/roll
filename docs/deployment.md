@@ -9,7 +9,7 @@ The setup follows the other apps on the VPS: Docker Compose, nginx with certbot 
 | Address | `https://roll.finpipe.net`, Telegram sign-in |
 | Container | `roll`, `127.0.0.1:8020` → `8000`, user `1000:1000` |
 | Data | `/srv/data/roll/auth.db` and a catalog per user: `/srv/data/roll/users/<user id>/.roll/roll.db` and `.roll/sheets/<uuid>.jpg` |
-| Secrets | Infisical `prod /roll`, passed to Docker Compose by `scripts/compose.sh` |
+| Secrets | Infisical `prod /roll`, read by `scripts/secrets.sh` |
 | Snapshots | `/srv/backups/roll/<UTC time>/` with `roll.db` and `sheets/` |
 | Code | `/home/katrin/projects/roll`, a clone of this repository |
 | Health | `GET /health` with `Host: roll.finpipe.net` |
@@ -63,6 +63,7 @@ Roll does not read `ROLL_SECRET` any more. Versions up to 0.32 sign their sessio
 | Image side | 20,000 px | server |
 | TIFF scan | 500 megapixels, 1,000,000 px per side | browser |
 | TIFF strip or tile | 64 MiB decoded, 64 MiB compressed | browser, checked while decompressing |
+| TIFF tiles together | 1,000 megapixels, with the parts outside the image | browser |
 
 A 36-frame sheet is about 3,000 × 2,300 px and 2 to 4 MB.
 
@@ -93,7 +94,7 @@ Do these once, on the VPS, as `katrin`. Nothing here touches your computer.
    ```
 
    Open the site only after certbot has added HTTPS: the session cookie is sent only over HTTPS.
-4. **Telegram and secrets.** In @BotFather, allow the redirect URI `https://roll.finpipe.net/auth/telegram/callback` in Hub Bot's web login. Put the [variables](#sign-in-and-users) into Infisical `prod /roll`, and the machine identity that reads them into `~/.config/infisical/roll-auth.env` on the VPS (`INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`, `chmod 600`). Create the Docker network once: `docker network create hub`. `scripts/compose.sh` runs Docker Compose with these secrets; `deploy.sh` and `restore.sh` start the container with it.
+4. **Telegram and secrets.** In @BotFather, allow the redirect URI `https://roll.finpipe.net/auth/telegram/callback` in Hub Bot's web login. Put the [variables](#sign-in-and-users) into Infisical `prod /roll`, and the machine identity that reads them into `~/.config/infisical/roll-auth.env` on the VPS (`INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`, `chmod 600`). Create the Docker network once: `docker network create hub`. `scripts/compose.sh` runs Docker Compose with these secrets; `deploy.sh` and `restore.sh` read them in the same way. Only names that start with `ROLL_` are read.
 5. **Snapshots.** Copy `the-hub-roll-backup.service` and `.timer` from `the-hub-infra/backup/systemd/` to `/etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now the-hub-roll-backup.timer`. The service only runs after the first deployment has created the catalog.
 6. **Automatic deployment.** Set up the deploy key, the environment and the secrets: [one-time setup](#one-time-setup).
 7. **Start.** The first release on `main` deploys itself. By hand, run **🚀 Deploy** or `scripts/deploy.sh <tag or commit>`. When no version has been deployed and `/srv/data/roll` does not exist, `deploy.sh` creates an empty catalog with `rl init` in the new image. It then starts the container on `127.0.0.1:8020` and waits for `/health`.
@@ -116,7 +117,7 @@ To start from a local archive, make the catalog folder with `rl publish ~/roll-c
 
 `release.yml` runs on every push to `main`: the tests, then semantic-release, then `deploy.yml` with the new tag, such as `v0.9.0`. A push without a release (`docs:`, `ci:`, `refactor:` only) deploys nothing. Merges into `next` never deploy.
 
-`deploy.yml` connects to the VPS with a key that may only run `scripts/deploy.sh`, and passes the version as its argument. The workflow keeps no deployment logic of its own. Its log shows the script's output, and a failure shows as an error on the run.
+`deploy.yml` connects to the VPS with a key that may only run `scripts/deploy.sh`, and passes the version as its argument. The workflow keeps no deployment logic of its own. Its log, which everyone can read, shows the script's output without user IDs, and a failure shows as an error on the run.
 
 - **Environment `production`.** Every run uses it, so its secrets and protection rules apply. One deployment runs at a time; a new one waits and never cancels a running one.
 - **By hand.** Run **Actions → 🚀 Deploy → Run workflow** with a release tag or commit SHA. Use the same form to roll back to an earlier release.
@@ -160,10 +161,12 @@ scripts/deploy.sh <new tag or commit>
 
 The script:
 
-1. checks out the version;
-2. builds the image `roll:<commit>` while the old container keeps serving;
+1. reads the secrets from Infisical and checks that none is missing that the new or the running version needs to start;
+2. checks out the version and builds the image `roll:<commit>` while the old container keeps serving;
 3. stops the old container and takes a snapshot, so nothing is written after it;
 4. starts the new container and waits for `/health`.
+
+Infisical is asked only in step 1. What it gave stays in the memory of the script and is used for the start and for a rollback, so Infisical may fail later.
 
 During steps 3 and 4 nginx answers pages with 503 and "We're updating Roll". For this the script puts files into `/run/hub-maintenance`, which nginx reads only when Roll does not answer, and deletes them when it ends: after a success, a failure or a rollback. Files of a killed deployment stop counting within 17 minutes. Without the folder the script prints a warning and goes on, and pages show "Temporarily unavailable". The page and its rules are in `hub-infra`: `nginx/snippets/unavailable.conf`.
 
@@ -171,7 +174,7 @@ The data folder is a volume, so the update never touches it. The deployed commit
 
 A release with a new schema upgrades `auth.db` and every catalog when `rl serve` starts, after the snapshot of step 3. Before its upgrade each database is also copied next to itself: a catalog to its `.roll/backups`, `auth.db` to `/srv/data/roll/backups`. Without the copy the upgrade does not start.
 
-If the build fails, the old container was never stopped. If the snapshot fails or the connection is lost before step 4, the script starts it again. If the new version does not answer `/health` within a minute, the script stops it, starts the version that ran before and fails with an error. If the failed version had already changed the schema version, the older one could not open the database, so the script first restores the snapshot of step 3 with `scripts/restore.sh`: the data it replaces is moved to `/srv/data/roll.before-restore-<time>`, never deleted. Without a schema change the database is left as it is.
+If Infisical does not answer, a secret is missing or the build fails, the old container was never stopped. The error names the missing variable. If the snapshot fails or the connection is lost before step 4, the script starts it again. If the new version does not answer `/health` within a minute, the script stops it, starts the version that ran before and fails with an error. If the failed version had already changed the schema version, the older one could not open the database, so the script first restores the snapshot of step 3 with `scripts/restore.sh`: the data it replaces is moved to `/srv/data/roll.before-restore-<time>`, never deleted. Without a schema change the database is left as it is.
 
 The VPS runs the `scripts/deploy.sh` that is checked out before the update, so a change of this script takes effect one release later.
 
@@ -190,7 +193,8 @@ A version with an older schema cannot open an upgraded database. Rolling back ac
 Version 3 of `auth.db` only adds the table of sessions, so going back to 0.32.0 needs no snapshot and loses nothing but the sessions: everyone signs in again. The catalogs keep schema 6, which 0.32.0 reads, and everything written since. Version 0.32.0 accepts every cookie signed with `ROLL_SECRET`, also those of users who have signed out. So **replace `ROLL_SECRET` in Infisical first** (`openssl rand -hex 32`). Then:
 
 ```sh
-docker compose stop roll &&
+scripts/compose.sh config --environment | grep -qE '^ROLL_SECRET=.{32}' &&
+  docker compose stop roll &&
   scripts/backup.sh &&
   sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
     DROP TABLE IF EXISTS sessions;
@@ -198,7 +202,7 @@ docker compose stop roll &&
   scripts/deploy.sh v0.32.0
 ```
 
-Keep a copy of the block: after it the checkout is 0.32.0, whose docs do not have it. If it fails or the connection is lost, Roll may be stopped, or either version may run. No catalog was changed. There are two ways on, whatever runs:
+The first line checks that Infisical answers and has a key of at least 32 characters, which 0.32.0 needs. If the block ends there, without a snapshot, nothing was changed. Keep a copy of the block: after it the checkout is 0.32.0, whose docs do not have it. If it fails or the connection is lost, Roll may be stopped, or either version may run. No catalog was changed. There are two ways on, whatever runs:
 
 - to finish going back, run the whole block again;
 - to stay with the newer version, `scripts/deploy.sh <its tag>`. It upgrades `auth.db` again and puts the checkout right.
@@ -220,7 +224,7 @@ cd /home/katrin/projects/roll
 scripts/restore.sh /srv/backups/roll/<UTC time>
 ```
 
-The script checks the snapshot, ends the sessions in a copy of its `auth.db` with `scripts/revoke-sessions.sh`, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made. A user disabled after the snapshot is active again and can sign in, so check the blocked users in cockpit right away.
+The script checks the snapshot and the secrets, ends the sessions in a copy of its `auth.db` with `scripts/revoke-sessions.sh`, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made. A user disabled after the snapshot is active again and can sign in, so check the blocked users in cockpit right away.
 
 ### Only the accounts
 

@@ -3,7 +3,7 @@
 from playwright.sync_api import expect
 
 from roll.app.workspace import stock
-from tests import test_browser
+from tests.ui import test_browser
 
 WIDTHS = (320, 360, 375, 390, 412, 520, 521, 720, 721, 768, 1440)
 

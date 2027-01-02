@@ -141,6 +141,9 @@ async function readLayout(file) {
       throw damaged('tiles are missing');
     if (tileWidth * tileHeight * pixelBytes > TIFF_LIMITS.chunk)
       throw new TiffError('Tiles larger than 64 MiB are not supported in TIFF files.');
+    // Tiles may reach far past the image, so its own pixels do not limit the work.
+    if (across * down * tileWidth * tileHeight > 2 * TIFF_LIMITS.pixels)
+      throw new TiffError('Tiles much larger than the image are not supported in TIFF files.');
     chunks = function* () {
       for (let i = 0; i < across * down; i++)
         yield { offset: offsets[i], count: counts[i], x: (i % across) * tileWidth, y: Math.floor(i / across) * tileHeight, rows: tileHeight, stride: tileWidth };
@@ -336,7 +339,8 @@ async function tiffThumbnail(file, maxWidth, maxHeight) {
     const expected = chunk.rows * rowBytes;
     if (expected > TIFF_LIMITS.chunk) throw new TiffError('Strips larger than 64 MiB are not supported in TIFF files.');
     if (chunk.count > TIFF_LIMITS.chunk + 65536) throw damaged('a strip or tile is too large');
-    const input = await readBytes(file, chunk.offset, chunk.count);
+    // None of the compressions makes data more than twice as long, whatever the file says.
+    const input = await readBytes(file, chunk.offset, Math.min(chunk.count, 2 * expected + 1024));
     const out = new Uint8Array(expected);
     const written =
       compression === 1 ? (out.set(input.subarray(0, expected)), Math.min(input.length, expected))

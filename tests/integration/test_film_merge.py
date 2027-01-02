@@ -6,7 +6,7 @@ import unittest
 from contextlib import closing
 
 from roll.app.workspace import db, equipment, films, rolls, stock
-from tests.test_web import WebCase
+from tests.integration.test_web import WebCase
 
 OLD = "Metropolis 100-400"
 SAVED = "Metropolis · ISO 100–400 · 35mm"

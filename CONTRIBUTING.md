@@ -24,10 +24,11 @@ pre-commit install
 
 ```bash
 ruff check .
-scripts/test.sh
+ruff format --check .
+pytest
 ```
 
-Both run in CI on every PR — a red CI won't get merged.
+All three run in CI on every PR — a red CI won't get merged.
 
 ## Style
 

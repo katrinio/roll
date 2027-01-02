@@ -1,5 +1,6 @@
 import os
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -11,11 +12,15 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app.workspace import accounts, archive_db
+from tests.support import ROOT
 
-ROOT = Path(__file__).parents[1]
 SHELLS = [shell for shell in ("bash", "zsh") if shutil.which(shell)]
+BAD = "made-up value of a name that bash cannot export"
+SECRETS = {
+    "ROLL_TELEGRAM_CLIENT_ID": "made-up-id",
+    "ROLL_TELEGRAM_CLIENT_SECRET": "made-up $ecret\nof 'two' lines",
+}
 
 
 @unittest.skipUnless(SHELLS and shutil.which("sqlite3"), "needs a shell and sqlite3")
@@ -30,7 +35,21 @@ class ServerScriptTests(unittest.TestCase):
         self.calls = self.root / "calls"
         self.program("bin/docker", 'echo "$2" >> "$CALLS"; [ "$2" != "$BROKEN" ]')
         self.program("site/scripts/healthcheck.sh", "true")
-        shutil.copy(ROOT / "scripts/revoke-sessions.sh", self.site / "scripts")
+        for name in ("revoke-sessions.sh", "secrets.sh"):
+            shutil.copy(ROOT / "scripts" / name, self.site / "scripts")
+        shutil.copy(ROOT / "compose.yml", self.site)
+        # Infisical gives the secrets once. Whoever asks again gets an error.
+        self.secrets(**SECRETS)
+        (self.root / "identity").write_text(
+            "INFISICAL_CLIENT_ID=i INFISICAL_CLIENT_SECRET=s INFISICAL_PROJECT_ID=p\n"
+        )
+        self.program(
+            "bin/infisical",
+            'echo "$1" >> "$SECRETS.asked"; if [ "$1" = login ]; then echo token; exit; fi\n'
+            'mv "$SECRETS" "$SECRETS.given" || exit 1; . "$SECRETS.given"\n'
+            'while [ "$1" != -- ]; do shift; done; shift\n'
+            f'exec env "ROLL_BAD-NAME={BAD}" "$@"',
+        )
         self.data.mkdir()
         with closing(accounts.create(self.data)) as conn:
             conn.execute(
@@ -52,8 +71,18 @@ class ServerScriptTests(unittest.TestCase):
         path.write_text(f"#!/bin/sh\n{code}\n")
         path.chmod(0o755)
 
+    def secrets(self, **values):
+        lines = [f"export {name}={shlex.quote(v)}\n" for name, v in values.items()]
+        (self.root / "secrets").write_text("".join(lines))
+
     def run_in(self, *command, **env):
-        env = {"CALLS": str(self.calls), "BROKEN": "", **env}
+        env = {
+            "CALLS": str(self.calls),
+            "BROKEN": "",
+            "INFISICAL_AUTH_FILE": str(self.root / "identity"),
+            "SECRETS": str(self.root / "secrets"),
+            **env,
+        }
         env["PATH"] = f"{self.root / 'bin'}:{os.environ['PATH']}"
         return subprocess.run(command, env=env, text=True, capture_output=True)
 
@@ -242,7 +271,6 @@ class ServerScriptTests(unittest.TestCase):
         self.addCleanup(os.umask, os.umask(0o022))
         self.snapshot(self.root / "snapshot")
         shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
-        self.program("site/scripts/compose.sh", 'docker compose "$1"')
         done = self.run_in(
             str(self.site / "scripts/restore.sh"),
             str(self.root / "snapshot"),
@@ -270,7 +298,6 @@ class ServerScriptTests(unittest.TestCase):
     def test_a_restore_works_without_the_data_folder(self):
         self.snapshot(self.root / "snapshot")
         shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
-        self.program("site/scripts/compose.sh", 'docker compose "$1"')
         shutil.rmtree(self.data)
         done = self.run_in(
             str(self.site / "scripts/restore.sh"),
@@ -292,10 +319,13 @@ class ServerScriptTests(unittest.TestCase):
         (catalog / ".roll/sheets").mkdir()
         shutil.copy(self.root / "older/users/u/sheets/a.jpg", catalog / ".roll/sheets")
 
+        # restore.sh runs it too, and its errors name a user as those of cp would.
+        self.program(
+            "site/scripts/healthcheck.sh", 'echo "$ROLL_DATA/users/u/.roll" >&2'
+        )
         git = self.git
         for name in ("deploy.sh", "backup.sh", "restore.sh"):
             shutil.copy(ROOT / "scripts" / name, self.site / "scripts")
-        self.program("site/scripts/compose.sh", 'docker compose "$1"')
         git("init", "-q")
         git("remote", "add", "origin", str(self.site))
         git("add", ".")
@@ -304,8 +334,9 @@ class ServerScriptTests(unittest.TestCase):
         working = git("rev-parse", "--short=12", "HEAD")
         self.program("site/scripts/healthcheck.sh", "false")
         self.program(
-            "site/scripts/compose.sh",
-            'docker compose "$1"; [ "$1" = up ] || exit 0\n'
+            "bin/docker",
+            f'[ "$2 $ROLL_TAG" != "up {working}" ] || exec touch "$CALLS.again"\n'
+            '[ "$2" = up ] || exit 0\n'
             'sqlite3 "$ROLL_DATA/auth.db" "PRAGMA user_version = 99; '
             "UPDATE users SET name = 'Migrated'\"",
         )
@@ -321,7 +352,11 @@ class ServerScriptTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 1)
         self.assertIn(f"Rolled back to {working} with the snapshot", done.stderr)
+        self.assertIn("data/users/<id>/.roll\n", done.stderr)
+        self.assertNotIn("users/u", done.stdout + done.stderr)
         self.assertEqual(git("rev-parse", "--short=12", "HEAD"), working)
+        self.assertTrue((self.root / "calls.again").exists())
+        self.assertEqual((self.root / "secrets.asked").read_text(), "login\nrun\n")
         self.assert_restored_for_the_owner_only()
 
     def deploy(self, *healthy, **env):
@@ -332,12 +367,15 @@ class ServerScriptTests(unittest.TestCase):
         self.program(
             "site/scripts/backup.sh",
             'echo backup >> "$CALLS"; echo snapshot\n'
-            '[ "$BROKEN" != connection ] || kill -HUP $PPID; [ "$BROKEN" != backup ]',
+            'echo "cannot read $ROLL_DATA/users/an-id/.roll" >&2\n'
+            'if [ "$BROKEN" = connection ]; then\n'
+            "  pid=$PPID  # may be a subshell of deploy.sh\n"
+            "  while up=$(ps -o ppid= -p $pid) && ps -o args= -p $up | grep -q deploy.sh\n"
+            "  do pid=$up; done; kill -HUP $pid\n"
+            'fi; [ "$BROKEN" != backup ]',
         )
-        self.program(
-            "site/scripts/compose.sh",
-            'docker compose "$1" && [ "$BROKEN" != secrets ]',
-        )
+        # That of an earlier version would ask Infisical again.
+        self.program("site/scripts/compose.sh", 'echo compose.sh >> "$CALLS"; exit 1')
         # Each healthcheck writes down the flags it finds and takes the next answer.
         self.program(
             "site/scripts/healthcheck.sh",
@@ -348,6 +386,8 @@ class ServerScriptTests(unittest.TestCase):
         self.program(
             "bin/docker",
             'echo "$2" >> "$CALLS"; [ "$2" != build ] || ls "$HUB_MAINTENANCE" >> "$BUILD" 2>&1\n'
+            'echo "$*" >> "$CALLS.full"\n'
+            '[ "$2" != up ] || [ -n "$ROLL_TELEGRAM_CLIENT_SECRET" ] || exit 1\n'
             '[ "$2" != "$BROKEN" ]',
         )
         (self.root / "answers").write_text("\n".join(healthy) + "\n")
@@ -357,7 +397,8 @@ class ServerScriptTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", "working")
         self.git("tag", "v1.0.0")
-        self.git("commit", "-q", "--allow-empty", "-m", "new")
+        shutil.copy(ROOT / "compose.yml", self.site)
+        self.git("commit", "-qa", "--allow-empty", "-m", "new")
         self.git("tag", "v1.1.0")
         working = self.git("rev-parse", "--short=12", "v1.0.0")
         (self.site / ".roll-current").write_text(working + "\n")
@@ -416,7 +457,7 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(self.seen.read_text(), "")
 
     def test_nothing_is_written_after_the_snapshot(self):
-        before = "config build config stop backup"
+        before = "config build stop backup"
         cases = {
             "deployed": (["true"], "", 0, f"{before} up ps"),
             "rolled back": (
@@ -427,8 +468,7 @@ class ServerScriptTests(unittest.TestCase):
             ),
             "no snapshot": ([], "backup", 1, f"{before} start"),
             "connection lost": ([], "connection", -signal.SIGHUP, f"{before} start"),
-            "no stop": ([], "stop", 1, "config build config stop start"),
-            "no secrets": ([], "secrets", 1, "config build config"),
+            "no stop": ([], "stop", 1, "config build stop start"),
             "no build": ([], "build", 1, "config build"),
         }
         for name, (healthy, broken, code, calls) in cases.items():
@@ -437,6 +477,82 @@ class ServerScriptTests(unittest.TestCase):
                 done = self.deploy(*healthy, BROKEN=broken)
                 self.assertEqual(done.returncode, code, done.stderr)
                 self.assertEqual(self.calls.read_text().split(), calls.split())
+                self.assertNotIn("an-id", done.stdout + done.stderr)
+                if "backup" in calls and name != "connection lost":
+                    self.assertIn("data/users/<id>/.roll\n", done.stderr)
+
+    def without_secrets(self):
+        """Each way to have no secrets, and what the message names."""
+        old = (ROOT / "compose.yml").read_text()
+        old += "      ROLL_SECRET: ${ROLL_SECRET:-}\n"  # up to 0.32
+        for name, secrets, compose, text in (
+            ("Infisical is down", None, None, "could not be read from Infisical"),
+            ("missing", {"ROLL_TELEGRAM_CLIENT_ID": None}, None, "ROLL_TELEGRAM_CLIENT_ID"),
+            ("blank", {"ROLL_TELEGRAM_CLIENT_SECRET": " "}, None, "ROLL_TELEGRAM_CLIENT_SECRET"),
+            ("of the old version", {}, old, "ROLL_SECRET"),
+        ):  # fmt: skip
+            with self.subTest(name):
+                self.setUp()
+                if secrets is None:
+                    (self.root / "secrets").unlink()
+                else:
+                    values = {k: v for k, v in (SECRETS | secrets).items() if v}
+                    self.secrets(**values)
+                if compose:
+                    (self.site / "compose.yml").write_text(compose)
+                yield text
+
+    def test_a_deployment_without_secrets_stops_nothing(self):
+        for text in self.without_secrets():
+            done = self.deploy("true")
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(text, done.stderr)
+            self.assertIn("The running version was not changed", done.stderr)
+            self.assertFalse(self.calls.exists())
+            head = self.git("rev-parse", "HEAD")
+            self.assertEqual(head, self.git("rev-parse", "v1.1.0"))  # as it was
+
+    def test_a_restore_without_secrets_touches_nothing(self):
+        for text in self.without_secrets():
+            self.snapshot(self.root / "snapshot")
+            shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
+            done = self.run_in(
+                str(self.site / "scripts/restore.sh"),
+                str(self.root / "snapshot"),
+                ROLL_DATA=str(self.data),
+            )
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(text, done.stderr)
+            self.assertFalse(self.calls.exists())
+            self.assertEqual(self.name(), "Later")
+            self.assertEqual([*self.root.glob("data.*")], [])
+
+    def test_the_secrets_reach_only_the_environment(self):
+        for healthy in (["true"], ["false", "true"]):
+            with self.subTest(healthy):
+                self.setUp()
+                done = self.deploy(*healthy)
+                texts = {"output": done.stdout + done.stderr}
+                for path in self.root.rglob("*"):
+                    if path.is_file() and path.name not in (
+                        "secrets.given",
+                        "infisical",
+                    ):
+                        texts[path.name] = path.read_bytes().decode(errors="replace")
+                self.assertIn("compose up -d roll", texts["calls.full"])
+                for name, text in texts.items():
+                    for value in (BAD, *SECRETS.values()):
+                        self.assertNotIn(value.split("\n")[0], text, name)
+
+    def test_compose_by_hand_gets_the_secrets(self):
+        shutil.copy(ROOT / "scripts/compose.sh", self.site / "scripts")
+        self.program("bin/docker", 'printf %s "$*:$ROLL_TELEGRAM_CLIENT_SECRET"')
+        command = (str(self.site / "scripts/compose.sh"), "up", "-d", "roll")
+        done = self.run_in(*command)
+        value = SECRETS["ROLL_TELEGRAM_CLIENT_SECRET"]
+        self.assertEqual(done.stdout, f"compose up -d roll:{value}", done.stderr)
+        done = self.run_in(*command)  # Infisical does not answer any more
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
 
     def test_a_deployment_goes_on_without_the_maintenance_page(self):
         for name, healthy, code in (

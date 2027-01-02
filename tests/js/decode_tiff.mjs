@@ -1,4 +1,4 @@
-// Runs the browser TIFF decoder (src/roll/web/static/tiff.js) in Node for tests/test_tiff_decoder.py.
+// Runs the browser TIFF decoder (src/roll/web/static/tiff.js) in Node for tests/unit/test_tiff_decoder.py.
 // Usage: node decode_tiff.mjs FILE...   prints one JSON line per file
 //        node decode_tiff.mjs --profile  prints the linear test profile as base64
 import { openAsBlob } from 'node:fs';

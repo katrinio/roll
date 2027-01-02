@@ -11,7 +11,7 @@ from roll.app.workspace import archive_db, db, rolls, scans, stock
 from roll.app.workspace.lock import archive_lock
 from roll.web.server import create_app
 from tests.support import scan
-from tests.test_archive_db import legacy_archive
+from tests.unit.test_archive_db import legacy_archive
 
 URL = "http://127.0.0.1:8769"
 

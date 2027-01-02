@@ -15,7 +15,7 @@ services:
     # The host user owns the data, so host backups can read the live database.
     user: "1000:1000"
 
-    # Secrets come from Infisical prod /roll through scripts/compose.sh. They are optional here so
+    # Secrets come from Infisical prod /roll through scripts/secrets.sh. They are optional here so
     # that compose commands without them still work; rl serve refuses to start if one is missing.
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
