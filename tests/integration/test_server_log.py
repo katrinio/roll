@@ -123,7 +123,9 @@ class ServerLogTests(unittest.TestCase):
         )
         ids = []
         for path, status, _ in cases:
-            answer = self.request("GET", path, Cookie="roll_login=PRIVATE-cookie")
+            answer = self.request(
+                "GET", path, Cookie="__Host-roll_login=PRIVATE-cookie"
+            )
             self.assertEqual(answer[0], status)
             ids.append(answer[1])
         self.assertEqual(self.request("GET", "/health")[0], 200)  # not in the log

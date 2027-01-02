@@ -64,6 +64,7 @@ The mode, the code, the new user and the limit count are handled in one `BEGIN I
 
 ## Session and requests
 
+- Every cookie is `__Host-…` over HTTPS, so a site on another subdomain cannot set it: `__Host-roll_session`, and for ten minutes of a sign-in `__Host-roll_login` and `__Host-roll_invite`. Over local HTTP the names have no prefix. `auth.read_cookie` takes the exact name only. Do not use `request.cookies` for them: it also accepts a name after bytes like `\xa0`, which a browser lets any subdomain set.
 - Cookie `__Host-roll_session`: a random token; `sessions` holds its SHA-256. It is HttpOnly, Secure and SameSite=Lax. A session ends after 14 days without a request and 30 days after the sign-in. The rules and their reasons are in the [design of sessions](https://github.com/katrinio/hub-kit/blob/main/docs/design-sessions.md) in hub-kit.
 - Every request loads the session and its user and checks that the user is active. A disable also deletes the sessions, so enabling the user brings none back.
 - `ensure_archive(user)` runs at login, on requests and at startup. For the owner, while `<data>/.roll` exists and their folder does not, it renames the legacy catalog into `users/<id>/.roll`. Otherwise it creates an empty archive with `archive_db.create_archive`. A failed rename is retried; it is never covered by a new empty archive.

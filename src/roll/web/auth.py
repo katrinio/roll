@@ -93,10 +93,13 @@ class Settings:
     def secure(self) -> bool:
         return self.public_url.startswith("https://")
 
+    def cookie_name(self, name: str) -> str:
+        # __Host- keeps other subdomains from setting it. Browsers take it only over HTTPS.
+        return "__Host-" + name if self.secure else name
+
     @property
     def session_cookie(self) -> str:
-        # __Host- keeps other subdomains from setting it. Browsers take it only over HTTPS.
-        return "__Host-" + SESSION if self.secure else SESSION
+        return self.cookie_name(SESSION)
 
 
 def navigable(path: str) -> bool:
@@ -106,6 +109,18 @@ def navigable(path: str) -> bool:
 def public(path: str) -> bool:
     # /admin-api/ checks its own bearer token.
     return path in PUBLIC or path.startswith(("/invite/", "/assets/", "/admin-api/"))
+
+
+def read_cookie(request: Request, name: str) -> str:
+    """The cookie with exactly this name, or "".
+
+    request.cookies strips every kind of space from a name. Browsers do not, so for them
+    "\\xa0__Host-..." has no prefix, and another subdomain may set it in place of ours."""
+    for part in ";".join(request.headers.getlist("cookie")).split(";"):
+        key, _, value = part.strip(" ").partition("=")
+        if key == name:
+            return value
+    return ""
 
 
 def start_session(data: Path, user_id: str, earlier: str = "") -> str | None:
@@ -166,6 +181,7 @@ def is_owner(settings: Settings, user: accounts.User) -> bool:
 
 def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) -> None:
     """Login routes. page is login.html with {{message}} in place of the message."""
+    login_cookie, invite_cookie = map(settings.cookie_name, (LOGIN, INVITE))
 
     def forget_old_cookie(response) -> None:
         """The signed cookie of Roll up to 0.32 is never read. Over HTTP it has the name of the new one."""
@@ -194,6 +210,13 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
             samesite="lax",
         )
 
+    def forget(response, *names: str) -> None:
+        # Without these attributes the browser keeps a __Host- cookie.
+        for name in names:
+            response.delete_cookie(
+                name, secure=settings.secure, httponly=True, samesite="lax"
+            )
+
     def redirect(location: str):
         return RedirectResponse(location, status_code=303)
 
@@ -206,7 +229,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
     @app.get("/invite/{code}")
     def invite(code: str):
         response = redirect(f"/login?message=invited&invite={quote(code, safe='')}")
-        cookie(response, INVITE, code, STEP_AGE)
+        cookie(response, invite_cookie, code, STEP_AGE)
         return response
 
     @app.get("/auth/telegram")
@@ -217,14 +240,14 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
                 settings.client_id, settings.redirect_uri, state, nonce, verifier
             )
         )
-        cookie(response, LOGIN, f"{state}.{nonce}.{verifier}", STEP_AGE)
+        cookie(response, login_cookie, f"{state}.{nonce}.{verifier}", STEP_AGE)
         if INVITE_CODE.fullmatch(invite):
-            cookie(response, INVITE, invite, STEP_AGE)
+            cookie(response, invite_cookie, invite, STEP_AGE)
         return response
 
     @app.get("/auth/telegram/callback")
     def telegram_callback(request: Request, state: str = "", code: str = ""):
-        parts = request.cookies.get(LOGIN, "").split(".")
+        parts = read_cookie(request, login_cookie).split(".")
         if (
             len(parts) != 3
             or not code
@@ -261,7 +284,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
                     telegram_id=claims["id"],
                     name=name[:64] or "Telegram user",
                     username=claims.get("preferred_username"),
-                    invitation=request.cookies.get(INVITE, ""),
+                    invitation=read_cookie(request, invite_cookie),
                     limit=settings.limit,
                     daily_limit=settings.daily_limit,
                     owner=owner,
@@ -269,12 +292,12 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
             except accounts.RegistrationRefused as refused:
                 log.warning("Sign-in refused", extra={"reason": refused.args[0]})
                 response = redirect(f"/login?message={refused.args[0]}")
-                response.delete_cookie(INVITE)
+                forget(response, login_cookie, invite_cookie)
                 return response
         token = None
         if user.active:
             accounts.archive(data, user, owner)
-            earlier = request.cookies.get(settings.session_cookie, "")
+            earlier = read_cookie(request, settings.session_cookie)
             token = start_session(data, user.id, earlier)
         if token is None:
             # An active user without a session has been disabled a moment ago.
@@ -287,23 +310,16 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
             age = int(POLICY.absolute.total_seconds())
             cookie(response, settings.session_cookie, token, age)
             forget_old_cookie(response)
-        response.delete_cookie(LOGIN)
-        response.delete_cookie(INVITE)
+        forget(response, login_cookie, invite_cookie)
         return response
 
     @app.post("/logout")
     def logout(request: Request):
-        digest = sessions.digest(request.cookies.get(settings.session_cookie, ""))
+        digest = sessions.digest(read_cookie(request, settings.session_cookie))
         with closing(accounts.connect(data)) as conn:
             ended = accounts.end_session(conn, digest)
         if ended is not None:
             log_ended(ended, "logout")
         response = redirect("/login")
-        # Without these attributes the browser keeps a __Host- cookie.
-        response.delete_cookie(
-            settings.session_cookie,
-            secure=settings.secure,
-            httponly=True,
-            samesite="lax",
-        )
+        forget(response, settings.session_cookie)
         return response

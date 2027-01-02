@@ -26,11 +26,11 @@ class ServerAuthCase(unittest.TestCase):
         self.data = Path(tmp.name).resolve()
         self.settings = server_settings(owner_id=7)
 
-    def start(self):
+    def start(self, url=PUBLIC):
         prepare(self.data, self.settings)
         client = TestClient(
             create_app(self.data, 8000, self.settings),
-            base_url=PUBLIC,
+            base_url=url,
             follow_redirects=False,
         )
         self.addCleanup(client.close)
@@ -97,6 +97,55 @@ class LoginTests(ServerAuthCase):
         )
         self.assertEqual(answer.headers["location"], "/login?message=telegram")
         self.assertNotIn(self.settings.session_cookie, answer.cookies)
+
+    def test_cookies_of_another_subdomain_are_ignored(self):
+        """Names without the prefix, and names that only look like ours to request.cookies."""
+        client = self.start()
+        user = sign_in(self.data, self.start(), self.settings)
+        session = auth.start_session(self.data, user.id)
+        callback = "/auth/telegram/callback?state=s&code=c"
+        claims = {"sub": "new", "id": 42, "name": "Ann"}
+        for prefix in ("__Host-", "", "\xa0__Host-", "\x85__Host-", "\x1c__Host-"):
+            sent = f"{prefix}roll_session={session}; {prefix}roll_login=s.n.v"
+            headers = NAVIGATE | {"Cookie": sent.encode("latin-1")}
+            with (
+                self.subTest(prefix),
+                patch.object(telegram, "identity", return_value=claims),
+            ):
+                ours = prefix == "__Host-"
+                home = client.get("/", headers=headers)
+                self.assertEqual(home.status_code, 200 if ours else 303)
+                answer = client.get(callback, headers=headers)
+                reason = "invite" if ours else "telegram"  # admitted only by invitation
+                self.assertEqual(answer.headers["location"], f"/login?message={reason}")
+
+    def test_a_finished_sign_in_leaves_no_cookie_of_its_steps(self):
+        for number, url in enumerate((PUBLIC, "http://roll.example.test")):
+            self.settings = server_settings(public_url=url)
+            client = self.start(url)
+            with closing(accounts.connect(self.data)) as conn:
+                code, _ = accounts.issue_invitation(conn)
+            steps = {self.settings.cookie_name(n) for n in (auth.LOGIN, auth.INVITE)}
+            for invitation, location in (("no", "/login?message=invite"), (code, "/")):
+                with self.subTest(url=url, location=location):
+                    done = self.telegram_login(
+                        client,
+                        telegram_id=number,
+                        sub=f"sub-{number}",
+                        start=f"/auth/telegram?invite={invitation}",
+                    )
+                    self.assertEqual(done.headers["location"], location)
+                    ended = {
+                        line.split("=")[0]: line.split("; ")[1:]
+                        for line in done.headers.get_list("set-cookie")
+                        if "Max-Age=0" in line
+                    }
+                    self.assertLessEqual(steps, set(ended))
+                    for name in steps:
+                        # A browser deletes a __Host- cookie only with these attributes.
+                        self.assertIn("Path=/", ended[name])
+                        self.assertEqual("Secure" in ended[name], url == PUBLIC)
+            self.assertEqual(client.get("/api/rolls").status_code, 200)
 
     def test_pending_user_gets_no_session(self):
         self.settings = server_settings(limit=0)
