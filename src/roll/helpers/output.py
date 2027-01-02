@@ -10,8 +10,10 @@ from roll.messages import Storage
 class _UpgradeNotice(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         text = str(Storage.DB_UPGRADED)
+        extra = vars(record)  # db.upgrade() passes old, new and copy
         typer.echo(
-            text.format(old=record.old, new=record.new, backup=record.copy), err=True
+            text.format(old=extra["old"], new=extra["new"], backup=extra["copy"]),
+            err=True,
         )
 
 

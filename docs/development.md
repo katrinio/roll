@@ -30,8 +30,18 @@ pre-commit run --all-files
 ```bash
 ruff check .
 ruff format --check .
+mypy src
 pytest
 ```
+
+## Types
+
+`mypy src` reads its settings from `pyproject.toml`, so a local run and CI give the same result. The goal is `--strict` for `src` and `tests`, in the stages of [#107](https://github.com/katrinio/roll/issues/107). Settings only get stricter.
+
+- **Fix the cause**, not the message. No file or module is left out of the check.
+- **`type: ignore`** names its code and, on the same line, the reason.
+- **`Any` and `cast`** only where data without types comes in, such as a row of `sqlite3` or a library, with the reason.
+- **A new version of mypy** can find new errors, so it gets its own pull request.
 
 ## Tests
 
@@ -111,7 +121,8 @@ This preserves the important UX bits:
 `.github/workflows/tests.yml` runs on pull requests, and before a release on pushes to `main`:
 
 - **🎨 Code style** — `ruff check .` and `ruff format --check .`
+- **🔎 Type checks** — `mypy src`, see [Types](#types)
 - **🧪 Tests** — `pytest` with coverage. It fails below `coverage-threshold`, the percent of lines and branches together. Raise it when the coverage grows, never lower it to pass.
 - **🐳 Docker** — builds the production image and checks that it has no test tools. Pull requests only: a release builds the image during the deploy.
 
-The first two come from `python-quality.yml` of [shared-utils](https://github.com/katrinio/shared-utils). The summary of a run shows the passed, failed and skipped tests, the 10 slowest and the coverage. The artifact `test-results-3.15` keeps the JUnit and coverage XML, and the screenshots and traces of failed browser tests, for 14 days.
+The first three come from `python-quality.yml` of [shared-utils](https://github.com/katrinio/shared-utils). The summary of a run shows the passed, failed and skipped tests, the 10 slowest and the coverage. The artifact `test-results-3.15` keeps the JUnit and coverage XML, and the screenshots and traces of failed browser tests, for 14 days.

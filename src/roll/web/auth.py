@@ -155,7 +155,7 @@ def session_user(data: Path, token: str) -> accounts.User | None:
     with closing(accounts.connect(data)) as conn:
         session = accounts.session(conn, digest)
         user = accounts.get(conn, session.user_id) if session else None
-        if user is None or not user.active:
+        if session is None or user is None or not user.active:
             return None
         refusal = POLICY.refusal(session.created_at, session.last_seen_at, now)
         if refusal:

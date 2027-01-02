@@ -91,7 +91,7 @@ def _render_section(title: str, issues: list) -> None:
 
 
 def _workspace_sections(issues: list[DoctorIssue]) -> list[DoctorSection]:
-    archives: list[Path] = []
+    archives: list[Path | None] = []
     for issue in issues:
         if issue.archive not in archives:
             archives.append(issue.archive)

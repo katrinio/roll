@@ -12,6 +12,10 @@ def set_language(language: str) -> None:
 
 
 class Message(str):
+    key: str
+    ru: str
+    en: str
+
     def __new__(cls, key: str, ru: str, en: str | None = None):
         obj = str.__new__(cls, ru)
         obj.key = key
