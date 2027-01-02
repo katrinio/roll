@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys a release tag or commit of Roll on the VPS: build, snapshot, restart, healthcheck.
+# Deploys a release tag or commit of Roll on the VPS: build, stop, snapshot, start, healthcheck.
 # If the new version is not healthy, the version that ran before is started again.
 # Usage:    scripts/deploy.sh <tag or commit>
 # Rollback: scripts/deploy.sh "$(cat .roll-previous)"
@@ -45,7 +45,9 @@ start() {
 # The first deployment starts an empty catalog; later ones take a snapshot first.
 prepare_data() {
   if [[ -e "$data" ]]; then
-    snapshot="$(scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
+    # Nobody writes after the snapshot: a rollback that restores it would lose that.
+    docker compose stop roll &&
+      snapshot="$(scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
   elif [[ -n "$previous" ]]; then
     # A catalog that vanished after a deployment is restored from a snapshot, not replaced.
     echo "::error::${data} is missing. Restore it with scripts/restore.sh." >&2
@@ -93,18 +95,22 @@ main() {
   git cat-file -e "${ref}^{commit}:scripts/deploy.sh" 2>/dev/null \
     || fail "${ref} is not a commit with scripts/deploy.sh, so it cannot be deployed here."
   if ! { start "$ref" && echo "Deploying Roll ${ROLL_VERSION} (${ROLL_TAG}), running now: ${previous:-none}" \
-    && prepare_data; }; then
-    [[ -z "$previous" ]] || git checkout --quiet --detach "$previous"
+    && planned && prepare_data; }; then
+    if [[ -n "$previous" ]]; then
+      git checkout --quiet --detach "$previous"
+      docker compose start roll \
+        || fail "Roll ${ref} could not be prepared, and ${previous} did not start again."
+    fi
     fail "Roll ${ref} could not be built, or the snapshot or the new catalog failed. The running version was not changed."
   fi
 
-  planned
   if ! { up && scripts/healthcheck.sh; }; then
     failed="$ROLL_TAG"
     if [[ -z "$previous" || "$previous" == "$failed" ]]; then
       fail "Roll ${failed} is not healthy and there is no previous version to start."
     fi
     echo "Roll ${failed} is not healthy. Starting ${previous} again." >&2
+    docker compose stop roll || true # if it starts late, it must not take writes either
     planned # the time starts again for the rollback
     start "$previous" || fail "Roll ${failed} failed, and ${previous} could not be built again."
     # An older version cannot open a migrated catalog: it gets the snapshot taken before.
