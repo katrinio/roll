@@ -356,6 +356,20 @@ class TiffDecoderTests(unittest.TestCase):
             tile=(16, 16),
             tags={322: ("LONG", [8192]), 323: ("LONG", [8192])},
         )
+        case(
+            "tiles-past-the-image",
+            "Tiles much larger than the image",
+            tile=(16, 16),
+            samples=1,
+            compression=8,
+            tags={
+                256: ("LONG", [16_000]),
+                257: ("LONG", [1]),
+                323: ("LONG", [2**22]),
+                324: ("LONG", [8] * 1000),
+                325: ("LONG", [99] * 1000),
+            },
+        )
         for name, data, message in [
             ("not-tiff", b"\x89PNG\r\n\x1a\n" + bytes(64), "not a TIFF file"),
             (
@@ -394,6 +408,28 @@ class TiffDecoderTests(unittest.TestCase):
         (result,) = self.decode(path)
         self.assertNotIn("error", result)
         self.assertEqual(set(base64.b64decode(result["pixels"])), {0})
+
+    def test_a_strip_is_read_only_as_far_as_its_rows_need(self):
+        # 4000 strips of one row in the same place, and each says it has 32 MiB.
+        rows, size = 4000, 2**25
+        row = zlib.compress(bytes(64))
+        path, _ = self.fixture(
+            "long-counts",
+            width=64,
+            height=48,
+            samples=1,
+            compression=8,
+            tags={
+                257: ("LONG", [rows]),
+                278: ("LONG", [1]),
+                273: ("LONG", [8] * rows),
+                279: ("LONG", [size] * rows),
+            },
+            data_hook=lambda chunks: [row + bytes(size)],
+        )
+        (result,) = self.decode(path)
+        self.assertNotIn("error", result)
+        self.assertLess(result["ms"], 5000)
 
     def test_damaged_copies_never_hang_or_crash(self):
         sources = [
