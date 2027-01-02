@@ -32,7 +32,7 @@ class BrowserCase(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
-        self.pages, self.crashes = [], []
+        self.pages, self.crashes, self.refused = [], [], []
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
@@ -67,21 +67,28 @@ class BrowserCase(unittest.TestCase):
         page = context.new_page()
         self.pages.append(page)
         page.on("pageerror", self.crashes.append)
+        page.on("response", lambda r: r.status == 422 and self.refused.append(r.url))
         return page
 
     def tearDown(self):
         self.assertEqual(self.crashes, [])
+        self.assertEqual(self.refused, [], "a form and its request model differ")
 
     def doCleanups(self):
-        """After a failure leave screenshots and traces in test-results/, which CI uploads."""
         try:
-            if not self._outcome.success:  # inside a cleanup it is always True
-                folder = ROOT / "test-results" / self.id()
-                for number, page in enumerate(self.pages, 1):
-                    page.screenshot(path=folder / f"{number}.png", full_page=True)
-                    page.context.tracing.stop(path=folder / f"{number}.zip")
+            # None in a fixture, which calls keep_pages itself.
+            if self._outcome and not self._outcome.success:  # in a cleanup always True
+                self.keep_pages(self.id())
         finally:
-            super().doCleanups()
+            done = super().doCleanups()
+        return done
+
+    def keep_pages(self, name):
+        """After a failure leave screenshots and traces in test-results/, which CI uploads."""
+        folder = ROOT / "test-results" / name
+        for number, page in enumerate(self.pages, 1):
+            page.screenshot(path=folder / f"{number}.png", full_page=True)
+            page.context.tracing.stop(path=folder / f"{number}.zip")
 
     def roll(self, **values):
         defaults = dict(film="Gold", camera="F3", loaded_at="2025-06-02", name="Kyoto")

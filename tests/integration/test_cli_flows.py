@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -16,7 +17,7 @@ from roll.app.workspace import db, rolls, scans, sheets, stock
 from roll.cli import app
 from roll.messages import set_language
 from roll.web.server import create_app
-from tests.support import ROOT, scan
+from tests.support import ROOT, running, scan
 from tests.unit.test_archive_db import legacy_archive
 
 LEGACY_FILES = ("roll.toml", "stock.toml", "config.toml", ".txt")
@@ -70,6 +71,52 @@ class CliCase(unittest.TestCase):
         conn = db.connect(archive)
         self.addCleanup(conn.close)
         return conn
+
+
+@pytest.fixture
+def cli():
+    with running(CliCase()) as case:
+        case.config = case.root / "home/.config/roll/config.toml"
+        case.config.parent.mkdir(parents=True)
+        case.archive = case.root / "archive"
+        case.archive.mkdir()
+        yield case
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "status",
+        "sheet",
+        "config",
+        "config lang RU",
+        "init {}",
+        "doctor",
+        "doctor --fix",
+    ],
+)
+@pytest.mark.parametrize(
+    "text, reason",
+    [
+        ('archives = "{}"', "archives is a list of paths"),
+        ('archives = ""', "archives is a list of paths"),
+        ("archives = [1]", "archives is a list of paths"),
+        ("archive = 1", "archives is a list of paths"),
+        ("archives = [", "Invalid value"),
+    ],
+)
+def test_a_config_that_cannot_be_read_is_named_and_kept(cli, command, text, reason):
+    text = text.format(cli.archive)
+    cli.config.write_text(text)
+    output = cli.rl(*command.format(cli.archive).split(), code=1)
+    assert f"config: {cli.config} ({reason}" in output
+    assert cli.config.read_text() == text
+    assert list(cli.archive.iterdir()) == []
+
+
+def test_the_single_archive_of_an_early_version_is_read(cli):
+    cli.config.write_text('archive = "/x/y"')
+    assert "Archive: /x/y" in cli.rl("config")
 
 
 class NewArchiveTests(CliCase):

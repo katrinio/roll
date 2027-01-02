@@ -158,9 +158,11 @@ def to_srgb(image: Image.Image, profile: bytes | None, mode="RGB") -> Image.Imag
     """The thumbnail in sRGB, converted from the scan's ICC profile when it has one."""
     if profile:
         try:
-            return ImageCms.profileToProfile(
+            converted = ImageCms.profileToProfile(
                 image, io.BytesIO(profile), SRGB, outputMode=mode
             )
+            assert converted is not None  # None only when it converts in place
+            return converted
         except ImageCms.PyCMSError, OSError, ValueError:
             pass  # an unreadable or mismatched profile: the pixels stay as they are
     return image.convert(mode)
@@ -223,7 +225,8 @@ def render(state: Snapshot, cfg: Settings, warn) -> tuple[Image.Image, bytes] | 
         return None
     actual, _, _ = layout(count, state.title, cfg)
     if actual != size:
-        sheet = sheet.crop((0, 0, *actual))
+        width, height = actual
+        sheet = sheet.crop((0, 0, width, height))
     return sheet, state.signature if count == len(state.photos) else INCOMPLETE
 
 

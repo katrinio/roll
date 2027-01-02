@@ -115,4 +115,4 @@ Every step updates `architecture.md`, `deployment.md`, `storage.md` and `referen
 
 ## Open questions
 
-- None. Decided: `pyjwt[crypto]` and `httpx` are the `server` extra, installed by the Dockerfile and by `.[dev]`; the CLI and Homebrew do without them. `roll.web.auth` is imported only in server mode.
+- None. Decided: `pyjwt[crypto]` and `httpx` are the `server` extra, installed by the Dockerfile and by `.[dev]`; the CLI does without them. `roll.web.auth` is imported only in server mode.

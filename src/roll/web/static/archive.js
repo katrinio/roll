@@ -425,11 +425,14 @@ function keepMountChoice(field) {
   field.querySelector('input').value = typed;
   field.querySelector('.mount-other').hidden = select.value !== 'other';
 }
+// What the server takes instead of mount_choice, which it refuses; undefined is not sent.
 function mountData(form) {
   const choice = form.elements.mount_choice.value;
-  if (choice === 'other') return { mount: form.elements.mount.value, with_camera: '' };
-  if (choice.startsWith('camera:')) return { mount: '', with_camera: choice.slice('camera:'.length) };
-  return { mount: choice.slice('mount:'.length), with_camera: '' };
+  const data = { mount_choice: undefined, mount: '', with_camera: '' };
+  if (choice === 'other') data.mount = form.elements.mount.value;
+  else if (choice.startsWith('camera:')) data.with_camera = choice.slice('camera:'.length);
+  else data.mount = choice.slice('mount:'.length);
+  return data;
 }
 document.addEventListener('change', (e) => {
   if (e.target.name === 'mount_choice') e.target.form.querySelector('.mount-other').hidden = e.target.value !== 'other';
@@ -1235,7 +1238,6 @@ for (const button of document.querySelectorAll('#equipment .add')) {
     e.preventDefault();
     run(form.querySelector('.primary'), async () => {
       const data = Object.fromEntries(new FormData(form));
-      delete data.mount_choice;
       if (form.querySelector('.mount')) Object.assign(data, mountData(form));
       if (form.id === 'camera-add') Object.assign(data, { interchangeable: form.elements.interchangeable.checked, new: true });
       const result = await api(form.dataset.api, data);

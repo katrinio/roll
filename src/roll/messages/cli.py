@@ -12,6 +12,10 @@ def set_language(language: str) -> None:
 
 
 class Message(str):
+    key: str
+    ru: str
+    en: str
+
     def __new__(cls, key: str, ru: str, en: str | None = None):
         obj = str.__new__(cls, ru)
         obj.key = key
@@ -58,6 +62,16 @@ class Headers:
         "Existing contact-sheet.jpg is not owned by Roll",
     )
     CONFIG_HEADER = Message("cli.config_header", "Конфигурация:", "Configuration:")
+    CONFIG_INVALID = Message(
+        "cli.config_invalid",
+        "Не удалось прочитать конфигурацию:",
+        "Cannot read the config:",
+    )
+    CONFIG_ARCHIVES = Message(
+        "cli.config_archives",
+        'archives — это список путей, например archives = ["/path/to/archive"]',
+        'archives is a list of paths, for example archives = ["/path/to/archive"]',
+    )
     ARCHIVE_HEADER = Message("cli.archive_header", "Архив:", "Archive:")
     ARCHIVE_MISSING = Message(
         "cli.archive_missing", "Архив не найден:", "Archive not found:"
@@ -196,8 +210,8 @@ class Msg(Headers):
     )
     UPDATE_USE_PACKAGE_MANAGER = Message(
         "cli.update_use_package_manager",
-        "roll не обновляет себя сам. Используйте пакетный менеджер, например `brew upgrade roll`, или переустановите пакет из исходников.",
-        "roll does not self-update. Use your package manager, for example `brew upgrade roll`, or reinstall the package from source.",
+        "roll не обновляет себя сам. Используйте пакетный менеджер, например `uv tool upgrade roll`, или переустановите пакет из исходников.",
+        "roll does not self-update. Use your package manager, for example `uv tool upgrade roll`, or reinstall the package from source.",
     )
     TAGS_NORMALIZED = Message(
         "cli.tags_normalized", "Теги нормализованы.", "Tags normalized."

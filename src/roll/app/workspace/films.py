@@ -16,6 +16,8 @@ LABEL = (
     "|| coalesce(' · ' || f.format, '')"
 )
 Iso = tuple[int, int]  # the lowest and the highest value; equal for a film with one
+# What ref() takes: an id or a checked new film, both from pick(), or a label.
+Film = int | tuple[str, Iso | None, str | None] | str
 
 
 def parse_iso(text) -> Iso:

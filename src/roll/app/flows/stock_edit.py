@@ -93,7 +93,7 @@ def stock_choice_label(item: StockItem) -> str:
     return " — ".join([label, *notes])
 
 
-def _choose_roll(choices: list) -> rolls.Roll | StockItem:
+def _choose_roll[T: rolls.Roll | StockItem](choices: list[T]) -> T:
     """One of these rolls, or of the stock positions listed with them."""
     labels = [
         stock_choice_label(choice)

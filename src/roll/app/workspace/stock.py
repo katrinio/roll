@@ -91,7 +91,7 @@ def add(
         return get(conn, item_id)
 
 
-def check_quantity(item: StockItem, expected: int):
+def check_quantity(item: StockItem, expected: int | None):
     if item.quantity != expected:
         raise StockChanged(
             str(Msg.STOCK_CHANGED).format(film=item.film, quantity=item.quantity)
@@ -119,7 +119,7 @@ def restock(conn: sqlite3.Connection, item_id: int, quantity: int) -> StockItem:
 
 
 def set_quantity(
-    conn: sqlite3.Connection, item_id: int, quantity: int, expected: int
+    conn: sqlite3.Connection, item_id: int, quantity: int, expected: int | None
 ) -> StockItem:
     """Set the quantity, only if it is still the expected one the user saw."""
     _check_quantity(quantity)
@@ -174,7 +174,8 @@ def restore(conn: sqlite3.Connection, item_id: int) -> StockItem:
 
 
 def _item(row) -> StockItem:
-    return StockItem(*row[:4], bool(row[4]), row[5])
+    item_id, film, quantity, comment, failed, failed_comment = row
+    return StockItem(item_id, film, quantity, comment, bool(failed), failed_comment)
 
 
 def _open(conn, item_id):

@@ -170,8 +170,8 @@ def write(conn: sqlite3.Connection, source: Source) -> None:
     for position in source.stock:
         stock.add(conn, *position)
     for record in source.rolls:
-        values = dict(record.fields)
-        rolls.create(conn, roll_id=values.pop("id", None), **values)
+        fields = dict(record.fields)
+        rolls.create(conn, roll_id=fields.pop("id", None), **fields)
     equipment.normalize_lenses(conn)
 
 
@@ -208,19 +208,19 @@ def verify(conn: sqlite3.Connection, source: Source) -> list[str]:
         ):
             problems.append(str(Storage.DATA_DIFFERS).format(where=record.where))
 
-    expected = Counter()
+    expected: Counter[tuple[object, ...]] = Counter()
     for film, quantity, *rest in source.stock:
         expected[dictionaries.key(film), *rest] += quantity
-    found = Counter()
+    found: Counter[tuple[object, ...]] = Counter()
     for item in stock.items(conn):
         position = item.comment, item.failed, item.failed_comment
         found[dictionaries.key(item.film), *position] += item.quantity
     if expected != found:
         problems.append(str(Storage.DATA_DIFFERS).format(where="stock"))
 
-    for kind, values in source.vocabulary.items():
-        keys = {dictionaries.key(value) for value in dictionaries.values(conn, kind)}
-        if not {dictionaries.key(dictionaries.clean(kind, v)) for v in values} <= keys:
+    for kind, terms in source.vocabulary.items():
+        saved = {dictionaries.key(value) for value in dictionaries.values(conn, kind)}
+        if not {dictionaries.key(dictionaries.clean(kind, v)) for v in terms} <= saved:
             problems.append(
                 str(Storage.DATA_DIFFERS).format(where=f"vocabulary/{kind}")
             )
@@ -558,7 +558,7 @@ def _read_equipment(path, source):
     plain = _load(path, path.name, source) if path.exists() else None
     if plain is None:
         return
-    fields = {
+    fields: dict[str, dict[str, type]] = {
         "cameras": {"name": str, "interchangeable": bool, "mount": str},
         "lenses": {
             **dict.fromkeys(("name", "focal", "aperture", "mount", "comment"), str),
@@ -622,7 +622,7 @@ def _read_vocabulary(folder, source):
 
 def _report_merges(source):
     # Values that differ only in case or spacing become one; say which spelling stays.
-    kept = {}
+    kept: dict[tuple[str, str], str] = {}
 
     def see(kind, value):
         name = dictionaries.clean(kind, value)

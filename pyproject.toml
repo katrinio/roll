@@ -10,7 +10,7 @@ dependencies = [
     "fastapi>=0.168.4,<1",
     "uvicorn>=0.58.0,<1",
     "tomlkit>=0.15.3,<1",
-    "Pillow==13.0.0",
+    "Pillow==13.1.0",
     "prompt-toolkit==3.0.53",
 ]
 
@@ -27,6 +27,7 @@ server = [
 dev = [
     "roll[server]",
     "ruff==0.17.8",
+    "mypy==2.5.0",
     "pre-commit (>=4.7.0,<5.0.0)",
     # tests/ui; drives the installed Chrome, so it downloads no browser.
     "playwright>=1.66.1,<2",
@@ -56,6 +57,13 @@ version_file = "src/roll/_version.py"
 [tool.setuptools.package-data]
 "roll.web" = ["static/*", "static/icons/*", "static/icons/*/*"]
 "roll.app.workspace" = ["schema/*.sql", "accounts_schema/*.sql"]
+
+# Stage 1 of issue #107. Strictness only grows, up to strict = true for src and tests.
+[tool.mypy]
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+enable_error_code = ["ignore-without-code"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

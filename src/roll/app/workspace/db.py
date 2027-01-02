@@ -34,6 +34,12 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def inserted(cursor: sqlite3.Cursor) -> int:
+    """The id of the row that an INSERT has just added."""
+    assert cursor.lastrowid is not None
+    return cursor.lastrowid
+
+
 def _open(path: Path, mode: str) -> sqlite3.Connection:
     # isolation_level=None: transactions are explicit, see transaction().
     conn = sqlite3.connect(
