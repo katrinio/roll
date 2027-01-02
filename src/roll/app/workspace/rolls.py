@@ -8,6 +8,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass, fields
 from datetime import date
+from typing import Any
 
 from roll.app.workspace import dictionaries, equipment, films, stock
 from roll.app.workspace.db import now, transaction
@@ -209,7 +210,9 @@ def label(roll: Roll) -> str:
     )
 
 
-def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Roll:
+def update(
+    conn: sqlite3.Connection, roll_id: str, **changes: films.Film | None
+) -> Roll:
     """Change film, camera, loaded_at, exposure_index, name, comment or the original_* fields."""
     with transaction(conn):
         get(conn, roll_id)
@@ -218,7 +221,7 @@ def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Rol
             if field == "film":
                 values["film_id"] = films.ref(conn, value)
             elif field == "camera":
-                values["camera_id"] = dictionaries.ensure(conn, "cameras", value)
+                values["camera_id"] = dictionaries.ensure(conn, "cameras", str(value))
             elif field == "loaded_at":
                 values[field] = _date(value)
             elif field == "exposure_index":
@@ -262,14 +265,14 @@ def correct_film(
         if selected:
             stock.check_quantity(selected[0], expected)
             if "quantity" in changes:
-                stock.set_quantity(conn, stock_id, changes["quantity"], expected)
+                stock.set_quantity(conn, selected[0].id, changes["quantity"], expected)
             if "comment" in changes:
-                stock.set_comment(conn, stock_id, changes["comment"])
+                stock.set_comment(conn, selected[0].id, changes["comment"])
             if changes:
-                selected[0] = stock.get(conn, stock_id)
+                selected[0] = stock.get(conn, selected[0].id)
                 positions = [selected[0] if p.id == stock_id else p for p in positions]
         elif changes:
-            update(conn, roll_id, **changes)
+            update(conn, chosen[0].id, **changes)
         if details is None:
             return []
         if everywhere is not None:
@@ -282,8 +285,8 @@ def correct_film(
         saved = {film["id"]: film for film in films.items(conn)}
         current = next(f for f in saved.values() if f["label"] == previous)
         source = current["id"]
-        details = films.check(*details, existing=current)
-        target = films.ref(conn, details)
+        film = films.check(*details, existing=current)
+        target = films.ref(conn, film)
         joined = (
             saved[target]["label"] if target in saved and target != source else None
         )
@@ -292,12 +295,12 @@ def correct_film(
                 raise FilmSaved(joined)
             raise StatusChanged("The film changed. Check the fridge and try again.")
         if source == target:
-            if films.label(*details) != previous:
+            if films.label(*film) != previous:
                 if len(positions) + len(records) > 1 and everywhere is None:
                     raise ValueError(
                         "To change capitalization, choose all uses of this film."
                     )
-                dictionaries.rename(conn, "films", previous, details[0])
+                dictionaries.rename(conn, "films", previous, film[0])
         else:
             for item in selected:
                 stock.delete(conn, item.id, item.quantity, item.quantity)
@@ -398,7 +401,10 @@ def _select(conn, where="", params=()):
     rows = conn.execute(
         SELECT + where + " ORDER BY r.loaded_at DESC, r.created_at DESC", params
     ).fetchall()
-    terms = defaultdict(lambda: {kind: [] for kind in (*TERMS, "lenses")})
+    # Any: after *row mypy cannot tell which fields of Roll the lists are for.
+    terms: defaultdict[str, dict[str, Any]] = defaultdict(
+        lambda: {kind: [] for kind in (*TERMS, "lenses")}
+    )
     for kind, (table, column) in TERMS.items():
         query = (
             f"SELECT l.roll_id, t.name FROM {table} l JOIN {kind} t ON t.id = l.{column}"

@@ -3,7 +3,7 @@
 import sqlite3
 import unicodedata
 
-from roll.app.workspace.db import transaction
+from roll.app.workspace.db import inserted, transaction
 from roll.messages import Storage
 
 # Every column that references each kind. Table names come only from here.
@@ -51,9 +51,9 @@ def ensure(conn: sqlite3.Connection, kind: str, value: str) -> int:
     found = find(conn, kind, name)
     if found is not None:
         return found
-    return conn.execute(
-        f"INSERT INTO {kind} (name, key) VALUES (?, ?)", (name, key(name))
-    ).lastrowid
+    return inserted(
+        conn.execute(f"INSERT INTO {kind} (name, key) VALUES (?, ?)", (name, key(name)))
+    )
 
 
 class Choices:

@@ -91,7 +91,7 @@ class Analytics:
 
     def track(self, user: accounts.User, event: str, **properties) -> None:
         """Queue an event; a thread of the SDK sends it. Never raises, never waits."""
-        if self.state(user) != "on":
+        if self.client is None or self.state(user) != "on":
             return
         if "rolls_total" in properties:
             properties["$set"] = {"rolls_total": properties["rolls_total"]}

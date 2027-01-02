@@ -24,7 +24,7 @@ class WithoutUsers(logging.Formatter):
 def setup() -> None:
     logs.setup("roll", get_version())
     for handler in logging.getLogger().handlers:
-        handler.setFormatter(WithoutUsers(handler.formatter))
+        handler.setFormatter(WithoutUsers(handler.formatter or logging.Formatter()))
 
 
 RequestLog = logs.RequestLog

@@ -25,6 +25,7 @@ pre-commit install
 ```bash
 ruff check .
 ruff format --check .
+mypy src
 pytest
 ```
 

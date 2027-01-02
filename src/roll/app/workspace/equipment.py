@@ -5,7 +5,7 @@ import sqlite3
 import unicodedata
 
 from roll.app.workspace import dictionaries
-from roll.app.workspace.db import transaction
+from roll.app.workspace.db import inserted, transaction
 from roll.messages import Storage
 
 SEPARATOR = " · "
@@ -112,19 +112,21 @@ def ensure_lens(
             )
         if row:
             return row[0]
-        return conn.execute(
-            "INSERT INTO lenses (name, focal, aperture, mount_id, key, macro, comment) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                name,
-                lens_focal,
-                lens_aperture,
-                _mount(conn, mount),
-                key,
-                int(macro),
-                _text(comment),
-            ),
-        ).lastrowid
+        return inserted(
+            conn.execute(
+                "INSERT INTO lenses (name, focal, aperture, mount_id, key, macro, comment) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    name,
+                    lens_focal,
+                    lens_aperture,
+                    _mount(conn, mount),
+                    key,
+                    int(macro),
+                    _text(comment),
+                ),
+            )
+        )
 
 
 def update_lens(
@@ -303,18 +305,21 @@ def ensure_adapter(
             raise ValueError(str(Storage.EQUIPMENT_EXISTS).format(value=name))
         if row:
             return row[0]
-        return conn.execute(
-            "INSERT INTO adapters (name, key, lens_mount_id, camera_mount_id) "
-            "VALUES (?, ?, ?, ?)",
-            (name, dictionaries.key(name), lens_side, camera_side),
-        ).lastrowid
+        return inserted(
+            conn.execute(
+                "INSERT INTO adapters (name, key, lens_mount_id, camera_mount_id) "
+                "VALUES (?, ?, ?, ?)",
+                (name, dictionaries.key(name), lens_side, camera_side),
+            )
+        )
 
 
 def delete(conn: sqlite3.Connection, kind: str, label: str) -> None:
     """Delete a camera, a lens or an adapter that no roll uses. Its mounts go too once
     nothing else has them: the lists offer every mount, and nobody could remove them."""
     with transaction(conn):
-        where, value = "key = ?", dictionaries.key(label)
+        where = "key = ?"
+        value: str | int | None = dictionaries.key(label)
         if kind == "lenses":
             where, value = "id = ?", find_lens(conn, label)
         row = conn.execute(

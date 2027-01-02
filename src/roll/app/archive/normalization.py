@@ -53,7 +53,7 @@ def build_photo_normalization_plan(archive: Path) -> NormalizationPlan:
 
 
 def print_normalization_plan(plan: NormalizationPlan) -> list[str]:
-    lines = [Normalize.HEADER]
+    lines: list[str] = [Normalize.HEADER]
     if not plan.rules:
         lines.append(Normalize.ALREADY_NORMALIZED)
         return lines

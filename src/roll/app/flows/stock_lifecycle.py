@@ -62,16 +62,27 @@ def load(manual: bool) -> None:
         keywords = autocomplete_many_prompt(
             str(Msg.VOCAB_KEYWORDS), Choices(conn, "keywords")
         )
-        values = dict(
-            camera=camera, loaded_at=loaded_at, features=features, keywords=keywords
-        )
         # One transaction: the stock goes down only if the roll is created.
         while True:
             try:
                 if selected is None:
-                    roll = rolls.create(conn, film=film, **values)
+                    roll = rolls.create(
+                        conn,
+                        film=film,
+                        camera=camera,
+                        loaded_at=loaded_at,
+                        features=features,
+                        keywords=keywords,
+                    )
                 else:
-                    roll = rolls.load_from_stock(conn, selected.id, **values)
+                    roll = rolls.load_from_stock(
+                        conn,
+                        selected.id,
+                        camera=camera,
+                        loaded_at=loaded_at,
+                        features=features,
+                        keywords=keywords,
+                    )
                 break
             except stock.StockGone as exc:
                 # Another session took the last film of this position meanwhile.
@@ -144,7 +155,7 @@ def restore() -> None:
     typer.echo(f"{selected.film}: failed → {status}")
 
 
-def _choose_film(choices: list) -> rolls.Roll | StockItem:
+def _choose_film[T: rolls.Roll | StockItem](choices: list[T]) -> T:
     if not choices:
         typer.echo(str(Msg.NO_ROLLS))
         raise typer.Exit(code=1)

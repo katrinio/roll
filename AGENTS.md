@@ -34,11 +34,12 @@ Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 |---|---|---|
 | Lint | `ruff check .` | CI, pre-commit |
 | Format | `ruff format .` | CI, pre-commit |
+| Types | `mypy src` | CI |
 | Tests | `pytest` | CI, with the minimum coverage |
 | Hooks | `pre-commit run --all-files` | local |
 
 - During development run the relevant test module, for example `pytest -n 0 tests/integration/test_web.py`.
-- Before finishing run lint, format check and the full test suite. CI runs all three on every PR.
+- Before finishing run lint, format check, `mypy src` and the full test suite. CI runs all four on every PR.
 - Report only checks you actually ran. If one cannot run, say so and why.
 - Do not install tools or change CI without asking.
 - The Ponytail plugin is a Claude Code plugin (`ponytail@ponytail`), not a shell command. If it is available, run its review (`/ponytail-review`) on the final diff to find simplifications and extra code. If it is not available, do that review by hand.
@@ -171,6 +172,6 @@ test "$(git branch --show-current)" = "$branch"
 
 1. The change matches the task, nothing more.
 2. You reviewed the full diff and removed extra code and unrelated edits.
-3. Lint, format and tests passed, and you ran them.
+3. Lint, format, types and tests passed, and you ran them.
 4. Docs are current; the README has been explicitly reviewed and updated if necessary. Stale [screenshots](#screenshots) are retaken in the same PR, not left to the user.
 5. The final report states what changed, which checks ran, and what remains unverified or limited.

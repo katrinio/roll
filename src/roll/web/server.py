@@ -23,6 +23,7 @@ from roll.web.assets import mount_assets
 from pydantic import BaseModel, ConfigDict, Field
 
 from roll.web.web_rolls import (
+    ImportPlan,
     add_sheet,
     describe,
     edit_roll,
@@ -321,7 +322,7 @@ def create_app(root: Path, port: int, settings=None):
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     lock = Lock()
-    pending = {}
+    pending: dict[str, ImportPlan] = {}
 
     def archive_root(request: Request) -> Path:
         return request.state.root if remote else root
