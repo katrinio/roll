@@ -17,7 +17,7 @@ from roll.helpers.formatting import highlight_cli_names
 from roll.helpers.guards import read_config, require_config, require_directory
 from roll.helpers.output import echo_lines, echo_section
 from roll.messages import Msg, Storage
-from roll.version import get_latest_version, get_update_hint, get_version, is_outdated
+from roll.version import get_latest_version, get_version, is_outdated
 
 
 def version() -> None:
@@ -25,7 +25,10 @@ def version() -> None:
     typer.echo(current)
     latest = get_latest_version()
     if latest and is_outdated(current=current, latest=latest):
-        typer.echo(f"New version available: {latest}. {get_update_hint()}")
+        typer.echo(
+            f"New version available: {latest}. "
+            "Update using your package manager or reinstall from source."
+        )
     raise typer.Exit()
 
 
