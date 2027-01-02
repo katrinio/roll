@@ -84,7 +84,7 @@ Do these once, on the VPS, as `katrin`. Nothing here touches your computer.
    ```
 
    Any commit with `scripts/deploy.sh` will do: the deployment checks out the release itself.
-3. **nginx and HTTPS.** Copy `nginx/roll.finpipe.net.conf` from `the-hub-infra` to `/etc/nginx/sites-available/`, link it into `sites-enabled`, then:
+3. **nginx and HTTPS.** Copy `nginx/roll.finpipe.net.conf` from `the-hub-infra` to `/etc/nginx/sites-available/roll.finpipe.net` (without `.conf`), link it into `sites-enabled`, then:
 
    ```sh
    sudo nginx -t && sudo systemctl reload nginx
