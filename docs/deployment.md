@@ -195,26 +195,14 @@ Version 3 of `auth.db` only adds the table of sessions, so going back to 0.32.0 
 docker compose stop roll &&
   scripts/backup.sh &&
   sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
-    DROP TABLE sessions;
+    DROP TABLE IF EXISTS sessions;
     PRAGMA user_version = 2; COMMIT;" &&
   scripts/deploy.sh v0.32.0
 ```
 
-If it stops before the deployment, nothing was changed: `docker compose start roll` starts the version that ran. Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
+If the block stops, also when the image cannot be built, Roll stays stopped, whatever the message says. No catalog was changed. Run the block again, or start the newer version with `docker compose start roll`: it upgrades `auth.db` again. Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
 
-An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. So replace the key right before the release that brings version 3, and again before every further attempt.
-
-Version 2 only adds the three columns of [analytics](analytics.md), so the step from 2 back to 1 needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer). From version 3 run the block above first: with the table of sessions left behind, the next upgrade fails.
-
-```sh
-docker compose stop roll
-sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
-  ALTER TABLE users DROP COLUMN analytics_consent;
-  ALTER TABLE users DROP COLUMN analytics_consent_at;
-  ALTER TABLE users DROP COLUMN analytics_id;
-  PRAGMA user_version = 1; COMMIT;"
-scripts/deploy.sh v0.14.3
-```
+An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. A user disabled after that snapshot is active again: check the blocked users in cockpit. So replace the key right before the release that brings version 3, and again before every further attempt.
 
 Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the owner has signed in, that catalog lives in the owner's folder, and such a version finds nothing. Going back to it means restoring the snapshot taken before the deployment that brought the sign-in. Once the new version runs, remove nginx Basic auth in `the-hub-infra`, so invited users reach `/invite/<code>`, and close `/admin-api/` there with `location /admin-api/ { return 404; }`.
 
@@ -229,11 +217,11 @@ cd /home/katrin/projects/roll
 scripts/restore.sh /srv/backups/roll/<UTC time>
 ```
 
-The script checks the snapshot, ends the sessions in a copy of its `auth.db` with `scripts/revoke-sessions.sh`, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made.
+The script checks the snapshot, ends the sessions in a copy of its `auth.db` with `scripts/revoke-sessions.sh`, stops the container, moves the current data aside to `/srv/data/roll.before-restore-<time>`, copies the snapshot in, starts the container and waits for `/health`. Only their owner can read the restored data and the set-aside folder. Delete the set-aside folder once the catalog looks right. Everyone signs in again: the snapshot may hold sessions that were ended after it was made. A user disabled after the snapshot is active again and can sign in, so check the blocked users in cockpit right away.
 
 ### Only the accounts
 
-If only `auth.db` has to go back, use the copy made before its upgrade. Everything in it returns to that moment: later sign-ups, invitations, approvals and answers about analytics are lost, and everyone signs in again. Someone who signed up since gets a new, empty catalog; the old one stays in `users/`.
+If only `auth.db` has to go back, use the copy made before its upgrade. Everything in it returns to that moment: later sign-ups, invitations, approvals, blocks and answers about analytics are lost, and everyone signs in again. Check the blocked users in cockpit right away. Someone who signed up since gets a new, empty catalog; the old one stays in `users/`.
 
 ```sh
 (
