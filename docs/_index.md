@@ -10,7 +10,7 @@ Start here:
 | [Reference](reference.md) | Exact terms, behavior, and rules |
 | [Storage](storage.md) | Migration from TOML, scans folders, recovery, backups |
 | [Deployment](deployment.md) | Running the web catalog on a server: deploy, migrate, update, roll back, restore |
-| [Deploying schema 6](deploy-schema-6.md) | One-time checklist: backup, rehearsal, closing writes, comparing the data, going back |
+| [Deploying schema 6](deploy-schema-6.md) | One-time checklist: rehearsal, stopping every writer, backup, comparing the data, going back |
 | [Analytics](analytics.md) | What `rl serve` reports to PostHog, about whom, and how to check, read and delete it |
 | [Smoke test](smoke-test.md) | The user scenario to check by hand or by an agent on an isolated `rl serve` |
 | [Development](development.md) | Setup, checks, and CI |
