@@ -59,6 +59,7 @@ erDiagram
 - Tags and features are listed alphabetically. Their original order is not kept.
 - Schema version: `PRAGMA user_version` plus numbered `schema/NNNN_*.sql` files, forward only. `db.connect` applies pending files after a copy to `.roll/backups`, each in a `BEGIN IMMEDIATE` transaction that checks the version again.
 - `0002_film_attributes.sql` adds `films.iso` (INTEGER NULL, CHECK > 0) and `films.format` (TEXT NULL). The list of formats lives in `films.FORMATS`, so a new format needs no schema change. The film `key` becomes `key(name) U+001F iso U+001F format`; existing films get two empty parts and NULL ISO and format, so UUIDs, links, stock and sheets stay as they are.
+- `0006_iso_range_and_ei.sql` replaces `films.iso` with `iso_min` and `iso_max` (both NULL, or both > 0 and `iso_min <= iso_max`) and adds `rolls.exposure_index` (INTEGER NULL, CHECK > 0). The ISO part of a film `key` is `200` for equal bounds, as before, and `100–400` for a range, so existing keys do not change.
 - Every connection sets `foreign_keys=ON` and `busy_timeout=5000` and asks for WAL. If WAL is unavailable, the default journal stays.
 
 ## Roll lifecycle and stock

@@ -167,7 +167,20 @@ async function loadShelf(data) {
 
 // A film typed in a form is a saved one, chosen by its label, or a new one that needs ISO and format.
 const fold = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
-const savedFilm = (value) => shelf.films.some((film) => fold(film.label) === fold(value));
+// A typed hyphen finds the dash of an ISO range, as in films.fold.
+const foldFilm = (label) => fold(label).replace(/( · iso \d+) ?[-–] ?(?=\d+( · |$))/, '$1–');
+const savedFilm = (value) => shelf.films.find((film) => foldFilm(film.label) === foldFilm(value));
+// An ISO as films.parse_iso reads it and labels show it: 200 or 100–400. Empty when it is not valid.
+function isoText(value) {
+  const found = /^\s*(\d{1,9})\s*(?:[-–]\s*(\d{1,9})\s*)?$/.exec(value);
+  const low = Number(found?.[1]),
+    high = Number(found?.[2] ?? low);
+  if (!found || !low || low > high) return '';
+  return low === high ? String(low) : `${low}–${high}`;
+}
+const typedLabel = (film, iso, format) => [film.value.trim(), isoText(iso.value) && 'ISO ' + isoText(iso.value), format.value].filter(Boolean).join(' · ');
+const exposureField = (value) =>
+  `<label>Exposure index (EI)<input name="exposure_index" type="number" min="1" max="999999999" step="1" inputmode="numeric" placeholder="e.g. 200 (optional)" value="${value ?? ''}"></label>`;
 function syncFilm(form) {
   const value = form.elements.film.value,
     fresh = !!value.trim() && !savedFilm(value),
@@ -180,12 +193,13 @@ function syncFilm(form) {
 }
 document.addEventListener('input', (e) => {
   if (e.target.name === 'film' && e.target.form?.elements.film_format) syncFilm(e.target.form);
+  if (e.target.name === 'film_iso')
+    e.target.setCustomValidity(!e.target.value.trim() || isoText(e.target.value) ? '' : 'Enter a whole number above zero or a range from low to high, such as 200 or 100–400.');
 });
 // The label a film will have, for contact sheet titles drawn before it is saved.
 function filmLabel(form) {
   const { film, film_iso: iso, film_format: format } = form.elements;
-  if (iso.disabled) return film.value.trim();
-  return [film.value.trim(), iso.value && 'ISO ' + iso.value, format.value].filter(Boolean).join(' · ');
+  return iso.disabled ? savedFilm(film.value)?.label || film.value.trim() : typedLabel(film, iso, format);
 }
 
 function nextStep(roll) {
@@ -672,13 +686,14 @@ function editCard(item) {
       ${stock ? '' : `<label>Roll name<input name="name" maxlength="512" value="${esc(item.custom_name)}" placeholder="${esc(item.loaded_at)}"></label>`}
       <label>Film name<input name="film" required maxlength="512" value="${esc(film.name)}"></label>
       <div class="film-details">
-        <label>ISO<input name="iso" type="number" min="1" inputmode="numeric" value="${film.iso || ''}"></label>
+        <label>ISO<input name="film_iso" maxlength="32" value="${film.iso || ''}"><small>Single value or range, e.g. 200 or 100–400.</small></label>
         <label>Format<select name="format"><option value="">Choose</option>
           ${shelf.formats.map((f) => `<option${film.format === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
       </div>
       ${shared ? `<label class="scope" hidden>Apply film changes to<select name="scope"><option value="one">Only this ${stock ? 'position' : 'roll'}</option>
         <option value="all">All uses of this film</option></select></label>` : ''}
       ${stock ? `<label>Quantity<input name="quantity" type="number" min="1" required value="${item.quantity}"></label>` : ''}
+      ${stock ? '' : exposureField(item.exposure_index)}
       <label>Note<input name="comment" maxlength="512" value="${esc(item.comment || '')}"></label>
       <div class="actions"><button class="primary">Save</button><button type="button" data-act="cancel">Cancel</button></div>
       <div class="actions secondary">
@@ -691,7 +706,7 @@ function editCard(item) {
   const fields = form.elements;
   const filmChanged = () =>
     fields.film.value.trim() !== film.name ||
-    fields.iso.value !== String(film.iso || '') ||
+    (isoText(fields.film_iso.value) || fields.film_iso.value.trim()) !== (film.iso || '') ||
     fields.format.value !== (film.format || '');
   form.oninput = () => {
     if (shared) form.querySelector('.scope').hidden = !filmChanged();
@@ -705,17 +720,26 @@ function editCard(item) {
     };
     if (stock && Number(fields.quantity.value) !== item.quantity) data.quantity = Number(fields.quantity.value);
     if (!stock && fields.name.value.trim() !== item.custom_name) data.name = fields.name.value.trim();
+    if (!stock && fields.exposure_index.value !== String(item.exposure_index ?? '')) data.exposure_index = fields.exposure_index.value;
     if (fields.comment.value.trim() !== (item.comment || '')) data.comment = fields.comment.value.trim();
     if (filmChanged()) {
-      Object.assign(data, { film: fields.film.value, film_iso: fields.iso.value, film_format: fields.format.value });
+      Object.assign(data, { film: fields.film.value, film_iso: fields.film_iso.value, film_format: fields.format.value });
+      const label = typedLabel(fields.film, fields.film_iso, fields.format);
       if (fields.scope?.value === 'all') {
-        const label = [fields.film.value.trim(), fields.iso.value && 'ISO ' + fields.iso.value, fields.format.value].filter(Boolean).join(' · ');
-        if (!confirm(`Change “${item.film}” to “${label}” for ${scope}? Matching stock positions will be combined.`)) return;
+        if (!confirm(`Change “${item.film}” to “${label}” for ${scope}?`)) return;
         data.everywhere = [positions, records.length];
       }
     }
     run(form.querySelector('.primary'), async () => {
-      await api('films/edit', data);
+      try {
+        await api('films/edit', data);
+      } catch (error) {
+        if (!error.merge) throw error;
+        const joins = data.everywhere ? `${scope} will` : stock ? 'This position will' : 'This roll will';
+        const sums = data.everywhere || stock ? ' Stock with the same note will be added together.' : '';
+        if (!confirm(`“${error.merge}” is already a saved film. ${joins} join it.${sums} This cannot be undone.`)) return;
+        await api('films/edit', { ...data, merge: error.merge });
+      }
       editor.close();
       await reload();
       notify('Changes saved.');
@@ -789,6 +813,7 @@ function stockCard(item) {
     ${item.failed ? '' : `<form class="load" hidden>
       <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
       <label>Date loaded<input name="loaded_at" type="date" required value="${today()}"></label>
+      ${exposureField()}
       <div class="lenses" hidden></div>
       ${item.comment ? '<label class="check"><input name="keep_comment" type="checkbox" checked>Keep the note</label>' : ''}
       <p class="step">${item.quantity === 1 ? 'This is the last film in this position.' : `${plural(item.quantity - 1, 'film')} will remain in stock.`}</p>
@@ -825,6 +850,7 @@ function stockCard(item) {
         api(`stock/${item.id}/load`, {
           camera: loadForm.elements.camera.value,
           loaded_at: loadForm.elements.loaded_at.value,
+          exposure_index: loadForm.elements.exposure_index.value,
           keep_comment: keepNote ? keepNote.checked : true,
           lenses: checkedLenses(loadForm),
           request_id,
@@ -912,6 +938,7 @@ function showRoll(roll, typed) {
     Camera: roll.camera,
     Lenses: roll.lenses.map(lensText).join(', '),
     'Film stock': roll.film,
+    EI: roll.exposure_index,
     'Why it failed': roll.failed_comment,
     Note: roll.comment,
     Features: roll.features.join(', '),
@@ -943,10 +970,11 @@ function showRoll(roll, typed) {
       <label>Roll name<input name="name" maxlength="512" placeholder="${esc(roll.name)}"></label>
       <label>Date loaded<input name="loaded_at" type="date" required></label>
       <label>Film stock<input name="film" list="films" required maxlength="512"></label>
-      <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled></label>
+      <label class="film-new" hidden>ISO<input name="film_iso" required disabled maxlength="32"><small>Single value or range, e.g. 200 or 100–400.</small></label>
       <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
       <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
       <div class="lenses" hidden></div>
+      ${exposureField()}
       <label>Note<input name="comment" maxlength="512"></label>
       <label>Tags<input name="keywords" placeholder="Separate with commas"></label>
       <label>Features<input name="features" placeholder="Separate with commas"></label>
@@ -1068,6 +1096,7 @@ function showRoll(roll, typed) {
     loaded_at: roll.loaded_at,
     film: roll.film,
     camera: roll.camera,
+    exposure_index: String(roll.exposure_index ?? ''),
     comment: roll.comment,
     keywords: roll.keywords.join(', '),
     features: roll.features.join(', '),

@@ -1,5 +1,6 @@
-"""Films: a name, a nominal ISO and a format, shown as one label."""
+"""Films: a name, an advertised ISO or ISO range and a format, shown as one label."""
 
+import re
 import sqlite3
 
 from roll.app.workspace import dictionaries
@@ -9,22 +10,53 @@ from roll.messages import Storage
 FORMATS = ("35mm", "120", "220", "4×5", "5×7", "8×10")
 SEPARATOR = " · "
 # How every list shows a film: "Kodak Portra · ISO 400 · 120", or only the parts it has.
-LABEL = "f.name || coalesce(' · ISO ' || f.iso, '') || coalesce(' · ' || f.format, '')"
+LABEL = (
+    "f.name || coalesce(' · ISO ' || f.iso_min "
+    "|| CASE WHEN f.iso_max > f.iso_min THEN '–' || f.iso_max ELSE '' END, '') "
+    "|| coalesce(' · ' || f.format, '')"
+)
+Iso = tuple[int, int]  # the lowest and the highest value; equal for a film with one
 
 
-def label(name: str, iso: int | None, format: str | None) -> str:
+def parse_iso(text) -> Iso:
+    """One value or a range as a person types it: 200, 100-400 or 100 – 400."""
+    found = re.fullmatch(r"\s*([0-9]{1,9})\s*(?:[-–]\s*([0-9]{1,9})\s*)?", str(text))
+    if found:
+        low, high = int(found[1]), int(found[2] or found[1])
+        if 0 < low <= high:
+            return low, high
+    raise ValueError(str(Storage.FILM_ISO_INVALID))
+
+
+def iso_text(iso: Iso) -> str:
+    low, high = iso
+    return str(low) if low == high else f"{low}–{high}"
+
+
+def label(name: str, iso: Iso | None, format: str | None) -> str:
     return SEPARATOR.join(
-        [name, *([f"ISO {iso}"] if iso else []), *([format] if format else [])]
+        [name]
+        + ([f"ISO {iso_text(iso)}"] if iso else [])
+        + ([format] if format else [])
     )
 
 
-def key(name: str, iso: int | None, format: str | None) -> str:
-    return "\x1f".join((dictionaries.key(name), str(iso or ""), format or ""))
+def key(name: str, iso: Iso | None, format: str | None) -> str:
+    return "\x1f".join(
+        (dictionaries.key(name), iso_text(iso) if iso else "", format or "")
+    )
+
+
+def fold(text: str) -> str:
+    """A label as it is compared: a typed hyphen finds the dash of an ISO range."""
+    return re.sub(
+        r"( · iso [0-9]+) ?[-–] ?(?=[0-9]+(?: · |$))", r"\1–", dictionaries.key(text)
+    )
 
 
 def check(
     name: str, iso, format, *, existing=None
-) -> tuple[str, int | None, str | None]:
+) -> tuple[str, Iso | None, str | None]:
     """New films need all three parts. A correction may keep a missing legacy value."""
     name = dictionaries.clean("films", name)
     if SEPARATOR.strip() in name:
@@ -32,12 +64,7 @@ def check(
     if existing and existing["iso"] is None and iso in ("", None):
         iso = None
     else:
-        try:
-            iso = int(str(iso).strip())
-        except ValueError:
-            iso = 0
-        if iso <= 0:
-            raise ValueError(str(Storage.FILM_ISO_INVALID))
+        iso = parse_iso("" if iso is None else iso)
     format = str(format or "").strip().replace("x", "×")
     if existing and existing["format"] is None and not format:
         format = None
@@ -54,19 +81,26 @@ def labels(conn: sqlite3.Connection) -> list[str]:
 
 def items(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        f"SELECT f.id, f.name, f.iso, f.format, {LABEL} FROM films f ORDER BY key"
+        "SELECT f.id, f.name, f.iso_min, f.iso_max, f.format, "
+        f"{LABEL} FROM films f ORDER BY key"
     )
     return [
-        dict(id=id, name=name, iso=iso, format=format, label=text)
-        for id, name, iso, format, text in rows
+        dict(
+            id=id,
+            name=name,
+            iso=iso_text((low, high)) if low else None,  # as it is shown
+            format=format,
+            label=text,
+        )
+        for id, name, low, high, format, text in rows
     ]
 
 
 def find(conn: sqlite3.Connection, text: str) -> int | None:
-    """The film shown with this label, case and spacing ignored."""
-    wanted = dictionaries.key(text)
+    """The film shown with this label, case, spacing and the dash of a range ignored."""
+    wanted = fold(text)
     for film_id, shown in conn.execute(f"SELECT f.id, {LABEL} FROM films f"):
-        if dictionaries.key(shown) == wanted:
+        if fold(shown) == wanted:
             return film_id
     return None
 
@@ -111,9 +145,14 @@ def _parse(text):
     if separator and tail in FORMATS:
         name, format = head, tail
     head, separator, tail = name.rpartition(SEPARATOR)
-    if separator and tail.startswith("ISO ") and tail[4:].isdecimal():
-        name, iso = head, int(tail[4:])
-    return name, iso or None, format
+    if separator and tail.startswith("ISO "):
+        try:
+            found = parse_iso(tail[4:])
+        except ValueError:
+            return name, None, format
+        if iso_text(found) == tail[4:]:
+            name, iso = head, found
+    return name, iso, format
 
 
 def _ensure(conn, name, iso, format):
@@ -123,6 +162,6 @@ def _ensure(conn, name, iso, format):
     if row:
         return row[0]
     return conn.execute(
-        "INSERT INTO films (name, iso, format, key) VALUES (?, ?, ?, ?)",
-        (name, iso, format, key(name, iso, format)),
+        "INSERT INTO films (name, iso_min, iso_max, format, key) VALUES (?, ?, ?, ?, ?)",
+        (name, *(iso or (None, None)), format, key(name, iso, format)),
     ).lastrowid

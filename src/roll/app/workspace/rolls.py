@@ -1,6 +1,7 @@
 """Rolls: one exposed film each, identified by a UUID."""
 
 import hashlib
+import re
 import sqlite3
 import tomllib
 import uuid
@@ -16,6 +17,14 @@ from roll.messages import Storage
 OPTIONAL = ("name", "comment")
 DEFAULT_UNKNOWN = ("original_source", "digital_copy", "original_status")
 TERMS = {kind: dictionaries.REFERENCES[kind][0] for kind in ("keywords", "features")}
+
+
+class FilmSaved(ValueError):
+    """The corrected film is saved already: the edit joins two films and must be confirmed."""
+
+    def __init__(self, film: str):
+        super().__init__(f"“{film}” is already a saved film. Confirm to join it.")
+        self.film = film
 
 
 class StatusChanged(ValueError):
@@ -56,6 +65,7 @@ class Roll:
     updated_at: str
     failed_from: str | None  # None on a failed roll: not known
     failed_comment: str | None
+    exposure_index: int | None  # chosen by the photographer, not the ISO of the film
     keywords: list[str]
     features: list[str]
     lenses: list[str]  # labels, see equipment.LABEL
@@ -64,10 +74,12 @@ class Roll:
 SELECT = (
     f"SELECT r.id, r.name, r.status, {films.LABEL}, c.name, r.loaded_at, r.comment, r.scans_dir, "
     "r.original_source, r.digital_copy, r.original_status, r.extra, r.created_at, r.updated_at, "
-    "r.failed_from, r.failed_comment "
+    "r.failed_from, r.failed_comment, r.exposure_index "
     "FROM rolls r JOIN films f ON f.id = r.film_id JOIN cameras c ON c.id = r.camera_id"
 )
+# An archive can hold an exposure_index of its own from before version 6. It stays in extra.
 KNOWN_FIELDS = {field.name for field in fields(Roll)} | {"film", "camera"}
+KNOWN_FIELDS -= {"exposure_index"}
 
 
 def new_id(conn: sqlite3.Connection, request: uuid.UUID | None, content: bytes) -> str:
@@ -106,6 +118,7 @@ def create(
     updated_at: str | None = None,
     failed_from: str | None = None,
     failed_comment: str | None = None,
+    exposure_index: int | str | None = None,
     **text: str | None,
 ) -> Roll:
     """Insert a roll. Migration and import pass roll_id, timestamps and extra."""
@@ -125,9 +138,9 @@ def create(
     with transaction(conn):
         conn.execute(
             "INSERT INTO rolls (id, status, film_id, camera_id, loaded_at, scans_dir, extra, "
-            "created_at, updated_at, failed_from, failed_comment, name, comment, "
-            "original_source, digital_copy, original_status) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_at, updated_at, failed_from, failed_comment, exposure_index, name, "
+            "comment, original_source, digital_copy, original_status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 roll_id,
                 status,
@@ -140,6 +153,7 @@ def create(
                 updated_at or created_at,
                 failed_from,
                 _text("comment", failed_comment),
+                _exposure(exposure_index),
                 *texts,
             ),
         )
@@ -196,7 +210,7 @@ def label(roll: Roll) -> str:
 
 
 def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Roll:
-    """Change film, camera, loaded_at, name, comment or the original_* fields."""
+    """Change film, camera, loaded_at, exposure_index, name, comment or the original_* fields."""
     with transaction(conn):
         get(conn, roll_id)
         values = {}
@@ -207,6 +221,8 @@ def update(conn: sqlite3.Connection, roll_id: str, **changes: str | None) -> Rol
                 values["camera_id"] = dictionaries.ensure(conn, "cameras", value)
             elif field == "loaded_at":
                 values[field] = _date(value)
+            elif field == "exposure_index":
+                values[field] = _exposure(value)
             elif field in OPTIONAL + DEFAULT_UNKNOWN:
                 values[field] = _text(field, value)
             else:
@@ -231,8 +247,11 @@ def correct_film(
     expected: int | None,
     everywhere: tuple[int, int] | None,
     changes: dict,
+    merge: str | None = None,
 ) -> list[Roll]:
-    """Change one position or roll, or all uses of the film the user confirmed."""
+    """Change one position or roll, or all uses of the film the user confirmed.
+
+    merge is the saved film, by its label, that the user agreed to join."""
     with transaction(conn):
         positions = [item for item in stock.items(conn) if item.film == previous]
         records = [roll for roll in list_all(conn) if roll.film == previous]
@@ -260,10 +279,18 @@ def correct_film(
                 )
             selected, chosen = positions, records
 
-        current = next(f for f in films.items(conn) if f["label"] == previous)
+        saved = {film["id"]: film for film in films.items(conn)}
+        current = next(f for f in saved.values() if f["label"] == previous)
         source = current["id"]
         details = films.check(*details, existing=current)
         target = films.ref(conn, details)
+        joined = (
+            saved[target]["label"] if target in saved and target != source else None
+        )
+        if joined != merge:
+            if joined:
+                raise FilmSaved(joined)
+            raise StatusChanged("The film changed. Check the fridge and try again.")
         if source == target:
             if films.label(*details) != previous:
                 if len(positions) + len(records) > 1 and everywhere is None:
@@ -423,6 +450,15 @@ def _date(value):
     except TypeError, ValueError:
         pass
     raise ValueError(str(Storage.DATE_INVALID))
+
+
+def _exposure(value):
+    text = "" if value is None else str(value).strip()
+    if not text:
+        return None
+    if re.fullmatch(r"[0-9]{1,9}", text) and int(text):
+        return int(text)
+    raise ValueError(str(Storage.EXPOSURE_INVALID))
 
 
 def _text(field, value):

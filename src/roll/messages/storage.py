@@ -49,8 +49,13 @@ class Storage:
     )
     FILM_ISO_INVALID = Message(
         "storage.film_iso_invalid",
-        "ISO должно быть целым положительным числом.",
-        "ISO must be a whole number above zero.",
+        "ISO — целое число больше нуля или диапазон от меньшего к большему: 200 или 100–400.",
+        "ISO must be a whole number above zero or a range from low to high, such as 200 or 100–400.",
+    )
+    EXPOSURE_INVALID = Message(
+        "storage.exposure_invalid",
+        "Экспоиндекс (EI) должен быть целым числом больше нуля. Его можно не указывать.",
+        "Exposure index (EI) must be a whole number above zero. It can be left empty.",
     )
     FILM_FORMAT_INVALID = Message(
         "storage.film_format_invalid",
@@ -117,6 +122,11 @@ class Storage:
         "storage.value_exists",
         "{value} уже есть. Объедините значения.",
         "{value} already exists. Merge the values instead.",
+    )
+    EXPOSURE_KEPT = Message(
+        "storage.exposure_kept",
+        "{where}: поле exposure_index сохранено как дополнительное, в EI не перенесено.",
+        "{where}: the field exposure_index is kept as an extra field, not read as EI.",
     )
     EXTRA_FIELD = Message(
         "storage.extra_field",

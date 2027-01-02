@@ -333,7 +333,7 @@ class TransferTests(ArchiveCase):
         }
         exported = archive_db.export_archive(self.archive)
         for path in [exported / "manifest.toml", *(exported / "rolls").iterdir()]:
-            text = path.read_text().replace("format = 4", "format = 3")
+            text = path.read_text().replace("format = 5", "format = 3")
             path.write_text(text.replace('"archived"', '"processed"'))
 
         def copy_scans(target):

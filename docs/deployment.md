@@ -84,7 +84,7 @@ Do these once, on the VPS, as `katrin`. Nothing here touches your computer.
    ```
 
    Any commit with `scripts/deploy.sh` will do: the deployment checks out the release itself.
-3. **nginx and HTTPS.** Copy `nginx/roll.finpipe.net.conf` from `the-hub-infra` to `/etc/nginx/sites-available/`, link it into `sites-enabled`, then:
+3. **nginx and HTTPS.** Copy `nginx/roll.finpipe.net.conf` from `the-hub-infra` to `/etc/nginx/sites-available/roll.finpipe.net` (without `.conf`), link it into `sites-enabled`, then:
 
    ```sh
    sudo nginx -t && sudo systemctl reload nginx
@@ -167,6 +167,8 @@ The script:
 For step 4 the script puts files into `/run/hub-maintenance`, which nginx reads only when Roll does not answer, and deletes them when it ends: after a success, a failure or a rollback. Files of a killed deployment stop counting within 17 minutes. Without the folder the script prints a warning and goes on, and pages show "Temporarily unavailable". The page and its rules are in `hub-infra`: `nginx/snippets/unavailable.conf`.
 
 The data folder is a volume, so the update never touches it. The deployed commit is written to `.roll-current`, the one before it to `.roll-previous`.
+
+For the release with schema 6, follow [its checklist](deploy-schema-6.md).
 
 A release with a new schema upgrades `auth.db` and every catalog when `rl serve` starts, after the snapshot of step 3. Before its upgrade each database is also copied next to itself: a catalog to its `.roll/backups`, `auth.db` to `/srv/data/roll/backups`. Without the copy the upgrade does not start.
 

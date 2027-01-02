@@ -536,6 +536,16 @@ header nav a[aria-current],
   display: grid;
   gap: 8px;
 }
+/* The hint below ISO must not lift its field above the others of the row. */
+#stock-add,
+#manual {
+  align-items: start;
+}
+#stock-add .primary,
+#manual .primary,
+#manual .keep-note {
+  margin-top: 21px; /* level with the fields, below the line of their labels */
+}
 /* The one-row form keeps its fields in a row and shows the lenses below them. */
 #manual {
   flex-wrap: wrap;
@@ -792,7 +802,9 @@ form button {
   display: grid;
   gap: 18px;
 }
-.roll-fields > label > small {
+.roll-fields > label > small,
+.film-new small,
+.film-details small {
   display: block;
   margin-top: 6px;
   font-size: 13px;

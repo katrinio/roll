@@ -85,10 +85,10 @@ def rename(conn: sqlite3.Connection, kind: str, old: str, new: str) -> None:
         if kind == "films":  # a film keeps its ISO and format
             if _films().SEPARATOR.strip() in name:
                 raise ValueError(str(Storage.FILM_NAME_INVALID))
-            iso, format = conn.execute(
-                "SELECT iso, format FROM films WHERE id = ?", (source,)
+            low, high, format = conn.execute(
+                "SELECT iso_min, iso_max, format FROM films WHERE id = ?", (source,)
             ).fetchone()
-            new_key = _films().key(name, iso, format)
+            new_key = _films().key(name, (low, high) if low else None, format)
         found = conn.execute(
             f"SELECT id FROM {kind} WHERE key = ?", (new_key,)
         ).fetchone()
