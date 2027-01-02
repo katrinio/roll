@@ -58,7 +58,7 @@ The film stock type: a name, the ISO its maker advertises and a format. Lists sh
 - **ISO.** A whole number above zero, or the range the maker recommends, from low to high: `200`, `100-400` or `100–400`. A range is shown with a dash, `ISO 100–400`. `200-200` is the same as `200`.
 - **Format.** One of `35mm`, `120`, `220`, `4×5`, `5×7`, `8×10`. `4x5` is accepted as `4×5`.
 
-The same name with another ISO or format is another film, and so are ISO 100 and ISO 100–400. Numbers in a name, such as `CineStill 800T`, stay part of the name. Choose a saved film by its label to reuse it; a name that matches no saved film is a new film and needs its ISO and format. The Fridge, **Roll without stock**, **Import scans**, **Edit roll**, `rl stock add`, `rl load` and `rl stock edit` ask for them.
+The same name with another ISO or format is another film, and so are ISO 100 and ISO 100–400. Numbers in a name, such as `CineStill 800T`, stay part of the name. Choose a saved film by its label to reuse it; a name that matches no saved film is a new film and needs its ISO and format. The Fridge, **Load into camera**, **Import scans**, **Edit roll**, `rl stock add` and `rl load --manual` ask for them.
 
 Films from an archive made before version 2 of the database have no ISO or format: Roll does not read them out of names such as `Kodak Gold 200`. They keep their name as the label and stay usable as they are. To move such a name into the fields, use **Edit** in the Fridge.
 
@@ -135,6 +135,51 @@ See [docs/editing.md](editing.md) for the shared editing model and the boundary 
 ## Doctor
 
 Integrity check: global config, the archive database, unfinished folder moves, missing and unlinked folders, folders not named after `loaded_at`, temporary data, suspicious folder names and rolls without a folder. Diagnostics stay in English. `--fix` finishes interrupted moves, deletes temporary data no move needs, and fixes an invalid language setting; it prints them in a separate block. `-v` shows the full list of fixes. The report levels — see [docs/storage.md](storage.md#interrupted-imports-and-moves).
+
+---
+
+## Commands
+
+The web on the server is the product; the command line helps with what the web does not do. Every command has one of two statuses:
+
+- **Supported**: it is part of the product and follows its changes.
+- **Maintenance**: the web does this work. The command keeps working with the current data and rules, and defects are fixed. It gets no new fields or features. If a change of the product makes it wrong, it is corrected or refuses with a clear message.
+
+No command is deprecated. Removing one needs its own decision. Reasons: [design-web-first.md](design-web-first.md#cli-commands). What each command reads and writes: [architecture.md](architecture.md#command-effects).
+
+| Command | Status | Purpose |
+|---|---|---|
+| `rl init` | Supported | Create the database of an archive and add the archive to the config |
+| `rl migrate` | Supported | Move a TOML archive of an earlier version into the database |
+| `rl config` | Supported | Show the archives in the config |
+| `rl config lang` | Supported | Show or change the language of the command line |
+| `rl update` | Supported | Show how to update Roll with the package manager |
+| `rl web` | Supported | Open the web for an archive on this computer |
+| `rl serve` | Supported | Run the web on a server |
+| `rl backup` | Supported | Copy the database |
+| `rl export` | Supported | Write the catalog as readable files |
+| `rl import` | Supported | Fill an empty database from an export |
+| `rl publish` | Supported | Build a copy of the catalog for a server |
+| `rl doctor` | Supported | Check the config, the database and the folders; repair what is safe |
+| `rl normalize` | Supported | Name roll folders after the date loaded; sort folders of photos |
+| `rl sheet` | Supported | Build and watch contact sheets |
+| `rl scans` | Supported | Create the folder of a roll and copy scans into it |
+| `rl search` | Supported | Find rolls by text and filters |
+| `rl batch` | Supported | Change many rolls at once |
+| `rl batch process` | Supported | Move all loaded rolls to processing |
+| `rl status` | Supported | Count films by status and folders without a roll |
+| `rl load`, `rl stock load` | Maintenance | Load a film into a camera: the same command under two names |
+| `rl stock add` | Maintenance | Add film to the stock |
+| `rl stock list` | Maintenance | List the stock |
+| `rl stock process` | Maintenance | Move one roll from loaded to processing |
+| `rl stock archive` | Maintenance | Move one roll from processing to archived |
+| `rl stock failed` | Maintenance | Mark a roll or one film in stock as failed |
+| `rl stock restore` | Maintenance | Return failed film to the stage it came from |
+| `rl tags add` | Maintenance | Add tags to one roll |
+| `rl features add` | Maintenance | Add features to one roll |
+| `rl vocab` | Maintenance | List films, cameras, lenses, adapters, mounts, features and tags |
+| `rl stats` | Maintenance | Count rolls by film, camera and other fields |
+| `rl scan` | Maintenance | Show the folders of the archive and the number of scans |
 
 ---
 
