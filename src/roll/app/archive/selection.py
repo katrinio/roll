@@ -57,9 +57,10 @@ def select_rolls(
     """Matching rolls of every archive, each with its archive."""
     from roll.app.archive.search import find_rolls
     from roll.app.workspace.equipment import lens_key
+    from roll.app.workspace.films import fold
 
     selected: list[tuple[Path, Any]] = []
-    film_set = normalize_set(films)
+    film_set = {fold(value) for value in films or [] if value}
     camera_set = normalize_set(cameras)
     status_set = normalize_set(statuses)
     lens_set = {lens_key(value) for value in lenses or []}
@@ -70,7 +71,7 @@ def select_rolls(
                 continue
             # A film is found by its full label or by its name alone.
             name = roll.film.split(" · ", 1)[0]
-            if not (matches_any(roll.film, film_set) or matches_any(name, film_set)):
+            if film_set and not film_set & {fold(roll.film), fold(name)}:
                 continue
             if not matches_any(roll.camera, camera_set):
                 continue

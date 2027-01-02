@@ -134,7 +134,7 @@ rl search --year 2025 --status loaded
 rl search --film "Kodak Gold 200, Ilford HP5 Plus" balcony
 ```
 
-`--film` matches a film's name or its full label, such as `Kodak Gold · ISO 200 · 35mm`. `--lens` does the same for lenses: `Helios-44-2` or `Helios-44-2 · 58mm · f/2`. Both work in `rl search` and `rl batch`; `rl stats` counts rolls by lens.
+`--film` matches a film's name or its full label, such as `Kodak Gold · ISO 200 · 35mm`. The range of a film can be typed with a hyphen: `LomoChrome Metropolis · ISO 100-400 · 35mm`. `--lens` does the same for lenses: `Helios-44-2` or `Helios-44-2 · 58mm · f/2`. Both work in `rl search` and `rl batch`; `rl stats` counts rolls by lens.
 
 ```bash
 rl tags add

@@ -547,6 +547,7 @@ class EventTests(AnalyticsCase):
     def test_a_refused_action_reports_nothing(self):
         self.user(allow=True)
         roll = self.post("rolls", **FILM, camera="M6", loaded_at="2025-06-02").json()
+        self.post("stock", **dict(FILM, film="Gold"), quantity=1)
         self.sent()
         for path, data, status in (
             ("rolls", dict(film="Unknown", camera="M6", loaded_at="2025-06-02"), 400),
@@ -556,6 +557,12 @@ class EventTests(AnalyticsCase):
             ("stock/99/fail", dict(failed_comment="Torn"), 409),
             ("stock/99/restore", {}, 409),
             ("films/edit", dict(previous="HP5", stock_id=99, comment="x"), 409),
+            # Gold is saved: joining it was not confirmed.
+            (
+                "films/edit",
+                dict(FILM, film="Gold", previous=roll["film"], roll_id=roll["id"]),
+                409,
+            ),
             ("rolls/none/status", dict(status="failed", expected="loaded"), 404),
             # A stale page, a repeated click and a move that does not exist.
             (

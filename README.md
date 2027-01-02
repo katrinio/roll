@@ -45,8 +45,12 @@ instead of in my head.
 Keep track of your film stock, see what's loaded into your cameras,
 what's being processed, and what is still waiting in the fridge.
 
+A film has the ISO its maker advertises: one value or a range, such as 100–400.
+A roll can also record the exposure index (EI) you chose for it. It is optional.
+
 Choose **Edit** on a card to correct the film name, ISO or format.
 Apply the change to this card or to every use of the film, including archived rolls.
+If the corrected film is saved already, Roll asks before it joins the two.
 Edit a stock position to change its quantity or note, mark one film as failed,
 or delete one film or the whole position.
 

@@ -72,7 +72,7 @@ class FilmChoice(BaseModel):
     """film is an existing label, or the name of a new film with its ISO and format."""
 
     film: str = text()
-    film_iso: int | str | None = None  # checked by films.check
+    film_iso: int | str | None = None  # a value or a range, checked by films.check
     film_format: str | None = text(None)
 
 
@@ -80,7 +80,11 @@ def picked(conn, body: FilmChoice):
     return films.pick(conn, body.film, body.film_iso, body.film_format)
 
 
-class Creation(BaseModel):
+class Exposed(BaseModel):
+    exposure_index: int | str | None = None  # checked by rolls.create and rolls.update
+
+
+class Creation(Exposed):
     """Creates a roll. The page sends the same request_id when it repeats the request."""
 
     request_id: UUID | None = None
@@ -98,7 +102,7 @@ class StockEdit(BaseModel):
     comment: str | None = text(None)
 
 
-class FilmCorrection(BaseModel):
+class FilmCorrection(Exposed):
     model_config = ConfigDict(extra="forbid")
     previous: str
     film: str | None = text(None)
@@ -111,6 +115,7 @@ class FilmCorrection(BaseModel):
     roll_id: str | None = None
     expected: int | None = None
     everywhere: tuple[int, int] | None = None
+    merge: str | None = None  # the saved film the user agreed to join
 
 
 class DeleteStock(BaseModel):
@@ -166,7 +171,7 @@ class NewRoll(FilmChoice, Creation):
     lenses: list[str] = []
 
 
-class RollEdit(BaseModel):
+class RollEdit(Exposed):
     model_config = ConfigDict(extra="forbid")
     name: str = text(None)
     comment: str = text(None)
@@ -269,7 +274,7 @@ class SettingsMenuOpened(BaseModel):
     event: Literal["settings_menu_opened"]
 
 
-class Confirm(FilmChoice):
+class Confirm(FilmChoice, Exposed):
     ticket: str
     name: str
     loaded_at: str
@@ -448,6 +453,10 @@ def create_app(root: Path, port: int, settings=None):
             return JSONResponse(
                 {"detail": str(exc), "reason": "conflict", "saved": exc.roll.id}, 409
             )
+        except rolls.FilmSaved as exc:
+            return JSONResponse(
+                {"detail": str(exc), "reason": "conflict", "merge": exc.film}, 409
+            )
         except (
             ArchiveBusy,
             stock.StockGone,
@@ -555,7 +564,8 @@ def create_app(root: Path, port: int, settings=None):
     def correct_film(body: FilmCorrection, request: Request, root: Root):
         if (body.stock_id is None) == (body.roll_id is None):
             raise ValueError("Choose a stock position or a roll.")
-        fields = {"comment", "quantity" if body.stock_id is not None else "name"}
+        own = {"quantity"} if body.stock_id is not None else {"name", "exposure_index"}
+        fields = {"comment", *own}
         changes = body.model_dump(include=fields, exclude_unset=True, exclude_none=True)
         details = (
             (body.film, body.film_iso, body.film_format)
@@ -571,6 +581,7 @@ def create_app(root: Path, port: int, settings=None):
                 roll_id=body.roll_id,
                 expected=body.expected,
                 everywhere=body.everywhere,
+                merge=body.merge,
                 changes=changes,
             )
         if not remote:
@@ -743,6 +754,7 @@ def create_app(root: Path, port: int, settings=None):
                     # None takes the note from the position as it is now, not from the page.
                     comment=None if body.keep_comment else "",
                     lenses=body.lenses,
+                    exposure_index=body.exposure_index,
                 )
         track(request, "roll_created", method="stock", source="fridge", **facts)
         return view(root, roll)
@@ -824,7 +836,9 @@ def create_app(root: Path, port: int, settings=None):
         def save_import(request, root, body, source, create):
             """create(conn, **values) adds the archived roll in one step with its sheet."""
             data = base64.b64decode(body.image, validate=True)
-            fields = body.model_dump(include={"name", "loaded_at", "camera", "lenses"})
+            fields = body.model_dump(
+                include={"name", "loaded_at", "camera", "lenses", "exposure_index"}
+            )
             tags = [tag for tag in body.tags.split(",") if tag.strip()]
             with connect(root) as conn:
                 facts = roll_facts(conn, body)
