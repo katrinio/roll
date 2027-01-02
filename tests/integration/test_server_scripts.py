@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -28,10 +29,15 @@ class ServerScriptTests(unittest.TestCase):
         self.calls = self.root / "calls"
         self.program("bin/docker", 'echo "$2" >> "$CALLS"; [ "$2" != "$BROKEN" ]')
         self.program("site/scripts/healthcheck.sh", "true")
+        shutil.copy(ROOT / "scripts/revoke-sessions.sh", self.site / "scripts")
         self.data.mkdir()
         with closing(accounts.create(self.data)) as conn:
             conn.execute(
                 "INSERT INTO users (id, name, created_at) VALUES ('u', 'Ann', '2025')"
+            )
+            conn.execute(
+                "INSERT INTO sessions (digest, user_id, created_at, last_seen_at) "
+                "VALUES ('d', 'u', '2025', '2025')"
             )
         (self.data / "backups").mkdir()
         self.copy = self.data / "backups/auth-20250101-v1.db"
@@ -65,6 +71,39 @@ class ServerScriptTests(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "auth.db")) as conn:
             return conn.execute("SELECT name FROM users").fetchone()[0]
 
+    def sessions(self):
+        with closing(sqlite3.connect(self.data / "auth.db")) as conn:
+            return conn.execute("SELECT count(*) FROM sessions").fetchone()[0]
+
+    def test_revoking_sessions_can_be_repeated_and_needs_no_table(self):
+        script = str(ROOT / "scripts/revoke-sessions.sh")
+        for ended in (1, 0):
+            done = self.run_in(script, str(self.data / "auth.db"))
+            self.assertEqual(done.stdout, f"Sessions ended: {ended}\n", done.stderr)
+        self.assertEqual((self.sessions(), self.name()), (0, "Later"))
+        with closing(sqlite3.connect(self.data / "auth.db")) as conn:
+            conn.execute("DROP TABLE sessions")
+        done = self.run_in(script, str(self.data / "auth.db"))
+        self.assertEqual(done.stdout, "Sessions ended: 0\n", done.stderr)
+
+        damaged = self.root / "damaged.db"
+        damaged.write_bytes(b"no database" * 99)
+        for path in (self.root / "missing.db", damaged):
+            done = self.run_in(script, str(path))
+            self.assertNotEqual(done.returncode, 0)
+            self.assertNotIn("Sessions ended", done.stdout)
+        self.assertFalse((self.root / "missing.db").exists())
+
+    def test_sqlite_settings_of_the_operator_do_not_keep_sessions(self):
+        (self.root / "sqlite3").mkdir()
+        (self.root / "sqlite3/sqliterc").write_text(".headers on\n")
+        script = str(ROOT / "scripts/revoke-sessions.sh")
+        done = self.run_in(
+            script, str(self.data / "auth.db"), XDG_CONFIG_HOME=str(self.root)
+        )
+        self.assertEqual(done.stdout, "Sessions ended: 1\n", done.stderr)
+        self.assertEqual(self.sessions(), 0)
+
     def test_a_mistake_or_a_bad_copy_touches_nothing(self):
         backups = self.data / "backups"
         (backups / "empty.db").touch()
@@ -97,7 +136,7 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(done.stdout.endswith("Restored\n"))
         self.assertEqual(self.calls.read_text(), "stop\nstart\n")
-        self.assertEqual(self.name(), "Ann")
+        self.assertEqual((self.name(), self.sessions()), ("Ann", 0))
         self.assertFalse(journal.exists())
         (aside,) = self.data.glob("auth-before-restore-*")
         self.assertEqual(
@@ -186,7 +225,7 @@ class ServerScriptTests(unittest.TestCase):
         (user / "sheets/a.jpg").chmod(0o600)  # Roll writes its sheets closed
 
     def assert_restored_for_the_owner_only(self):
-        self.assertEqual(self.name(), "Ann")
+        self.assertEqual((self.name(), self.sessions()), ("Ann", 0))
         paths = {p.relative_to(self.data).as_posix() for p in self.data.rglob("*")}
         self.assertLessEqual(
             {"auth.db", "users/u/.roll/roll.db", "users/u/.roll/sheets/a.jpg"}, paths
@@ -212,6 +251,35 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text(), "stop\nup\n")
         self.assert_restored_for_the_owner_only()
 
+    def test_a_restore_that_cannot_end_the_sessions_touches_nothing(self):
+        self.snapshot(self.root / "snapshot")
+        shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
+        self.program("site/scripts/revoke-sessions.sh", "exit 1")
+        self.calls.write_text("")
+        done = self.run_in(
+            str(self.site / "scripts/restore.sh"),
+            str(self.root / "snapshot"),
+            ROLL_DATA=str(self.data),
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.calls.read_text(), "")  # the container still runs
+        self.assertEqual(self.name(), "Later")
+        self.assertEqual([*self.root.glob("data.*")], [])
+
+    def test_a_restore_works_without_the_data_folder(self):
+        self.snapshot(self.root / "snapshot")
+        shutil.copy(ROOT / "scripts/restore.sh", self.site / "scripts")
+        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        shutil.rmtree(self.data)
+        done = self.run_in(
+            str(self.site / "scripts/restore.sh"),
+            str(self.root / "snapshot"),
+            ROLL_DATA=f"{self.data}/",
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.name(), self.sessions()), ("Ann", 0))
+        self.assertEqual([*self.root.glob("data.*")], [])
+
     def test_an_automatic_rollback_restores_for_the_owner_only(self):
         """The real deploy.sh: the new version changes the schema and does not start."""
         self.addCleanup(os.umask, os.umask(0o022))
@@ -236,7 +304,7 @@ class ServerScriptTests(unittest.TestCase):
         self.program("site/scripts/healthcheck.sh", "false")
         self.program(
             "site/scripts/compose.sh",
-            'docker compose "$1"\n'
+            'docker compose "$1"; [ "$1" = up ] || exit 0\n'
             'sqlite3 "$ROLL_DATA/auth.db" "PRAGMA user_version = 99; '
             "UPDATE users SET name = 'Migrated'\"",
         )
@@ -260,8 +328,15 @@ class ServerScriptTests(unittest.TestCase):
         self.flags = self.root / "flags"
         self.seen = self.root / "seen"
         shutil.copy(ROOT / "scripts/deploy.sh", self.site / "scripts")
-        self.program("site/scripts/backup.sh", "echo snapshot")
-        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        self.program(
+            "site/scripts/backup.sh",
+            'echo backup >> "$CALLS"; echo snapshot\n'
+            '[ "$BROKEN" != connection ] || kill -HUP $PPID; [ "$BROKEN" != backup ]',
+        )
+        self.program(
+            "site/scripts/compose.sh",
+            'docker compose "$1" && [ "$BROKEN" != secrets ]',
+        )
         # Each healthcheck writes down the flags it finds and takes the next answer.
         self.program(
             "site/scripts/healthcheck.sh",
@@ -271,7 +346,8 @@ class ServerScriptTests(unittest.TestCase):
         )
         self.program(
             "bin/docker",
-            'ls "$HUB_MAINTENANCE" >> "$BUILD" 2>&1; [ "$2" != "$BROKEN" ]',
+            'echo "$2" >> "$CALLS"; [ "$2" != build ] || ls "$HUB_MAINTENANCE" >> "$BUILD" 2>&1\n'
+            '[ "$2" != "$BROKEN" ]',
         )
         (self.root / "answers").write_text("\n".join(healthy) + "\n")
         self.seen.write_text("")
@@ -337,6 +413,29 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(set((self.root / "build").read_text().split()), {"roll.2"})
         self.assertTrue((self.flags / "roll.2").exists())
         self.assertEqual(self.seen.read_text(), "")
+
+    def test_nothing_is_written_after_the_snapshot(self):
+        before = "config build config stop backup"
+        cases = {
+            "deployed": (["true"], "", 0, f"{before} up ps"),
+            "rolled back": (
+                ["false", "true"],
+                "",
+                1,
+                f"{before} up stop config build up",
+            ),
+            "no snapshot": ([], "backup", 1, f"{before} start"),
+            "connection lost": ([], "connection", -signal.SIGHUP, f"{before} start"),
+            "no stop": ([], "stop", 1, "config build config stop start"),
+            "no secrets": ([], "secrets", 1, "config build config"),
+            "no build": ([], "build", 1, "config build"),
+        }
+        for name, (healthy, broken, code, calls) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                done = self.deploy(*healthy, BROKEN=broken)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual(self.calls.read_text().split(), calls.split())
 
     def test_a_deployment_goes_on_without_the_maintenance_page(self):
         for name, healthy, code in (

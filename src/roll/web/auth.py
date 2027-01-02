@@ -5,6 +5,7 @@ import hmac
 import logging
 import os
 import re
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,13 +16,13 @@ import httpx
 import jwt
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from hub_kit.auth import telegram
+from hub_kit.auth import sessions, telegram
 
 from roll.app.workspace import accounts
 
 log = logging.getLogger(__name__)
 SESSION, LOGIN, INVITE = "roll_session", "roll_login", "roll_invite"
-SESSION_AGE = timedelta(days=365)
+POLICY = sessions.Policy(idle=timedelta(days=14), absolute=timedelta(days=30))
 INVITE_CODE = re.compile(
     r"[A-Za-z0-9_-]{1,128}"
 )  # as accounts.issue_invitation makes them
@@ -42,7 +43,6 @@ MESSAGES = {
 @dataclass(frozen=True)
 class Settings:
     public_url: str
-    secret: str
     client_id: str
     client_secret: str
     owner_id: int | None = None
@@ -55,17 +55,12 @@ class Settings:
     @classmethod
     def from_env(cls, public_url: str) -> "Settings":
         names = [
-            "ROLL_SECRET",
             "ROLL_TELEGRAM_CLIENT_ID",
             "ROLL_TELEGRAM_CLIENT_SECRET",
         ]
         missing = [name for name in names if not os.environ.get(name, "").strip()]
         if missing:
             raise ValueError("Set " + ", ".join(missing) + " to run rl serve.")
-        if len(os.environ["ROLL_SECRET"].strip()) < 32:
-            raise ValueError(
-                "ROLL_SECRET must be at least 32 characters: openssl rand -hex 32."
-            )
         exclude = os.environ.get("ROLL_ANALYTICS_EXCLUDE", "").replace(",", " ").split()
         if not all(value.isdecimal() for value in exclude):
             raise ValueError(
@@ -80,7 +75,6 @@ class Settings:
 
         return cls(
             public_url=public_url.rstrip("/"),
-            secret=os.environ["ROLL_SECRET"].strip(),
             client_id=os.environ["ROLL_TELEGRAM_CLIENT_ID"].strip(),
             client_secret=os.environ["ROLL_TELEGRAM_CLIENT_SECRET"].strip(),
             owner_id=number("ROLL_OWNER_TELEGRAM_ID", 0) or None,
@@ -99,6 +93,11 @@ class Settings:
     def secure(self) -> bool:
         return self.public_url.startswith("https://")
 
+    @property
+    def session_cookie(self) -> str:
+        # __Host- keeps other subdomains from setting it. Browsers take it only over HTTPS.
+        return "__Host-" + SESSION if self.secure else SESSION
+
 
 def navigable(path: str) -> bool:
     return path in NAVIGATION or path.startswith("/invite/")
@@ -109,21 +108,56 @@ def public(path: str) -> bool:
     return path in PUBLIC or path.startswith(("/invite/", "/assets/", "/admin-api/"))
 
 
-def session_token(settings: Settings, user_id: str) -> str:
-    now = datetime.now(UTC)
-    payload = {"sub": user_id, "iat": now, "exp": now + SESSION_AGE}
-    return jwt.encode(payload, settings.secret, algorithm="HS256")
+def start_session(data: Path, user_id: str, earlier: str = "") -> str | None:
+    """The token of a new session in place of the earlier one of this browser.
 
-
-def session_user(settings: Settings, data: Path, token: str) -> accounts.User | None:
-    """The active user of a session cookie: a disabled user is signed out on the next request."""
-    try:
-        user_id = jwt.decode(token, settings.secret, algorithms=["HS256"])["sub"]
-    except jwt.InvalidTokenError, KeyError:
-        return None
+    None if the user has been disabled since they were checked."""
+    token, now = sessions.new_token(), datetime.now(UTC)
     with closing(accounts.connect(data)) as conn:
-        user = accounts.get(conn, user_id)
-    return user if user and user.active else None
+        made = accounts.start_session(
+            conn, user_id, sessions.digest(token), now, sessions.digest(earlier)
+        )
+        if made is None:
+            return None
+        started, replaced = made
+        log.info("Session started", extra={"session_id": started})
+        if replaced is not None:
+            log_ended(replaced, "replaced")
+        try:
+            accounts.delete_old_sessions(conn, now - POLICY.absolute, now - POLICY.idle)
+        except sqlite3.Error:  # the next sign-in deletes them
+            log.warning("Old sessions not deleted", exc_info=True)
+    return token
+
+
+def log_ended(session_id: int, reason: str) -> None:
+    log.info("Session ended", extra={"session_id": session_id, "reason": reason})
+
+
+def session_user(data: Path, token: str) -> accounts.User | None:
+    """The active user of a session cookie. A disabled user is signed out on the next request."""
+    digest, now = sessions.digest(token), datetime.now(UTC)
+    with closing(accounts.connect(data)) as conn:
+        session = accounts.session(conn, digest)
+        user = accounts.get(conn, session.user_id) if session else None
+        if user is None or not user.active:
+            return None
+        refusal = POLICY.refusal(session.created_at, session.last_seen_at, now)
+        if refusal:
+            log.info(
+                "Session refused", extra={"session_id": session.id, "reason": refusal}
+            )
+            return None
+        if POLICY.stale(session.last_seen_at, now):
+            try:
+                accounts.touch_session(conn, digest, now)
+            except sqlite3.Error:  # the next request tries again
+                log.warning(
+                    "Session not refreshed",
+                    exc_info=True,
+                    extra={"session_id": session.id},
+                )
+    return user
 
 
 def is_owner(settings: Settings, user: accounts.User) -> bool:
@@ -133,15 +167,22 @@ def is_owner(settings: Settings, user: accounts.User) -> bool:
 def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) -> None:
     """Login routes. page is login.html with {{message}} in place of the message."""
 
+    def forget_old_cookie(response) -> None:
+        """The signed cookie of Roll up to 0.32 is never read. Over HTTP it has the name of the new one."""
+        if settings.secure:
+            response.delete_cookie(SESSION)
+
     def login_page(message: str = "", invite: str = "") -> HTMLResponse:
         text = html.escape(MESSAGES.get(message, ""))
         start = "/auth/telegram"
         if invite:
             start += "?invite=" + invite  # checked against INVITE_CODE
-        return HTMLResponse(
+        response = HTMLResponse(
             page.replace("{{message}}", text).replace("{{start}}", html.escape(start)),
             headers={"Cache-Control": "no-cache"},
         )
+        forget_old_cookie(response)
+        return response
 
     def cookie(response, name: str, value: str, max_age: int) -> None:
         response.set_cookie(
@@ -230,26 +271,39 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
                 response = redirect(f"/login?message={refused.args[0]}")
                 response.delete_cookie(INVITE)
                 return response
-        if not user.active:
-            reason = "disabled" if user.disabled_at else "pending"
+        token = None
+        if user.active:
+            accounts.archive(data, user, owner)
+            earlier = request.cookies.get(settings.session_cookie, "")
+            token = start_session(data, user.id, earlier)
+        if token is None:
+            # An active user without a session has been disabled a moment ago.
+            reason = "disabled" if user.disabled_at or user.active else "pending"
             log.warning("Sign-in refused", extra={"reason": reason})
             response = redirect(f"/login?message={reason}")
         else:
-            accounts.archive(data, user, owner)
             analytics.track(user, "signed_in")
             response = redirect("/")
-            cookie(
-                response,
-                SESSION,
-                session_token(settings, user.id),
-                int(SESSION_AGE.total_seconds()),
-            )
+            age = int(POLICY.absolute.total_seconds())
+            cookie(response, settings.session_cookie, token, age)
+            forget_old_cookie(response)
         response.delete_cookie(LOGIN)
         response.delete_cookie(INVITE)
         return response
 
     @app.post("/logout")
-    def logout():
+    def logout(request: Request):
+        digest = sessions.digest(request.cookies.get(settings.session_cookie, ""))
+        with closing(accounts.connect(data)) as conn:
+            ended = accounts.end_session(conn, digest)
+        if ended is not None:
+            log_ended(ended, "logout")
         response = redirect("/login")
-        response.delete_cookie(SESSION)
+        # Without these attributes the browser keeps a __Host- cookie.
+        response.delete_cookie(
+            settings.session_cookie,
+            secure=settings.secure,
+            httponly=True,
+            samesite="lax",
+        )
         return response

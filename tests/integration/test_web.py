@@ -266,14 +266,12 @@ class LifecycleWebTests(WebCase):
         self.assertEqual(
             self.post("films/edit", **data, everywhere=[1, 1]).status_code, 409
         )
-        self.assertEqual(
-            self.post(
-                "films/edit",
-                **(data | dict(stock_id=None, roll_id=roll.id, expected=None)),
-                everywhere=[1, 1],
-            ).status_code,
-            200,
-        )
+        # The corrected film is saved by now: joining it is confirmed by its label.
+        data |= dict(stock_id=None, roll_id=roll.id, expected=None, everywhere=[1, 1])
+        self.assertEqual(self.post("films/edit", **data).status_code, 409)
+        self.assertEqual(rolls.get(self.conn, roll.id).film, item.film)
+        data["merge"] = "Color · ISO 100 · 35mm"
+        self.assertEqual(self.post("films/edit", **data).status_code, 200)
         self.assertEqual(rolls.get(self.conn, roll.id).film, "Color · ISO 100 · 35mm")
         self.assertEqual(sum(i.quantity for i in stock.items(self.conn)), 3)
         self.assertEqual(

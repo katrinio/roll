@@ -18,4 +18,6 @@ Start here:
 | [Equipment design](design-equipment.md) | Cameras, lenses, adapters and mounts; lenses on rolls; Shelf renamed Fridge |
 | [Web-first architecture design](design-web-first.md) | Borders of Core, web and CLI; migrations, types and validation; steps and dependencies of #35 |
 
+Finished one-time procedures are kept in [archive](archive/) as history, not as instructions.
+
 If you are new to the tool, read [Getting Started](getting-started.md) first, then [Editing](editing.md) and [Architecture](architecture.md). Use [Reference](reference.md) when you need exact rules.

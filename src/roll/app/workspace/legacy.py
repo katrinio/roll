@@ -9,7 +9,6 @@ from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 
 import tomlkit
-from tomlkit.exceptions import TOMLKitError
 
 from roll.app.workspace import dictionaries, equipment, rolls, stock
 from roll.app.workspace.statuses import VALID_STATUSES, from_processed
@@ -18,8 +17,9 @@ from roll.messages import Storage
 from roll.version import get_version
 
 # 2 adds equipment.toml and the lenses of a roll, 3 the macro and comment of a lens, 4 the
-# lifecycle: processing and archived instead of processed, and what is known of failed film.
-FORMAT = 4
+# lifecycle: processing and archived instead of processed, and what is known of failed film,
+# 5 ISO ranges in film labels, the exposure index of a roll and its unknown fields in [extra].
+FORMAT = 5
 OLD_STATUSES = ("loaded", "processed", "failed")
 KINDS = ("films", "cameras", "features", "keywords")
 # equipment.toml; format 1 has none of them.
@@ -120,7 +120,10 @@ def read_export(path: Path, archive: Path) -> Source:
         text = _read_text(index, where, source)
         if text is not None:
             old_in = archive if manifest["format"] < 4 else None
-            _read_roll(text, where, source, EXPORT_FIELDS, old_in=old_in)
+            allowed = EXPORT_FIELDS
+            if manifest["format"] >= 5:
+                allowed = allowed | {"exposure_index", "extra"}
+            _read_roll(text, where, source, allowed, old_in=old_in)
     expected = manifest.get("counts", {})
     if manifest["format"] == 1:
         expected = {f"equipment.{kind}": 0 for kind in EQUIPMENT} | expected
@@ -251,8 +254,8 @@ def export(conn: sqlite3.Connection, target: Path) -> None:
         for name, value in roll_fields(roll).items():
             if value is not None and name != "extra":
                 doc[name] = value
-        for name, value in tomlkit.parse(roll.extra).items():
-            doc[name] = value
+        if roll.extra:
+            doc["extra"] = tomllib.loads(roll.extra)
         _write(target / "rolls" / f"{roll.id}.toml", tomlkit.dumps(doc))
 
     entries = tomlkit.aot()
@@ -311,6 +314,7 @@ def roll_fields(roll: rolls.Roll) -> dict:
         "film": roll.film,
         "camera": roll.camera,
         "loaded_at": roll.loaded_at,
+        "exposure_index": roll.exposure_index,
         "comment": roll.comment,
         "scans_dir": roll.scans_dir,
         "original_source": roll.original_source,
@@ -339,6 +343,7 @@ def _comparable(values: dict, lens_keys: dict[str, str]) -> dict:
         "status": values["status"],
         "failed_from": values.get("failed_from"),
         "failed_comment": values.get("failed_comment"),
+        "exposure_index": values.get("exposure_index"),
         "film": dictionaries.key(values["film"]),
         "camera": dictionaries.key(values["camera"]),
         "loaded_at": values["loaded_at"],
@@ -361,8 +366,8 @@ def _comparable(values: dict, lens_keys: dict[str, str]) -> dict:
 def _read_roll(text, where, source, allowed, scans_dir=None, old_in=None):
     """old_in is the archive of a source that still says processed."""
     try:
-        plain, doc = tomllib.loads(text), tomlkit.parse(text)
-    except (tomllib.TOMLDecodeError, TOMLKitError) as exc:
+        plain = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
         source.errors.append(
             str(Storage.FILE_UNREADABLE).format(where=where, error=exc)
         )
@@ -418,7 +423,7 @@ def _read_roll(text, where, source, allowed, scans_dir=None, old_in=None):
         if value is not None:
             values[name] = value
 
-    if allowed is EXPORT_FIELDS:
+    if "id" in allowed:
         try:
             values["id"] = str(uuid.UUID(str(plain.get("id"))))
         except ValueError:
@@ -428,21 +433,30 @@ def _read_roll(text, where, source, allowed, scans_dir=None, old_in=None):
             invalid("scans_dir")
         for name in ("failed_from", "failed_comment"):
             values[name] = text_value(name)
+        exposure = plain.get("exposure_index") if "exposure_index" in allowed else None
+        if exposure is not None and (type(exposure) is not int or exposure <= 0):
+            invalid("exposure_index")
+        values["exposure_index"] = exposure
         for name in ("created_at", "updated_at"):
             if name in plain:
                 values[name] = str(plain[name])
     if scans_dir is not None:
         values["scans_dir"] = scans_dir
 
-    unknown = [name for name in plain if name not in allowed]
+    unknown = {name: value for name, value in plain.items() if name not in allowed}
+    if "extra" in allowed:
+        extra = plain.get("extra", {})
+        if not isinstance(extra, dict) or unknown.keys() & extra.keys():
+            invalid("extra")
+        else:
+            unknown |= extra
+    elif "exposure_index" in unknown:
+        source.notices.append(str(Storage.EXPOSURE_KEPT).format(where=where))
     for name in unknown:
         if name in rolls.KNOWN_FIELDS:  # e.g. an "id" key in a legacy roll.toml
             invalid(name)
-    extra = tomlkit.document()
-    for name in unknown:
-        extra[name] = doc[name]
-    values["extra"] = tomlkit.dumps(extra) if unknown else ""
-    if tomllib.loads(values["extra"]) != {name: plain[name] for name in unknown}:
+    values["extra"] = tomlkit.dumps(unknown) if unknown else ""
+    if tomllib.loads(values["extra"]) != unknown:
         invalid(", ".join(unknown))
     if errors:
         source.errors.extend(errors)

@@ -353,7 +353,7 @@ class FridgeCardTests(FridgeCase):
     def fill(self):
         """Every section, with short and long values and with nothing optional."""
         long_film = self.film(LONG_FILM, 100, "4×5")
-        stock.add(self.conn, self.film("HP5", 400, "120"), 1)
+        stock.add(self.conn, self.film("HP5", "100-400", "120"), 1)
         stock.add(self.conn, long_film, 12, "Freezer, second shelf")
         stock.add(self.conn, self.film("Gold 200", 200, "35mm"), 104)
         stock.add(self.conn, "Unmarked", 3, "n" * 200)
@@ -390,13 +390,14 @@ class FridgeCardTests(FridgeCase):
     def test_only_the_missing_detail_is_not_set(self):
         for name, iso, format in (
             ("Neither", None, None),
-            ("No format", 400, None),
+            ("No format", (400, 400), None),
             ("No ISO", None, "120"),
         ):
             # Forms ask for both; only an older archive or an import lacks one.
             self.conn.execute(
-                "INSERT INTO films (name, key, iso, format) VALUES (?, ?, ?, ?)",
-                (name, films.key(name, iso, format), iso, format),
+                "INSERT INTO films (name, key, iso_min, iso_max, format) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, films.key(name, iso, format), *(iso or (None, None)), format),
             )
             stock.add(self.conn, films.label(name, iso, format), 1)
         self.fridge()
@@ -569,7 +570,7 @@ class ServerUploadCase(UploadCase):
         prepare(data, settings)
         with httpx.Client() as client:
             user = sign_in(data, client, settings)
-            self.session = client.cookies[auth.SESSION]
+            self.session = client.cookies[settings.session_cookie]
         self.archive = accounts.archive(data, user, False)
         return create_app(data, port, settings)
 
@@ -617,7 +618,8 @@ class ServerUploadTests(ServerUploadCase):
                 self.assertEqual(
                     set(body),
                     {"name", "loaded_at", "film", "film_iso", "film_format"}
-                    | {"camera", "tags", "lenses", "image", "request_id"},
+                    | {"camera", "tags", "lenses", "image", "request_id"}
+                    | {"exposure_index"},
                 )
                 sheets.append(body["image"])
                 bodies.clear()

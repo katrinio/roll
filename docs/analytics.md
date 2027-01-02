@@ -40,6 +40,7 @@ The server sends every event, after the change is saved. The browser talks only 
 - `roll_lifecycle_transition` is one step. A sheet added to a loaded roll passes two stages and sends two events, `loaded → processing` and `processing → archived`, both with `trigger` `sheet`. A repeated click, a refused step and an outdated page send nothing. A failed film from stock is `available → failed`, a restored one `failed → available`.
 - Loading a film and importing a roll are **not** transitions: `roll_created` alone counts them. For `available → loaded` count `roll_created` with `method` `stock`; a roll of the method `import` starts as archived, also one with `source` `fridge`, which is no transition either.
 - `film` in `fields` of `stock_edited` and `place` `fridge` of `roll_edited` arrive with the editor of the Fridge, in the first release after 0.29.0. A film corrected for all its uses is one event, of the card it was edited on.
+- `exposure_index` in `fields` of `roll_edited` arrives with the first release after 0.31.0. Only this name is sent, never the number.
 - Deleting a film or a roll sends nothing. `rolls_total` on the person goes down only with the next roll.
 - What a user writes about a failed film is never sent, not even whether they wrote anything.
 - Retired in 0.24.0: `roll_status_changed` (`to`: loaded, processed, failed; `trigger`). Its data stays in PostHog and is not comparable with the new event: `processed` covered both processing and archived.

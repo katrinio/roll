@@ -77,7 +77,7 @@
       <h3>Available film <span id="shelf-count"></span></h3>
       <form id="stock-add" hidden>
         <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
-        <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+        <label class="film-new" hidden>ISO<input name="film_iso" required disabled maxlength="32" /><small>Single value or range, e.g. 200 or 100–400.</small></label>
         <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
         <label>Quantity<input name="quantity" type="number" min="1" value="1" required /></label>
         <label>Note<input name="comment" placeholder="Optional" maxlength="512" /></label>
@@ -160,11 +160,12 @@
       <form id="manual" hidden>
         <fieldset class="new-film">
           <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
-          <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+          <label class="film-new" hidden>ISO<input name="film_iso" required disabled maxlength="32" /><small>Single value or range, e.g. 200 or 100–400.</small></label>
           <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
         </fieldset>
         <label>Camera<input name="camera" list="cameras" required maxlength="512" /></label>
         <label>Date loaded<input name="loaded_at" type="date" required /></label>
+        <label>Exposure index (EI)<input name="exposure_index" type="number" min="1" max="999999999" step="1" inputmode="numeric" placeholder="e.g. 200 (optional)" /></label>
         <label class="check keep-note"><input name="keep_comment" type="checkbox" checked />Keep the note</label>
         <button class="primary">Load into camera</button>
         <div class="lenses" hidden></div>
@@ -191,10 +192,11 @@
             <label>Date loaded<input name="loaded_at" type="date" /><small>Leave empty to use today's date.</small></label>
             <fieldset class="new-film">
               <label>Film stock<input name="film" list="films" required maxlength="512" /></label>
-              <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled /></label>
+              <label class="film-new" hidden>ISO<input name="film_iso" required disabled maxlength="32" /><small>Single value or range, e.g. 200 or 100–400.</small></label>
               <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
             </fieldset>
             <label>Camera<input name="camera" list="cameras" required /></label>
+            <label>Exposure index (EI)<input name="exposure_index" type="number" min="1" max="999999999" step="1" inputmode="numeric" placeholder="e.g. 200 (optional)" /></label>
             <div class="lenses" hidden></div>
             <label>Tags<input name="tags" placeholder="Separate with commas" /></label>
             <label class="check keep-note"><input name="keep_comment" type="checkbox" checked />Keep the note</label>

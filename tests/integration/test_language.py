@@ -171,7 +171,6 @@ class RussianConfigTests(unittest.TestCase):
         folder.mkdir(parents=True)
         (self.archive / ".roll").rename(folder / ".roll")
         self.env |= {
-            "ROLL_SECRET": "test-secret-" * 4,
             "ROLL_TELEGRAM_CLIENT_ID": "1",
             "ROLL_TELEGRAM_CLIENT_SECRET": "client-secret",
         }

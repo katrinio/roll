@@ -546,6 +546,7 @@ class EventTests(AnalyticsCase):
     def test_a_refused_action_reports_nothing(self):
         self.user(allow=True)
         roll = self.post("rolls", **FILM, camera="M6", loaded_at="2025-06-02").json()
+        self.post("stock", **dict(FILM, film="Gold"), quantity=1)
         self.sent()
         for path, data, status in (
             ("rolls", dict(film="Unknown", camera="M6", loaded_at="2025-06-02"), 400),
@@ -555,6 +556,12 @@ class EventTests(AnalyticsCase):
             ("stock/99/fail", dict(failed_comment="Torn"), 409),
             ("stock/99/restore", {}, 409),
             ("films/edit", dict(previous="HP5", stock_id=99, comment="x"), 409),
+            # Gold is saved: joining it was not confirmed.
+            (
+                "films/edit",
+                dict(FILM, film="Gold", previous=roll["film"], roll_id=roll["id"]),
+                409,
+            ),
             ("rolls/none/status", dict(status="failed", expected="loaded"), 404),
             # A stale page, a repeated click and a move that does not exist.
             (
@@ -795,7 +802,7 @@ class PrivacyTests(AnalyticsCase):
         for value in (
             "SECRET", "918273645", "2019-08-07", "203.0.113.77", "987654321", PUBLIC,
             user.id, user.created_at, roll, imported.json()["id"], sheet["image"][:40],
-            self.client.cookies["roll_session"], str(self.data),
+            self.client.cookies["__Host-roll_session"], str(self.data),
         ):  # fmt: skip
             with self.subTest(value=value[:20]):
                 self.assertNotIn(value, wire)

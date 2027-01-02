@@ -185,7 +185,8 @@ class MigrationTests(unittest.TestCase):
 class FilmTests(ArchiveCase):
     def test_check_validates_iso_and_format(self):
         self.assertEqual(
-            films.check(" Kodak Portra ", "400", "4x5"), ("Kodak Portra", 400, "4×5")
+            films.check(" Kodak Portra ", "400", "4x5"),
+            ("Kodak Portra", (400, 400), "4×5"),
         )
         for iso in (0, -100, "1.5", "abc", "", None):
             with self.subTest(iso=iso), self.assertRaises(ValueError):
@@ -200,7 +201,7 @@ class FilmTests(ArchiveCase):
             dictionaries.rename(self.conn, "films", "Old", "Old · ISO 400")
         with self.assertRaises(sqlite3.IntegrityError):
             self.conn.execute(
-                "INSERT INTO films (name, iso, key) VALUES ('Bad', 0, 'bad')"
+                "INSERT INTO films (name, iso_min, iso_max, key) VALUES ('Bad', 0, 0, 'bad')"
             )
 
     def test_name_iso_and_format_make_one_film(self):
@@ -264,7 +265,7 @@ class FilmTests(ArchiveCase):
             self.addCleanup(restored.close)
             self.assertEqual(
                 [(f["name"], f["iso"], f["format"]) for f in films.items(restored)],
-                [("Old name only", None, None), ("Portra", 400, "120")],
+                [("Old name only", None, None), ("Portra", "400", "120")],
             )
 
 

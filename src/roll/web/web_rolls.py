@@ -42,6 +42,7 @@ def describe(root: Path, roll: rolls.Roll, stored_sheet: bool | None = None):
         film=roll.film,
         camera=roll.camera,
         loaded_at=roll.loaded_at,
+        exposure_index=roll.exposure_index,
         features=roll.features,
         keywords=roll.keywords,
         lenses=roll.lenses,
@@ -158,6 +159,7 @@ def import_roll(conn, root: Path, plan: ImportPlan, fields: dict, tags: list[str
         status="archived",
         keywords=[tag for tag in tags if tag.strip()],
         lenses=fields.get("lenses", []),
+        exposure_index=fields.get("exposure_index"),
         **values,
     )
     return rolls.get(conn, roll_id)
