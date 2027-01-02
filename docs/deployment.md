@@ -116,7 +116,7 @@ To start from a local archive, make the catalog folder with `rl publish ~/roll-c
 
 `release.yml` runs on every push to `main`: the tests, then semantic-release, then `deploy.yml` with the new tag, such as `v0.9.0`. A push without a release (`docs:`, `ci:`, `refactor:` only) deploys nothing. Merges into `next` never deploy.
 
-`deploy.yml` connects to the VPS with a key that may only run `scripts/deploy.sh`, and passes the version as its argument. The workflow keeps no deployment logic of its own. Its log shows the script's output, and a failure shows as an error on the run.
+`deploy.yml` connects to the VPS with a key that may only run `scripts/deploy.sh`, and passes the version as its argument. The workflow keeps no deployment logic of its own. Its log, which everyone can read, shows the script's output without user IDs, and a failure shows as an error on the run.
 
 - **Environment `production`.** Every run uses it, so its secrets and protection rules apply. One deployment runs at a time; a new one waits and never cancels a running one.
 - **By hand.** Run **Actions → 🚀 Deploy → Run workflow** with a release tag or commit SHA. Use the same form to roll back to an earlier release.

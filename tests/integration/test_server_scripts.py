@@ -319,6 +319,10 @@ class ServerScriptTests(unittest.TestCase):
         (catalog / ".roll/sheets").mkdir()
         shutil.copy(self.root / "older/users/u/sheets/a.jpg", catalog / ".roll/sheets")
 
+        # restore.sh runs it too, and its errors name a user as those of cp would.
+        self.program(
+            "site/scripts/healthcheck.sh", 'echo "$ROLL_DATA/users/u/.roll" >&2'
+        )
         git = self.git
         for name in ("deploy.sh", "backup.sh", "restore.sh"):
             shutil.copy(ROOT / "scripts" / name, self.site / "scripts")
@@ -348,6 +352,8 @@ class ServerScriptTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 1)
         self.assertIn(f"Rolled back to {working} with the snapshot", done.stderr)
+        self.assertIn("data/users/<id>/.roll\n", done.stderr)
+        self.assertNotIn("users/u", done.stdout + done.stderr)
         self.assertEqual(git("rev-parse", "--short=12", "HEAD"), working)
         self.assertTrue((self.root / "calls.again").exists())
         self.assertEqual((self.root / "secrets.asked").read_text(), "login\nrun\n")
@@ -361,7 +367,12 @@ class ServerScriptTests(unittest.TestCase):
         self.program(
             "site/scripts/backup.sh",
             'echo backup >> "$CALLS"; echo snapshot\n'
-            '[ "$BROKEN" != connection ] || kill -HUP $PPID; [ "$BROKEN" != backup ]',
+            'echo "cannot read $ROLL_DATA/users/an-id/.roll" >&2\n'
+            'if [ "$BROKEN" = connection ]; then\n'
+            "  pid=$PPID  # may be a subshell of deploy.sh\n"
+            "  while up=$(ps -o ppid= -p $pid) && ps -o args= -p $up | grep -q deploy.sh\n"
+            "  do pid=$up; done; kill -HUP $pid\n"
+            'fi; [ "$BROKEN" != backup ]',
         )
         # That of an earlier version would ask Infisical again.
         self.program("site/scripts/compose.sh", 'echo compose.sh >> "$CALLS"; exit 1')
@@ -466,6 +477,9 @@ class ServerScriptTests(unittest.TestCase):
                 done = self.deploy(*healthy, BROKEN=broken)
                 self.assertEqual(done.returncode, code, done.stderr)
                 self.assertEqual(self.calls.read_text().split(), calls.split())
+                self.assertNotIn("an-id", done.stdout + done.stderr)
+                if "backup" in calls and name != "connection lost":
+                    self.assertIn("data/users/<id>/.roll\n", done.stderr)
 
     def without_secrets(self):
         """Each way to have no secrets, and what the message names."""
