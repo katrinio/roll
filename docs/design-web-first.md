@@ -1,6 +1,6 @@
 # Web-first architecture design
 
-Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026. Steps 1–3 are implemented; steps 4–6 are not started. Audited version: 0.24.0.
+Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3 are implemented; steps 4–6 are not started. Audited version: 0.24.0.
 
 The server web is the product. Core holds the rules, the CLI is a helper. This document records the audit, the decisions, the steps and what they depend on.
 
@@ -13,7 +13,7 @@ The server web is the product. Core holds the rules, the CLI is a helper. This d
 | D3 | **Four files move** and a test guards the borders | The borders mostly exist already | Renaming everything to `core/`, `web/`, `cli/`: about 65 files, no gain in behavior |
 | D4 | The **web is always English**. The CLI keeps its Russian and English texts | Today one page can mix both languages | Dropping Russian |
 | D5 | **No Alembic.** Roll keeps its own migrations, copies `auth.db` before an upgrade and tests the restore | [Comparison](#migrations-and-alembic) | Alembic with SQLAlchemy |
-| D6 | **mypy in stages** | [Types](#types-mypy) | `--strict` for everything at once |
+| D6 | **mypy in stages,** up to `--strict` for `src` and `tests` | [Types](#types-mypy) | `--strict` for everything at once |
 | D7 | **Pydantic stays at the API border.** Unknown fields are refused; this does not turn on strict types | [Input](#input-pydantic) | Pydantic in Core, config or import; strict mode everywhere |
 | D8 | **Python 3.15 is not part of this work,** not even in CI | It will be one task for all projects of The Hub | A second Python version in the CI of Roll |
 | D9 | **Two small log fixes come first,** in Roll and in Nginx, without Hub Kit. Hub Kit follows in #37, after step 3 | Sensitive URL values must not wait for a refactoring or a new dependency | One large logging change before or after #35 |
@@ -153,8 +153,12 @@ None of the 72 is a defect that a user can see; they are imprecise annotations. 
 1. The whole package passes with `check_untyped_defs`, `warn_unused_ignores` and `warn_redundant_casts`; CI runs it.
 2. Core annotates every function: `disallow_untyped_defs` for `roll.app.workspace.*`, about 77 more findings.
 3. What the server sends about a roll becomes a `TypedDict`.
+4. The whole package passes with `--strict`; CI runs it.
+5. The tests pass with `--strict` too; CI runs it. They need not reach it together with the package.
 
-Every `type: ignore` names its code and reason. Stages 2 and 3 can wait.
+`--strict` for `src` and `tests` is the goal of all active Python projects: [shared-utils#7](https://github.com/katrinio/shared-utils/issues/7) decides the mypy version, the rules for exceptions and the shared workflow.
+
+Every `type: ignore` names its code and reason. CI does not get green by less strict settings or by `Any` and `type: ignore` in bulk. Stages 2–5 can wait.
 
 ## Input: Pydantic
 
@@ -217,6 +221,7 @@ After step 3 and #37 the owner compares steps 4–6 with the product issues. #35
 ### 4. Types
 
 - [ ] Stage 1 passes, and CI fails on a new type error. mypy is a dev dependency.
+- [ ] Stages 2–5 follow as separate pull requests, in the order of [Types](#types-mypy).
 
 ### 5. Input
 
