@@ -202,7 +202,7 @@ docker compose stop roll &&
 
 If the block stops, also when the image cannot be built, Roll stays stopped, whatever the message says. No catalog was changed. Run the block again, or start the newer version with `docker compose start roll`: it upgrades `auth.db` again. Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
 
-An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. A user disabled after that snapshot is active again: check the blocked users in cockpit. So replace the key right before the release that brings version 3, and again before every further attempt.
+An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. So replace the key right before the release that brings version 3, and again before every further attempt. A user disabled after that snapshot is active again: check the blocked users in cockpit.
 
 Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the owner has signed in, that catalog lives in the owner's folder, and such a version finds nothing. Going back to it means restoring the snapshot taken before the deployment that brought the sign-in. Once the new version runs, remove nginx Basic auth in `the-hub-infra`, so invited users reach `/invite/<code>`, and close `/admin-api/` there with `location /admin-api/ { return 404; }`.
 
