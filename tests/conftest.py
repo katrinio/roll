@@ -14,9 +14,10 @@ def pytest_collection_modifyitems(items):
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_makereport():
+def pytest_runtest_makereport(item):
     """Tests skip when a tool is missing. CI has them all, so there a skip is a failure."""
     report = yield
+    item.failed = getattr(item, "failed", False) or report.failed  # read by fixtures
     if report.skipped and os.environ.get("CI"):
         report.outcome = "failed"
         report.longrepr = f"Skipped in CI: {report.longrepr[2]}"

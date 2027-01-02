@@ -8,12 +8,23 @@ from roll.helpers.formatting import highlight_cli_names
 from roll.messages import Msg, Storage
 
 
-def require_config() -> Config:
+def read_config() -> Config | None:
+    """None without archives. Stops at a config that cannot be read, so nothing overwrites it."""
     try:
         return load_config()
     except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(code=1)
+
+
+def require_config() -> Config:
+    config = read_config()
+    if config is None:
         typer.echo(highlight_cli_names(Msg.UNINITIALIZED_NOTICE))
         raise typer.Exit(code=1)
+    return config
 
 
 def require_directory(path: Path, message: str) -> Path:
