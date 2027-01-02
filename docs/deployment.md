@@ -198,10 +198,10 @@ docker compose stop roll &&
   scripts/deploy.sh v0.32.0
 ```
 
-Keep a copy of the block: after it the checkout is 0.32.0, whose docs do not have it. If it fails or the connection is lost, Roll may be stopped, or either version may run. No catalog was changed. There are two ways on, both right in every case:
+Keep a copy of the block: after it the checkout is 0.32.0, whose docs do not have it. If it fails or the connection is lost, Roll may be stopped, or either version may run. No catalog was changed. There are two ways on, whatever runs:
 
 - to finish going back, run the whole block again;
-- to stay with the newer version, `scripts/deploy.sh "$(cat .roll-current)"`. It upgrades `auth.db` again and puts the checkout right.
+- to stay with the newer version, `scripts/deploy.sh <its tag>`. It upgrades `auth.db` again and puts the checkout right.
 
 Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
 
@@ -248,7 +248,7 @@ If only `auth.db` has to go back, use the copy made before its upgrade. Everythi
 
 Put the name of the copy into the fourth line. The block stops at the first error and has worked only if it ends with `Restored`. The copy is checked before the container stops. `auth.db*` takes `auth.db-journal` along, which would damage the restored file.
 
-If it stops after `mv auth.db*`, there is no `auth.db`, and Roll would start with an empty one: first move the files back from the `auth-before-restore-` folder. The same version of Roll starts and upgrades `auth.db` again. To go back to an earlier version, see [Rollback](#rollback).
+If it stops and `auth.db` is missing, Roll would start with an empty one: first move the files back from the `auth-before-restore-` folder. The same version of Roll starts and upgrades `auth.db` again. To go back to an earlier version, see [Rollback](#rollback).
 
 ## Logs and health
 
