@@ -8,9 +8,7 @@ Pillow's own thumbnail, which scales with another filter.
 import base64
 import io
 import json
-import os
 import random
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -19,22 +17,13 @@ from pathlib import Path
 
 from PIL import Image, ImageCms
 
+from tests.support import NODE, ROOT
 from tests.tiff_fixtures import area_average, pattern, write_tiff
 
-ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tests" / "js" / "decode_tiff.mjs"
-NODE = shutil.which("node")
 
 
-def node_available():
-    if NODE:
-        return True
-    if os.environ.get("CI"):
-        raise RuntimeError("CI must have Node for the browser TIFF decoder tests")
-    return False
-
-
-@unittest.skipUnless(node_available(), "Node is not installed")
+@unittest.skipUnless(NODE, "Node is not installed")
 class TiffDecoderTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

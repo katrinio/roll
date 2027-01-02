@@ -11,10 +11,9 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-import tests  # noqa: F401 - a temporary HOME, before Roll reads it
 from roll.app.workspace import accounts, archive_db
+from tests.support import ROOT
 
-ROOT = Path(__file__).parents[1]
 SHELLS = [shell for shell in ("bash", "zsh") if shutil.which(shell)]
 
 

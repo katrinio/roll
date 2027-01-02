@@ -15,11 +15,11 @@ Shared instructions for AI coding agents. `roll` is a small Python CLI (`rl`) an
 
 - `src/roll/app/workspace/` is Core: data, rules, contact sheets. It imports no Typer, Click, prompt-toolkit, FastAPI or Pydantic, and nothing from the web or the CLI. A rule about data lives here once.
 - `src/roll/cli.py` only wires Typer commands. The logic of the CLI is in `app/flows/` (interactive flows), `app/archive/` (archive-wide commands), `app/diagnostics/` and `app/config.py`.
-- The web and the CLI do not import each other; only `rl web` and `rl serve` start the web. `tests/test_borders.py` checks these borders.
+- The web and the CLI do not import each other; only `rl web` and `rl serve` start the web. `tests/unit/test_borders.py` checks these borders.
 - Design a feature for the server web. A CLI version is not required: add a command only for import, export, backup, diagnostics or automation.
 - User-facing CLI strings live in `src/roll/messages/`, not inline.
 - `src/roll/web/` is the web, on the server and local: FastAPI plus vanilla JS in `static/`. No frontend build step, no external assets.
-- Tests are in `tests/`, written with `unittest`.
+- Tests are in `tests/`, in a folder by level: `unit`, `integration`, `ui`, `smoke`. `pytest` runs them; see [docs/development.md](docs/development.md#tests).
 - Architecture, file formats and exact rules: [docs/architecture.md](docs/architecture.md), [docs/reference.md](docs/reference.md).
 
 ## Design first
@@ -33,12 +33,12 @@ Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 | Check | Command | Where |
 |---|---|---|
 | Lint | `ruff check .` | CI, pre-commit |
-| Format | `ruff format .` | pre-commit (not CI) |
-| Tests | `scripts/test.sh` | CI |
+| Format | `ruff format .` | CI, pre-commit |
+| Tests | `pytest` | CI, with the minimum coverage |
 | Hooks | `pre-commit run --all-files` | local |
 
-- During development run the relevant test module, for example `python -m unittest tests.test_web`.
-- Before finishing run lint, format check and the full test suite. CI runs lint and tests on every PR.
+- During development run the relevant test module, for example `pytest -n 0 tests/integration/test_web.py`.
+- Before finishing run lint, format check and the full test suite. CI runs all three on every PR.
 - Report only checks you actually ran. If one cannot run, say so and why.
 - Do not install tools or change CI without asking.
 - The Ponytail plugin is a Claude Code plugin (`ponytail@ponytail`), not a shell command. If it is available, run its review (`/ponytail-review`) on the final diff to find simplifications and extra code. If it is not available, do that review by hand.
@@ -56,6 +56,8 @@ Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 - Test public behavior, not implementation details.
 - Skip trivial, redundant or duplicate tests.
 - Use `subTest` when it makes cases easier to read.
+- Write new tests and shared fixtures in the style of pytest. Do not rewrite a working `unittest.TestCase` only for the syntax.
+- Put a test into the folder of its level; the folder gives it the marker.
 - Add a regression test for every fixed defect. Confirm it fails without the fix.
 - Use real temporary directories and files. Mock only system boundaries such as a folder picker or a failing disk.
 - Never edit a test only to turn CI green. Fix the code or explain why the expectation was wrong.
@@ -92,7 +94,7 @@ mkdir -p "$XDG_CONFIG_HOME" "$tmp/archive"
 
 - A new user-facing action in server mode: decide with the user whether it needs an event. Not every feature does.
 - Never send what a user typed or chose: only counts, fixed words and field names.
-- A new event or property goes into `EVENTS`, the table in `docs/analytics.md` and `tests/test_analytics.py`. Anything missing from `EVENTS` is dropped silently.
+- A new event or property goes into `EVENTS`, the table in `docs/analytics.md` and `tests/integration/test_analytics.py`. Anything missing from `EVENTS` is dropped silently.
 - Send it after the change is saved. A refused action sends nothing.
 - Do not rename an event or change its meaning: old and new data stop being comparable. Add a new one.
 - A new kind of data needs a new consent text, and people who already agreed must be asked again. Ask the user first.

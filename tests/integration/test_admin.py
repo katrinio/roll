@@ -2,7 +2,7 @@ from contextlib import closing
 
 from roll.app.workspace import accounts
 from tests.support import server_settings, sign_in
-from tests.test_auth import ServerAuthCase
+from tests.integration.test_auth import ServerAuthCase
 
 TOKEN = {"Authorization": "Bearer admin-token"}
 

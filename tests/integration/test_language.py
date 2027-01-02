@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from roll.app.workspace import accounts, archive_db, db, rolls
-from tests.test_lifecycle import version_4_archive
+from tests.integration.test_lifecycle import version_4_archive
 
 RL = [sys.executable, "-c", "from roll.cli import app; app()"]
 RUSSIAN = re.compile("[А-Яа-яЁё]")
