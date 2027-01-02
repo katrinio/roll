@@ -132,14 +132,14 @@ What can change the data, and what stops it:
 | `POST /api/*`, `/logout` | catalogs, contact sheets, the consent in `auth.db` | nginx, then the stopped container |
 | `GET /auth/telegram/callback` | users, used invitations, the first catalog | nginx, then the stopped container |
 | Any GET of a signed-in user | an empty catalog if the user has none; the owner's old catalog moves into the owner's folder | the stopped container. Later the check reports it |
-| Admin API, called by cockpit over the network `hub` | approvals, disabling, registration mode, invitations | the stopped container, then leaving the network. nginx does not see it |
+| Admin API, called by cockpit over the network `hub` | approvals, disabling, registration mode, invitations | stopping cockpit until the check has passed. nginx does not see these requests |
 | A request whose browser is gone | it still finishes its write | a stop that waits for it |
 | Start of `rl serve` | upgrades, finishes or removes interrupted contact sheets | expected only in the deployment |
 | `rl`, `sqlite3`, `restore.sh` by hand, another deployment | anything | you. The proof below finds an open file |
 
 Nothing else runs in the background: analytics only sends, and the daily backup only reads.
 
-- [ ] No deployment is running or waiting in **Actions**, and nobody else works on the server.
+- [ ] No deployment of Roll or cockpit is running or waiting in **Actions**, and nobody else works on the server.
 - [ ] Refuse writes in nginx. This also holds after the deployment.
 
   ```bash
@@ -159,6 +159,14 @@ Nothing else runs in the background: analytics only sends, and the daily backup 
   curl -s -o /dev/null -w '%{http_code}\n' https://roll.finpipe.net/health
   ```
 
+- [ ] Stop cockpit. Postbox and Look at Me cannot be managed from it meanwhile. The second command must print nothing.
+
+  ```bash
+  docker stop $(docker ps -q --filter label=com.katrin.logs.app=cockpit)
+  docker ps --filter label=com.katrin.logs.app=cockpit --format '{{.Names}}'
+  ```
+
+  Do not disconnect Roll from the network `hub` instead: its port can stop answering, and the site goes down.
 - [ ] Stop Roll. It takes no new requests and finishes the running ones, so the command returns when the last write is done.
 
   ```bash
@@ -200,12 +208,6 @@ Nothing else runs in the background: analytics only sends, and the daily backup 
 ## 3. Deploy and check
 
 - [ ] Merge the release pull request `next` → `main` with a merge commit, and watch **↗️ Release** until it ends with `deployed: OK`.
-- [ ] At once: take Roll off the network of cockpit. The deployment has connected it again.
-
-  ```bash
-  docker network disconnect hub roll
-  ```
-
 - [ ] Nothing was written between the snapshot and the upgrade: the snapshot that `deploy.sh` took holds the same data.
 
   ```bash
@@ -232,10 +234,10 @@ Nothing else runs in the background: analytics only sends, and the daily backup 
 
 ## 4. Open writes
 
-- [ ] Bring back cockpit and the site. The answer must no longer be 503. Leave out the first line if Roll was not taken off the network in step 3, or was started again since.
+- [ ] Bring back cockpit and the site. The answer must no longer be 503.
 
   ```bash
-  docker network connect --alias roll hub roll
+  docker start $(docker ps -aq --filter label=com.katrin.logs.app=cockpit)
   sudo cp /root/roll.nginx.before "$site" && sudo rm /etc/nginx/snippets/roll-read-only.conf
   sudo nginx -t && sudo systemctl reload nginx
   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://roll.finpipe.net/api/stock
@@ -265,7 +267,7 @@ docker image inspect --format '{{.Id}}' "roll:$old" &&
 ```
 
 - [ ] It prints `5` for every catalog. The upgraded data is in `/srv/data/roll.before-restore-<time>`: keep it until the cause is known.
-- [ ] Open writes, [step 4](#4-open-writes), without the EI. `restore.sh` has connected cockpit already.
+- [ ] Open writes, [step 4](#4-open-writes), without the EI.
 - [ ] Release nothing until the fix is in `main`: every release deploys the new schema again.
 
 One user's catalog can also go back to its own copy, `.roll/backups/roll-<time>-v5.db`, but only together with v0.31.0 for everyone.
