@@ -256,6 +256,4 @@ For the shared task of The Hub. Checked on 31 December 2026, nothing was changed
 Found on the way, worth separate issues:
 
 - Docker builds are not repeatable: the image takes the newest versions that fit the ranges, a rollback too.
-- `poetry.lock` is used by nothing.
-- The Homebrew formula installs 0.8.1.
 - Copies in `.roll/backups` are never cleaned up.
