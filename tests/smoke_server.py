@@ -44,8 +44,7 @@ def main(port: int) -> None:
         settings = server_settings(public_url=url)
         prepare(data, settings)
         with httpx.Client() as client:
-            sign_in(data, client, settings, sub="smoke-test")
-            session = client.cookies[auth.SESSION]
+            user = sign_in(data, client, settings, sub="smoke-test")
         app = create_app(data, port, settings)
 
         # The test account has no Telegram, so this address, and only here, signs it in.
@@ -54,7 +53,10 @@ def main(port: int) -> None:
             if request.url.path != "/start":
                 return await call_next(request)
             answer = auth.RedirectResponse("/", 303)
-            answer.set_cookie(auth.SESSION, session, httponly=True, samesite="lax")
+            session = auth.start_session(data, user.id)  # works again after a sign-out
+            answer.set_cookie(
+                settings.session_cookie, session, httponly=True, samesite="lax"
+            )
             return answer
 
         logs.setup()

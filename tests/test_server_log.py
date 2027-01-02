@@ -14,6 +14,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from hub_kit.auth import sessions
 from PIL import Image
 
 from roll.app.workspace import accounts, db, server_catalog
@@ -32,7 +33,6 @@ with patch.object(server.accounts, "connect", side_effect=errors):
     from roll.cli import app; app()
 """
 SECRETS = {
-    "ROLL_SECRET": "test-secret-" * 4,
     "ROLL_TELEGRAM_CLIENT_ID": "123",
     "ROLL_TELEGRAM_CLIENT_SECRET": "client-secret",
     "ROLL_ADMIN_TOKEN": "admin-token-value",
@@ -170,9 +170,8 @@ class ServerLogTests(unittest.TestCase):
                 daily_limit=3,
                 owner=True,
             )
-        settings = server_settings(secret=SECRETS["ROLL_SECRET"])
-        session = auth.session_token(settings, user.id)
-        cookie = f"{auth.SESSION}={session}"
+        session = auth.start_session(self.data, user.id)
+        cookie = f"{server_settings().session_cookie}={session}"
         image = io.BytesIO()
         Image.new("RGB", (60, 40), "red").save(image, "JPEG")
         sheet = {"image": base64.b64encode(image.getvalue()).decode()}
@@ -207,7 +206,12 @@ class ServerLogTests(unittest.TestCase):
         sheets.rename(sheets.with_name("moved"))
         sheets.touch()
         self.assertEqual(post(f"rolls/{roll_id}/sheet", **sheet)[0], 400)
+        answer = self.request("POST", "/logout", {}, Cookie=cookie)
+        self.assertEqual((answer[0], post("stock", **film)[0]), (303, 401))
         self.stop()
+
+        (ended,) = self.named("Session ended")
+        self.assertEqual((ended["session_id"], ended["reason"]), (1, "logout"))
 
         (imported,) = self.named("Roll imported")
         (saved,) = self.named("Contact sheet saved")
@@ -217,7 +221,7 @@ class ServerLogTests(unittest.TestCase):
         self.assertIn("/users/<user>/.roll/sheets", failed["stack"])
         text = (self.home / "out").read_text()
         for value in (
-            "PRIVATE", "987654321", "918273645", "2019-08-07", user.id, session, code,
+            "PRIVATE", "987654321", "918273645", "2019-08-07", user.id, session, sessions.digest(session), code,
             sheet["image"][:40], *(v for k, v in SECRETS.items() if k[-2:] != "ID"),
         ):  # fmt: skip
             with self.subTest(value=value[:12]):
@@ -260,7 +264,12 @@ class ServerLogTests(unittest.TestCase):
             (self.data / "auth.db").write_bytes(b"no database" * 99)
 
         for message, detail, env, prepare in (
-            ("Server cannot start", "32 characters", {"ROLL_SECRET": "PRIVATE"}, None),
+            (
+                "Server cannot start",
+                "Set ROLL_TELEGRAM_CLIENT_ID",
+                {"ROLL_TELEGRAM_CLIENT_ID": ""},
+                None,
+            ),
             (
                 "Server cannot start",
                 "ROLL_OWNER_TELEGRAM_ID takes a number.",
