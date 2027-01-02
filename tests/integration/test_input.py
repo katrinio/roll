@@ -1,46 +1,45 @@
 """A field that the API does not know is refused, on every route of both modes."""
 
 import re
-import unittest
 
+import pytest
 from fastapi.routing import APIRoute
 
 from tests.integration.test_server import ServerCase
 from tests.integration.test_web import WebCase
+from tests.support import running
 
 
-class LocalInputTests(WebCase):
-    only_here = "/api/preview"
-
-    def test_an_unknown_field_is_refused(self):
-        paths = [
-            route.path
-            for route in self.client.app.routes
-            if isinstance(route, APIRoute) and route.body_field
-        ]
-        self.assertIn(self.only_here, paths)
-        for path in paths:
-            # The event tells which model of /api/usage is meant.
-            event = {"event": "settings_menu_opened"} if path == "/api/usage" else {}
-            address = re.sub(r"{\w+}", "1", path).removeprefix("/api/")
-            with self.subTest(path):
-                self.check(self.post(address, **event, misspelled=1))
-
-    def check(self, answer):
-        self.assertEqual(answer.status_code, 422)
-        # The required fields are missing too, so the status alone says nothing.
-        refused = [e for e in answer.json()["detail"] if e["type"] == "extra_forbidden"]
-        self.assertEqual([error["loc"][-1] for error in refused], ["misspelled"])
+@pytest.fixture(params=[WebCase, ServerCase], ids=["rl web", "rl serve"])
+def site(request):
+    with running(request.param()) as case:
+        yield case
 
 
-class ServerInputTests(ServerCase):
-    only_here = "/api/usage"
-    test_an_unknown_field_is_refused = LocalInputTests.test_an_unknown_field_is_refused
-    check = LocalInputTests.check
-
-    def test_an_unknown_field_inside_another_is_refused(self):
-        self.check(self.post("rolls/1/sheet", image="", seen=dict(misspelled=1)))
+def refused(answer):
+    """The unknown fields of a 422. Required ones are missing too, so the status alone says nothing."""
+    assert answer.status_code == 422
+    errors = answer.json()["detail"]
+    return [e["loc"][-1] for e in errors if e["type"] == "extra_forbidden"]
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_an_unknown_field_is_refused(site, subtests):
+    paths = [
+        route.path
+        for route in site.client.app.routes
+        if isinstance(route, APIRoute) and route.body_field
+    ]
+    assert "/api/rolls" in paths
+    for path in paths:
+        # The event tells which model of /api/usage is meant.
+        event = {"event": "settings_menu_opened"} if path == "/api/usage" else {}
+        address = re.sub(r"{\w+}", "1", path).removeprefix("/api/")
+        with subtests.test(path):
+            answer = site.post(address, **event, misspelled=1)
+            assert refused(answer) == ["misspelled"]
+
+
+@pytest.mark.parametrize("site", [ServerCase], indirect=True)
+def test_an_unknown_field_inside_another_is_refused(site):
+    answer = site.post("rolls/1/sheet", image="", seen=dict(misspelled=1))
+    assert refused(answer) == ["misspelled"]

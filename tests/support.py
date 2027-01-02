@@ -1,6 +1,7 @@
 import shutil
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image
@@ -9,6 +10,17 @@ from roll.app.workspace import db
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
+
+
+@contextmanager
+def running(case: unittest.TestCase):
+    """The set-up of a TestCase, for a fixture of tests written as functions."""
+    try:
+        case.setUp()
+        yield case
+        case.tearDown()
+    finally:
+        assert case.doCleanups(), "a cleanup of the case failed"
 
 
 class ArchiveCase(unittest.TestCase):
