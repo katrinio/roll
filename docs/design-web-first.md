@@ -236,7 +236,7 @@ Stages 1–5 are separate pull requests of [#107](https://github.com/katrinio/ro
 
 ## Compatibility, releases and way back
 
-- **Same as before:** archives, UUIDs, links, exports, commands. **Visible changes:** `rl web` is always English (step 2), unknown API fields are refused (step 5).
+- **Same as before:** archives, UUIDs, links, exports, commands. **Visible changes:** `rl web` is always English (step 2), unknown API fields are refused, and a config that cannot be read stops the command and is left as it is (step 5).
 - **Way back:** deploy the previous tag. No step changes data, so no snapshot has to be restored.
 - **Releases:** `refactor`, `test`, `docs` and `ci` commits publish nothing. Step 1 therefore reaches production together with the next `fix` or `feat`, and is checked again before that release. A release from `main` is deployed at once.
 - **Before each release:** the full tests, and a decision GO or HOLD by the state of production, the results of the checks and the risk of the change. There is no fixed pause between releases. For steps 1–3 also export, import, backup and restore on a copy of a real archive.
