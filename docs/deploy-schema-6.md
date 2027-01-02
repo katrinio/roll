@@ -139,6 +139,7 @@ What can change the data, and what stops it:
 
 Nothing else runs in the background: analytics only sends, and the daily backup only reads.
 
+- [ ] The planned maintenance of the server is over, and the check that every service came back has passed.
 - [ ] No deployment of Roll or cockpit is running or waiting in **Actions**, and nobody else works on the server.
 - [ ] Refuse writes in nginx. This also holds after the deployment.
 
