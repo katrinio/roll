@@ -168,7 +168,7 @@ def install(app: FastAPI, data: Path, settings: Settings, page: str, analytics) 
     """Login routes. page is login.html with {{message}} in place of the message."""
 
     def forget_old_cookie(response) -> None:
-        """The signed cookie of Roll up to 0.28 is never read. Over HTTP it has the name of the new one."""
+        """The signed cookie of Roll up to 0.32 is never read. Over HTTP it has the name of the new one."""
         if settings.secure:
             response.delete_cookie(SESSION)
 

@@ -50,7 +50,7 @@ Design and reasons: [design-multi-user.md](design-multi-user.md).
 
 `rl serve` refuses to start without the Telegram client. Set the owner too: without one, nobody can sign in while the mode is `invite`.
 
-Roll does not read `ROLL_SECRET` any more. Versions up to 0.28 sign their session cookies with it, so it stays in Infisical while a [rollback](#rollback) to them is possible.
+Roll does not read `ROLL_SECRET` any more. Versions up to 0.32 sign their session cookies with it, so it stays in Infisical while a [rollback](#rollback) to them is possible.
 
 ### Size limits
 
@@ -189,18 +189,20 @@ This checks out and starts the earlier version. Its image is usually still cache
 
 A version with an older schema cannot open an upgraded database. Rolling back across a migration fails its healthcheck, and the script starts the current version again, so the site stays up. Going back to the older schema means restoring the snapshot taken before the upgrade by hand; changes made since then are lost.
 
-Version 3 of `auth.db` only adds the table of sessions, so going back to 0.28 needs no snapshot and loses nothing but the sessions: everyone signs in again. Version 0.28 accepts every cookie signed with `ROLL_SECRET`, also those of users who have signed out. So **replace `ROLL_SECRET` in Infisical first** (`openssl rand -hex 32`). Then:
+Version 3 of `auth.db` only adds the table of sessions, so going back to 0.32.0 needs no snapshot and loses nothing but the sessions: everyone signs in again. The catalogs keep schema 6, which 0.32.0 reads, and everything written since. Version 0.32.0 accepts every cookie signed with `ROLL_SECRET`, also those of users who have signed out. So **replace `ROLL_SECRET` in Infisical first** (`openssl rand -hex 32`). Then:
 
 ```sh
-docker compose stop roll
-scripts/backup.sh
-sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
-  DROP TABLE sessions;
-  PRAGMA user_version = 2; COMMIT;"
-scripts/deploy.sh v0.28.0
+docker compose stop roll &&
+  scripts/backup.sh &&
+  sqlite3 -bail /srv/data/roll/auth.db "BEGIN IMMEDIATE;
+    DROP TABLE sessions;
+    PRAGMA user_version = 2; COMMIT;" &&
+  scripts/deploy.sh v0.32.0
 ```
 
-An automatic rollback of `scripts/deploy.sh` to 0.28 uses the key too, so replace it right before the release that brings version 3, and again before every further attempt.
+If it stops before the deployment, nothing was changed: `docker compose start roll` starts the version that ran. Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
+
+An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. So replace the key right before the release that brings version 3, and again before every further attempt.
 
 Version 2 only adds the three columns of [analytics](analytics.md), so the step from 2 back to 1 needs no snapshot and loses nothing but the consents (SQLite 3.35 or newer). From version 3 run the block above first: with the table of sessions left behind, the next upgrade fails.
 
@@ -220,7 +222,7 @@ Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the 
 
 `scripts/backup.sh` copies `auth.db` and then every catalog with the SQLite backup API, checks each copy, and hard-links each catalog's sheets next to it: `auth.db`, `users/<user id>/roll.db` and `users/<user id>/sheets/`. A catalog not yet moved to its owner keeps the earlier layout, `roll.db` and `sheets/` at the top, which the `restore.sh` of earlier versions reads. Taking a database before its sheets means every roll in the copy finds its sheet. It runs before every deployment and daily from the timer, and keeps snapshots, which only their owner can read, for 30 days (`ROLL_BACKUP_DAYS`). Snapshots on the same disk do not survive its loss. Until the off-site backup in `the-hub-infra` exists, copy them from your computer now and then: `rsync -a the-hub:/srv/backups/roll/ ~/roll-backups/`.
 
-To restore, first deploy the version that made the snapshot, or a newer one. This matters for snapshots with sessions: the `restore.sh` of 0.28 and earlier does not end them, and a session that was ended would work again after the next update.
+To restore, first deploy the version that made the snapshot, or a newer one. This matters for snapshots with sessions: the `restore.sh` of 0.32 and earlier does not end them, and a session that was ended would work again after the next update.
 
 ```sh
 cd /home/katrin/projects/roll
