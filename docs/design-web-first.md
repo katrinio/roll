@@ -1,6 +1,6 @@
 # Web-first architecture design
 
-Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3 are implemented; steps 4–6 are not started. Audited version: 0.24.0.
+Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3 are implemented; the checkboxes of [steps](#steps) 4–6 show what is done. Audited version: 0.24.0.
 
 The server web is the product. Core holds the rules, the CLI is a helper. This document records the audit, the decisions, the steps and what they depend on.
 
@@ -231,7 +231,7 @@ After step 3 and #37 the owner compares steps 4–6 with the product issues. #35
 
 ### 6. CLI docs
 
-- [ ] `docs/reference.md` shows the status of every command, as in the table above.
+- [x] [docs/reference.md](reference.md#commands) shows the status of every command, as in the table above.
 
 ## Compatibility, releases and way back
 
