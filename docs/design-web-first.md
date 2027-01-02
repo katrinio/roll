@@ -1,6 +1,6 @@
 # Web-first architecture design
 
-Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3 are implemented; the checkboxes of [steps](#steps) 4–6 show what is done. Audited version: 0.24.0.
+Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3, 5 and 6 are implemented; step 4 continues in [#107](https://github.com/katrinio/roll/issues/107). Audited version: 0.24.0.
 
 The server web is the product. Core holds the rules, the CLI is a helper. This document records the audit, the decisions, the steps and what they depend on.
 
@@ -140,7 +140,7 @@ The statements of the real migration 4 → 5, run through Alembic 1.20.1 with SQ
 
 ## Types: mypy
 
-mypy 2.5.0 checks the whole package in about 3 seconds.
+The adoption is tracked in [#107](https://github.com/katrinio/roll/issues/107): current numbers, the pull requests and what CI requires after each. The audit of 0.24.0 found, with mypy 2.5.0:
 
 | Level | Findings |
 |---|---|
@@ -216,12 +216,13 @@ Each step is one pull request that can be released and reverted alone. None chan
 
 ### Review of priorities
 
-After step 3 and #37 the owner compares steps 4–6 with the product issues. #35 may stay open or be split.
+After step 3 and #37 the owner compares steps 4–6 with the product issues. Decided on 2 January 2027: steps 5 and 6 finish #35, step 4 has its own issue, [#107](https://github.com/katrinio/roll/issues/107).
 
 ### 4. Types
 
-- [ ] Stage 1 passes, and CI fails on a new type error. mypy is a dev dependency.
-- [ ] Stages 2–5 follow as separate pull requests, in the order of [Types](#types-mypy).
+- [x] The audit, the decision and the plan are agreed: [Types](#types-mypy).
+
+Stages 1–5 are separate pull requests of [#107](https://github.com/katrinio/roll/issues/107). They do not hold #35 open.
 
 ### 5. Input
 
