@@ -1,6 +1,7 @@
-"""Accounts of rl serve in <data>/auth.db: users, invitations and the registration mode."""
+"""Accounts of rl serve in <data>/auth.db: users, sessions, invitations and the registration mode."""
 
 import hashlib
+import logging
 import os
 import secrets
 import sqlite3
@@ -13,6 +14,7 @@ from pathlib import Path
 from roll.app.workspace import archive_db, db
 from roll.app.workspace.db import transaction
 
+log = logging.getLogger(__name__)
 DB_NAME = "auth.db"
 SCHEMA = "accounts_schema"
 LATEST = db.migrations(SCHEMA)[-1][0]
@@ -40,6 +42,14 @@ class User:
     @property
     def active(self) -> bool:
         return self.approved_at is not None and self.disabled_at is None
+
+
+@dataclass(frozen=True)
+class Session:
+    id: int  # for logs; SQLite may give the number of a deleted session to a new one
+    user_id: str
+    created_at: datetime
+    last_seen_at: datetime
 
 
 class RegistrationRefused(Exception):
@@ -227,11 +237,83 @@ def approve(conn: sqlite3.Connection, user_id: str) -> User:
 
 
 def disable(conn: sqlite3.Connection, user_id: str) -> User:
-    return _set(conn, user_id, "disabled_at = coalesce(disabled_at, ?)", db.now())
+    """Also ends the sessions of the user, so that enabling brings none of them back."""
+    with transaction(conn):
+        user = _set(conn, user_id, "disabled_at = coalesce(disabled_at, ?)", db.now())
+        ended = conn.execute(
+            "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+        ).rowcount
+    if ended:
+        log.info("Sessions ended", extra={"count": ended, "reason": "disabled"})
+    return user
 
 
 def enable(conn: sqlite3.Connection, user_id: str) -> User:
     return _set(conn, user_id, "disabled_at = NULL")
+
+
+# Sessions are found by the digest of their token. The token, its digest and the time limits are
+# rules of Hub Kit, which only the server has: they come from roll.web.auth.
+def start_session(
+    conn: sqlite3.Connection, user_id: str, digest: str, now: datetime, replaces: str
+) -> tuple[int, int | None] | None:
+    """Ids of the new session and of the one it replaces; None if the user is not active.
+
+    One statement checks the user and inserts, so a session never outlives a disable."""
+    moment = _iso(now)
+    with transaction(conn):
+        made = conn.execute(
+            "INSERT INTO sessions (digest, user_id, created_at, last_seen_at) "
+            "SELECT ?, id, ?, ? FROM users "
+            "WHERE id = ? AND approved_at IS NOT NULL AND disabled_at IS NULL "
+            "RETURNING id",
+            (digest, moment, moment, user_id),
+        ).fetchall()
+        if not made:
+            return None
+        return made[0][0], _end_session(conn, replaces)
+
+
+def session(conn: sqlite3.Connection, digest: str) -> Session | None:
+    row = conn.execute(
+        "SELECT id, user_id, created_at, last_seen_at FROM sessions WHERE digest = ?",
+        (digest,),
+    ).fetchone()
+    if row is None:
+        return None
+    return Session(*row[:2], *map(datetime.fromisoformat, row[2:]))
+
+
+def touch_session(conn: sqlite3.Connection, digest: str, now: datetime) -> None:
+    """Only an update: a session that has just ended does not come back."""
+    with transaction(conn):
+        conn.execute(
+            "UPDATE sessions SET last_seen_at = ? WHERE digest = ?", (_iso(now), digest)
+        )
+
+
+def _end_session(conn: sqlite3.Connection, digest: str) -> int | None:
+    ended = conn.execute(
+        "DELETE FROM sessions WHERE digest = ? RETURNING id", (digest,)
+    ).fetchall()
+    return ended[0][0] if ended else None
+
+
+def end_session(conn: sqlite3.Connection, digest: str) -> int | None:
+    """The id of the ended session; None if there was none."""
+    with transaction(conn):
+        return _end_session(conn, digest)
+
+
+def delete_old_sessions(
+    conn: sqlite3.Connection, created: datetime, seen: datetime
+) -> None:
+    """Delete sessions made at or before created, or last used at or before seen."""
+    with transaction(conn):
+        conn.execute(
+            "DELETE FROM sessions WHERE created_at <= ? OR last_seen_at <= ?",
+            (_iso(created), _iso(seen)),
+        )
 
 
 def set_analytics_consent(

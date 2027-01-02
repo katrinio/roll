@@ -18,7 +18,7 @@ Status: agreed. Steps 1–3 are implemented; the removal of Basic auth follows t
 
 ```
 <data>/
-├── auth.db                       users, invitations, settings
+├── auth.db                       users, sessions, invitations, settings
 ├── backups/                      auth.db before each upgrade
 ├── .roll/                        the single catalog of earlier versions, until the owner adopts it
 └── users/<user uuid>/.roll/      roll.db and sheets/: an ordinary server catalog
@@ -64,8 +64,8 @@ The mode, the code, the new user and the limit count are handled in one `BEGIN I
 
 ## Session and requests
 
-- Cookie `roll_session`: a signed token with the user id. It lives 365 days, as in postbox. It is HttpOnly, Secure and SameSite=Lax.
-- Every request loads the user and checks that they are active, so a disable works at once without a sessions table.
+- Cookie `__Host-roll_session`: a random token; `sessions` holds its SHA-256. It is HttpOnly, Secure and SameSite=Lax. A session ends after 14 days without a request and 30 days after the sign-in. The rules and their reasons are in the [design of sessions](https://github.com/katrinio/hub-kit/blob/main/docs/design-sessions.md) in hub-kit.
+- Every request loads the session and its user and checks that the user is active. A disable also deletes the sessions, so enabling the user brings none back.
 - `ensure_archive(user)` runs at login, on requests and at startup. For the owner, while `<data>/.roll` exists and their folder does not, it renames the legacy catalog into `users/<id>/.roll`. Otherwise it creates an empty archive with `archive_db.create_archive`. A failed rename is retried; it is never covered by a new empty archive.
 - Telegram's redirect and an invite link opened from a messenger arrive as cross-site navigations. In server mode the middleware allows GET navigations to `/`, `/login`, `/invite/<code>` and the callback. API routes keep the same-origin, `Origin` and `X-Roll` checks.
 - `/health` needs no session and does not depend on `<data>/.roll`.
@@ -99,7 +99,7 @@ The same contract in every project that cockpit manages. `Authorization: Bearer 
 | SQLite, not PostgreSQL | The archive stays local-first and self-contained | Two storage dialects or a server-only CLI |
 | The existing schema runner | Already versioned, backed up and race-safe | Alembic and SQLAlchemy |
 | OIDC redirect | No external script; the CSP stays | Telegram Login Widget |
-| Check the user on every request | Instant disable without a sessions table | A long token alone |
+| A table of sessions, and a check of the user on every request | A sign-out and a disable work at once and for good ([#64](https://github.com/katrinio/roll/issues/64)) | A signed token for 365 days, as it was at first: the server could not end it |
 | Users live in each project; cockpit calls an admin API | A project works when cockpit is down; one source of truth per project | A central login service |
 | Copy the OIDC code from postbox | The stacks differ (async ORM vs `sqlite3`) | A shared library before a third project needs it |
 
