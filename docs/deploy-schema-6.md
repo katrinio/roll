@@ -104,20 +104,21 @@ Any day before the release, after the change is in `next`. Users notice nothing.
 
   ```bash
   git fetch --quiet origin && sha="$(git rev-parse origin/next)"
-  git archive "$sha" | docker build --quiet -t roll:rehearsal -
-  copy="$(mktemp -d /srv/backups/roll/.rehearsal.XXXXXX)"
+  copy="$(mktemp -d /srv/backups/.roll-rehearsal.XXXXXX)" # not in /srv/backups/roll: that whole folder goes to the off-site storage
+  image="roll-rehearsal:${copy##*.}" # its own name, so that two rehearsals cannot meet
+  git archive "$sha" | docker build --quiet -t "$image" -
   cp "$snap/auth.db" "$copy/"
   for user in "$snap"/users/*/; do
     mkdir -p "$copy/users/$(basename "$user")/.roll/sheets"
     cp "$user/roll.db" "$copy/users/$(basename "$user")/.roll/"
     cp -R "$user/sheets/." "$copy/users/$(basename "$user")/.roll/sheets/"
   done
-  time docker run --rm --network none --user "$(id -u):$(id -g)" -v "$copy:/data" roll:rehearsal \
+  time docker run --rm --network none --user "$(id -u):$(id -g)" -v "$copy:/data" "$image" \
     python -c 'from pathlib import Path; from roll.app.workspace import db; [db.connect(path.parents[1]).close() for path in Path("/data/users").glob("*/.roll/roll.db")]'
   check "$snap" "$(ROLL_DATA="$copy" ROLL_BACKUPS="$copy/after" scripts/backup.sh)"
   ```
 
-- [ ] `CHECK PASSED`. Then delete the copy, it holds data of users: `rm -rf "$copy"; docker image rm roll:rehearsal`.
+- [ ] `CHECK PASSED`. Then delete the copy, it holds data of users: `rm -rf "${copy:?}"; docker image rm "${image:?}"`.
 
 **Stop here** if anything says `BAD`. Production was not touched.
 
@@ -143,13 +144,21 @@ Nothing else runs in the background: analytics only sends, and the daily backup 
 - [ ] Refuse writes in nginx. This also holds after the deployment.
 
   ```bash
-  site=/etc/nginx/sites-available/roll.finpipe.net.conf
-  sudo cp "$site" /root/roll.nginx.before
-  printf '%s\n' 'if ($request_method !~ ^(GET|HEAD)$) { return 503; }' 'if ($uri ~ ^/(auth|invite)/) { return 503; }' |
-    sudo tee /etc/nginx/snippets/roll-read-only.conf >/dev/null
-  sudo sed -i '/server_name roll.finpipe.net;/a include snippets/roll-read-only.conf;' "$site"
-  sudo nginx -t && sudo systemctl reload nginx
+  site=/etc/nginx/sites-available/roll.finpipe.net   # without .conf, unlike the file in the-hub-infra
+  if [[ ! -f "$site" ]] || ! grep -q 'server_name roll.finpipe.net;' "$site"; then
+    echo "STOP: $site is not the site of Roll. Nothing was changed."
+  elif grep -q roll-read-only "$site"; then # a second copy would replace the open version, and step 4 would not open writes
+    echo "STOP: writes are closed already. Nothing was changed."
+  else
+    sudo cp "$site" /root/roll.nginx.before &&
+    printf '%s\n' 'if ($request_method !~ ^(GET|HEAD)$) { return 503; }' 'if ($uri ~ ^/(auth|invite)/) { return 503; }' |
+      sudo tee /etc/nginx/snippets/roll-read-only.conf >/dev/null &&
+    sudo sed -i '/server_name roll.finpipe.net;/a include snippets/roll-read-only.conf;' "$site" &&
+    sudo nginx -t && sudo systemctl reload nginx
+  fi
   ```
+
+  After `STOP` or an error, do not go on until you know why.
 
 - [ ] Prove it. The answers must be `503`, `503` and `200`.
 
