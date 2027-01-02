@@ -237,6 +237,96 @@ class LifecycleWebTests(WebCase):
         stock.add(self.conn, "Color 92", 2)
         return stock.add(self.conn, "Color 92", 1, "Expired 2022")
 
+    def test_edit_stock_film_only_or_everywhere(self):
+        item = self.color()
+        roll = rolls.create(
+            self.conn,
+            camera="F3",
+            film=item.film,
+            loaded_at="2025-06-02",
+            status="archived",
+        )
+        data = dict(
+            film="Color",
+            film_iso=100,
+            film_format="35mm",
+            previous=item.film,
+            stock_id=item.id,
+            expected=1,
+        )
+        self.assertEqual(
+            self.post("films/edit", **data, everywhere=[1, 1]).status_code, 409
+        )
+        self.assertEqual(self.post("films/edit", **data).status_code, 200)
+        self.assertEqual(rolls.get(self.conn, roll.id).film, item.film)
+        self.assertEqual(
+            [(i.film, i.quantity) for i in stock.items(self.conn)],
+            [("Color · ISO 100 · 35mm", 1), ("Color 92", 2)],
+        )
+        self.assertEqual(
+            self.post("films/edit", **data, everywhere=[1, 1]).status_code, 409
+        )
+        # The corrected film is saved by now: joining it is confirmed by its label.
+        data |= dict(stock_id=None, roll_id=roll.id, expected=None, everywhere=[1, 1])
+        self.assertEqual(self.post("films/edit", **data).status_code, 409)
+        self.assertEqual(rolls.get(self.conn, roll.id).film, item.film)
+        data["merge"] = "Color · ISO 100 · 35mm"
+        self.assertEqual(self.post("films/edit", **data).status_code, 200)
+        self.assertEqual(rolls.get(self.conn, roll.id).film, "Color · ISO 100 · 35mm")
+        self.assertEqual(sum(i.quantity for i in stock.items(self.conn)), 3)
+        self.assertEqual(
+            {i.film for i in stock.items(self.conn)}, {"Color · ISO 100 · 35mm"}
+        )
+
+    def test_correcting_a_legacy_name_preserves_missing_details_and_the_failure_reason(
+        self,
+    ):
+        item = stock.add(self.conn, "Gld", 2, failed=True, failed_comment="Dropped")
+        data = dict(
+            stock_id=item.id, previous=item.film, expected=2, quantity=3, comment="Box"
+        )
+        self.assertEqual(
+            self.post("films/edit", **data, film="Gold", film_iso=-1).status_code, 400
+        )
+        self.assertEqual(stock.get(self.conn, item.id), item)
+        self.assertEqual(self.post("films/edit", **data, film="Gold").status_code, 200)
+        (changed,) = stock.items(self.conn)
+        self.assertEqual(
+            (changed.film, changed.quantity, changed.comment, changed.failed_comment),
+            ("Gold", 3, "Box", "Dropped"),
+        )
+
+    def test_delete_one_or_all_checks_the_quantity(self):
+        item = stock.add(self.conn, "Gold", 3, failed=True, failed_comment="Dropped")
+        path = f"stock/{item.id}/delete"
+        self.assertEqual(self.post(path, expected=3, quantity=1).status_code, 200)
+        self.assertEqual(self.post(path, expected=3, quantity=3).status_code, 409)
+        self.assertEqual(stock.get(self.conn, item.id).quantity, 2)
+        self.assertEqual(self.post(path, expected=2, quantity=2).status_code, 200)
+        self.assertEqual(self.shelf(), [])
+
+    def test_delete_roll_keeps_local_scans_and_sheet(self):
+        folder = self.root / "2025/trip"
+        scan(folder / "1.jpg")
+        scan(folder / "contact-sheet.jpg")
+        roll = rolls.create(
+            self.conn,
+            film="Gold",
+            camera="F3",
+            loaded_at="2025-06-02",
+            scans_dir="2025/trip",
+        )
+        path = f"rolls/{roll.id}/delete"
+        seen = self.listed()[0]
+        rolls.update(self.conn, roll.id, comment="Changed")
+        self.assertEqual(self.post(path, revision=seen["revision"]).status_code, 409)
+        self.assertEqual(
+            self.post(path, revision=self.listed()[0]["revision"]).status_code, 200
+        )
+        self.assertEqual(self.listed(), [])
+        self.assertTrue((folder / "1.jpg").is_file())
+        self.assertTrue((folder / "contact-sheet.jpg").is_file())
+
     def test_stale_load_takes_nothing_and_shows_the_shelf(self):
         item = stock.add(self.conn, "Color 92", 1)
         rolls.load_from_stock(self.conn, item.id, camera="LC-A", loaded_at="2025-06-01")

@@ -50,8 +50,14 @@ async function run(button, action) {
     await action();
   } catch (error) {
     if (error.name === 'AbortError') return; // a newer selection took over
-    notify(error.message);
-    window.scrollTo(0, 0);
+    const errorBox = button.closest('dialog[open]')?.querySelector('.error');
+    if (errorBox) {
+      errorBox.textContent = error.message;
+      errorBox.scrollIntoView({ block: 'nearest' });
+    } else {
+      notify(error.message);
+      window.scrollTo(0, 0);
+    }
   } finally {
     button.disabled = false;
     button.textContent = label;
@@ -161,7 +167,20 @@ async function loadShelf(data) {
 
 // A film typed in a form is a saved one, chosen by its label, or a new one that needs ISO and format.
 const fold = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
-const savedFilm = (value) => shelf.films.some((film) => fold(film.label) === fold(value));
+// A typed hyphen finds the dash of an ISO range, as in films.fold.
+const foldFilm = (label) => fold(label).replace(/( · iso \d+) ?[-–] ?(?=\d+( · |$))/, '$1–');
+const savedFilm = (value) => shelf.films.find((film) => foldFilm(film.label) === foldFilm(value));
+// An ISO as films.parse_iso reads it and labels show it: 200 or 100–400. Empty when it is not valid.
+function isoText(value) {
+  const found = /^\s*(\d{1,9})\s*(?:[-–]\s*(\d{1,9})\s*)?$/.exec(value);
+  const low = Number(found?.[1]),
+    high = Number(found?.[2] ?? low);
+  if (!found || !low || low > high) return '';
+  return low === high ? String(low) : `${low}–${high}`;
+}
+const typedLabel = (film, iso, format) => [film.value.trim(), isoText(iso.value) && 'ISO ' + isoText(iso.value), format.value].filter(Boolean).join(' · ');
+const exposureField = (value) =>
+  `<label>Exposure index (EI)<input name="exposure_index" type="number" min="1" max="999999999" step="1" inputmode="numeric" placeholder="e.g. 200 (optional)" value="${value ?? ''}"></label>`;
 function syncFilm(form) {
   const value = form.elements.film.value,
     fresh = !!value.trim() && !savedFilm(value),
@@ -174,12 +193,13 @@ function syncFilm(form) {
 }
 document.addEventListener('input', (e) => {
   if (e.target.name === 'film' && e.target.form?.elements.film_format) syncFilm(e.target.form);
+  if (e.target.name === 'film_iso')
+    e.target.setCustomValidity(!e.target.value.trim() || isoText(e.target.value) ? '' : 'Enter a whole number above zero or a range from low to high, such as 200 or 100–400.');
 });
 // The label a film will have, for contact sheet titles drawn before it is saved.
 function filmLabel(form) {
   const { film, film_iso: iso, film_format: format } = form.elements;
-  if (iso.disabled) return film.value.trim();
-  return [film.value.trim(), iso.value && 'ISO ' + iso.value, format.value].filter(Boolean).join(' · ');
+  return iso.disabled ? savedFilm(film.value)?.label || film.value.trim() : typedLabel(film, iso, format);
 }
 
 function nextStep(roll) {
@@ -202,31 +222,55 @@ const rollCard = (roll, step) => `<li${isArchived(roll) ? '' : ' class="pending"
       ${step ? `<p class="step">${step}</p>` : ''}</a></li>`;
 
 // The rolls by status, all but the archived ones. Then the films shot, from the rolls.
+function fridgeRoll(roll) {
+  const li = document.createElement('li');
+  const camera = [roll.camera, ...roll.lenses.map(lensText)].filter(Boolean).map(esc).join(' · ');
+  const failed = roll.status === 'failed';
+  const processing = roll.status === 'processing';
+  const step = failed
+    ? [roll.failed_from ? 'Was ' + statusTitle(roll.failed_from) : 'Previous stage unknown', esc(roll.failed_comment)].filter(Boolean).join(' · ')
+    : roll.sheet ? (processing ? 'Review contact sheet' : 'Contact sheet available')
+    : processing ? (remote || !roll.scans ? nextStep(roll) : 'Ready to build a contact sheet') : '';
+  const action = processing && !roll.sheet && (remote || !roll.scans) ? '/attach' : '';
+  li.innerHTML = `<div class="card">
+    <div class="card-head"><h2><a class="card-link" href="#${roll.id}${action}">${esc(roll.name)}</a></h2></div>
+    <p class="technical">${[loadedOn(roll), camera].filter(Boolean).join(' · ')}</p>
+    <p class="technical">${esc(roll.film)}</p>
+    <div class="card-actions">
+      ${step ? `<p class="step">${step}</p>` : ''}
+      <button data-act="edit" aria-label="Edit ${esc(roll.name)}">Edit</button>
+    </div></div>`;
+  li.querySelector('[data-act="edit"]').onclick = () => editCard(roll);
+  return li;
+}
+
 function renderRolls() {
   const loaded = rolls.filter((r) => r.status === 'loaded');
   $('#loaded-count').textContent = padded(loaded.length);
-  $('#loaded').innerHTML = loaded.length
-    ? loaded.map((roll) => rollCard(roll, roll.sheet ? nextStep(roll) : '')).join('')
-    : '<li class="empty">No film in a camera. Choose Load into camera on a film above.</li>';
+  $('#loaded').replaceChildren(...loaded.map(fridgeRoll));
+  if (!loaded.length) $('#loaded').innerHTML = '<li class="empty">No film in a camera. Choose Load into camera on a film above.</li>';
   const spoiled = shelf.stock.filter((item) => item.failed);
   for (const [status, extra] of [['processing', 0], ['failed', pieces(spoiled)]]) {
     const own = rolls.filter((r) => r.status === status);
     $(`#${status}-section`).hidden = !own.length && !extra;
     $(`#${status}-count`).textContent = padded(own.length + extra);
-    $('#' + status).innerHTML = own.map((roll) => rollCard(roll, nextStep(roll))).join('');
+    $('#' + status).replaceChildren(...own.map(fridgeRoll));
   }
-  $('#failed-stock').replaceChildren(...spoiled.map(failedCard));
+  $('#failed-stock').replaceChildren(...spoiled.map(stockCard));
   renderFilmStats();
 }
 
-// Rolls that are not in a camera, grouped by film. A roll names its film
-// by label, and labels are unique per film (films.key), so the label finds the film's id.
+// Rolls and stock name their film by label, and labels are unique per film (films.key).
+const filmOf = (label) => shelf.films.find((film) => film.label === label) || { id: label, name: label, label };
+const filmFacts = (film) =>
+  `<p class="technical">${film.iso ? 'ISO ' + film.iso : 'ISO not set'} · ${film.format ? esc(film.format) : 'Format not set'}</p>`;
+
+// Rolls that are not in a camera, grouped by film.
 function filmStats() {
-  const byLabel = new Map(shelf.films.map((film) => [film.label, film]));
   const groups = new Map();
   for (const roll of rolls) {
     if (roll.status === 'loaded') continue;
-    const film = byLabel.get(roll.film) || { id: roll.film, name: roll.film, label: roll.film };
+    const film = filmOf(roll.film);
     const group = groups.get(film.id) || { film, rolls: [] };
     group.rolls.push(roll);
     groups.set(film.id, group);
@@ -248,14 +292,12 @@ function renderFilmStats() {
   $('#film-stats-count').textContent = padded(stats.length);
   list.innerHTML = stats.length
     ? stats
-        .map(({ film, shot, last, archived }) => `<li><div class="card"><div class="card-head"><h2 title="${esc(film.name)}">${esc(film.name)}</h2>
-        <span class="count" aria-label="${plural(shot, 'roll')} shot">${shot}</span></div>
-      <p class="technical">${film.iso ? 'ISO ' + film.iso : 'ISO not set'}<b>/</b>${film.format ? esc(film.format) : 'Format not set'}</p>
-      <p class="step">Last used <time>${esc(last)}</time> · ${
-        archived
-          ? `<a href="#" data-film="${esc(film.label)}">${plural(archived, 'roll')} in the archive</a>`
-          : 'None in the archive yet'
-      }</p></div></li>`)
+        .map(({ film, shot, last, archived }) => `<li><div class="card"><div class="card-head"><h2>${
+          archived ? `<a class="card-link" href="#" data-film="${esc(film.label)}">${esc(film.name)}</a>` : esc(film.name)
+        }</h2></div>
+      ${filmFacts(film)}
+      <p class="step"><span class="count">${shot}</span> ${shot === 1 ? 'roll' : 'rolls'} used · ${archived} archived</p>
+      <p class="step">Last loaded <time>${esc(last)}</time></p></div></li>`)
         .join('')
     : '<li class="empty">No films shot yet. A film counts here once its roll leaves the camera.</li>';
   filterLinks(list, 'film');
@@ -285,7 +327,7 @@ function shelfAction(button, action) {
 async function shelfChanged(error) {
   if (error.saved) return openSaved(error);
   if (error.status !== 409) return;
-  await loadShelf();
+  await reload();
   error.message += ' The fridge is up to date now.';
 }
 
@@ -623,101 +665,203 @@ function renderLenses(lenses) {
   filterLinks(list, 'lenses');
 }
 
+function deletionEffect(roll) {
+  if (!remote) return 'Local scans and contact sheets stay in their folder.';
+  return roll.sheet ? 'The uploaded contact sheet will also be deleted.' : '';
+}
+
+function editCard(item) {
+  const editor = $('#film-editor');
+  const stock = !!item.quantity;
+  const film = filmOf(item.film);
+  const positions = shelf.stock.filter((s) => s.film === item.film).length;
+  const records = rolls.filter((r) => r.film === item.film);
+  const scope = `${plural(positions, 'stock position')} and ${plural(records.length, 'roll')} (${records.filter(isArchived).length} archived)`;
+  const shared = positions + records.length > 1;
+  const title = stock ? 'Edit film' : 'Edit roll';
+  editor.innerHTML = `<h2 id="editor-title">${title}</h2>
+    <p class="step" ${stock ? 'hidden' : ''}>${stock ? esc(item.film) + ' · ×' + item.quantity : esc(item.name) + ' · ' + esc(item.camera)}</p>
+    <p class="error" role="alert"></p>
+    <form class="fields">
+      ${stock ? '' : `<label>Roll name<input name="name" maxlength="512" value="${esc(item.custom_name)}" placeholder="${esc(item.loaded_at)}"></label>`}
+      <label>Film name<input name="film" required maxlength="512" value="${esc(film.name)}"></label>
+      <div class="film-details">
+        <label>ISO<input name="film_iso" maxlength="32" value="${film.iso || ''}"><small>Single value or range, e.g. 200 or 100–400.</small></label>
+        <label>Format<select name="format"><option value="">Choose</option>
+          ${shelf.formats.map((f) => `<option${film.format === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
+      </div>
+      ${shared ? `<label class="scope" hidden>Apply film changes to<select name="scope"><option value="one">Only this ${stock ? 'position' : 'roll'}</option>
+        <option value="all">All uses of this film</option></select></label>` : ''}
+      ${stock ? `<label>Quantity<input name="quantity" type="number" min="1" required value="${item.quantity}"></label>` : ''}
+      ${stock ? '' : exposureField(item.exposure_index)}
+      <label>Note<input name="comment" maxlength="512" value="${esc(item.comment || '')}"></label>
+      <div class="actions"><button class="primary">Save</button><button type="button" data-act="cancel">Cancel</button></div>
+      <div class="actions secondary">
+        ${stock && !item.failed ? '<button type="button" data-act="fail">Mark as failed</button>' : ''}
+        <button type="button" data-act="delete">Delete</button>
+      </div>
+    </form>
+    <form class="fields confirm" hidden></form>`;
+  const [form, confirmation] = editor.querySelectorAll('form');
+  const fields = form.elements;
+  const filmChanged = () =>
+    fields.film.value.trim() !== film.name ||
+    (isoText(fields.film_iso.value) || fields.film_iso.value.trim()) !== (film.iso || '') ||
+    fields.format.value !== (film.format || '');
+  form.oninput = () => {
+    if (shared) form.querySelector('.scope').hidden = !filmChanged();
+  };
+  form.querySelector('[data-act="cancel"]').onclick = () => editor.close();
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const data = {
+      previous: item.film,
+      ...(stock ? { stock_id: item.id, expected: item.quantity } : { roll_id: item.id }),
+    };
+    if (stock && Number(fields.quantity.value) !== item.quantity) data.quantity = Number(fields.quantity.value);
+    if (!stock && fields.name.value.trim() !== item.custom_name) data.name = fields.name.value.trim();
+    if (!stock && fields.exposure_index.value !== String(item.exposure_index ?? '')) data.exposure_index = fields.exposure_index.value;
+    if (fields.comment.value.trim() !== (item.comment || '')) data.comment = fields.comment.value.trim();
+    if (filmChanged()) {
+      Object.assign(data, { film: fields.film.value, film_iso: fields.film_iso.value, film_format: fields.format.value });
+      const label = typedLabel(fields.film, fields.film_iso, fields.format);
+      if (fields.scope?.value === 'all') {
+        if (!confirm(`Change “${item.film}” to “${label}” for ${scope}?`)) return;
+        data.everywhere = [positions, records.length];
+      }
+    }
+    run(form.querySelector('.primary'), async () => {
+      try {
+        await api('films/edit', data);
+      } catch (error) {
+        if (!error.merge) throw error;
+        const joins = data.everywhere ? `${scope} will` : stock ? 'This position will' : 'This roll will';
+        const sums = data.everywhere || stock ? ' Stock with the same note will be added together.' : '';
+        if (!confirm(`“${error.merge}” is already a saved film. ${joins} join it.${sums} This cannot be undone.`)) return;
+        await api('films/edit', { ...data, merge: error.merge });
+      }
+      editor.close();
+      await reload();
+      notify('Changes saved.');
+    });
+  };
+  const showConfirmation = (failure) => {
+    const target = stock ? `stock/${item.id}` : `rolls/${item.id}`;
+    const files = deletionEffect(item);
+    const message = failure ? 'One film will move to Failed.' : stock ? 'This cannot be undone.' : `${files} This cannot be undone.`;
+    confirmation.innerHTML = `<p>${message}</p>
+      ${failure ? '<label>What happened?<input name="reason" maxlength="512" placeholder="Optional"></label>' :
+        item.quantity > 1 ? `<label>Quantity to delete<select name="quantity"><option value="1">One film</option><option value="${item.quantity}">All ${item.quantity} films</option></select></label>` : ''}
+      <div class="actions"><button type="button">Back</button>
+        <button class="primary">${failure ? 'Mark as failed' : 'Delete'}</button></div>`;
+    editor.querySelector('h2').textContent = failure ? 'Mark as failed' : stock ? 'Delete film' : 'Delete roll';
+    editor.querySelector('.step').hidden = false;
+    form.hidden = true;
+    confirmation.hidden = false;
+    editor.querySelector('.error').textContent = '';
+    confirmation.querySelector('[type=button]').onclick = () => {
+      editor.querySelector('h2').textContent = title;
+      editor.querySelector('.step').hidden = stock;
+      editor.querySelector('.error').textContent = '';
+      confirmation.hidden = true;
+      form.hidden = false;
+      form.querySelector(failure ? '[data-act="fail"]' : '[data-act="delete"]').focus();
+    };
+    (confirmation.elements.reason || confirmation.querySelector('[type=button]')).focus();
+    confirmation.onsubmit = (event) => {
+      event.preventDefault();
+      const data = failure ? { failed_comment: confirmation.elements.reason.value } :
+        stock ? { quantity: Number(confirmation.elements.quantity?.value || 1), expected: item.quantity } : { revision: item.revision };
+      run(confirmation.querySelector('.primary'), async () => {
+        await api(`${target}/${failure ? 'fail' : 'delete'}`, data);
+        editor.close();
+        await reload();
+        notify(failure ? 'One film moved to Failed.' : 'Deleted.');
+      });
+    };
+  };
+  form.querySelector('[data-act="delete"]').onclick = () => showConfirmation(false);
+  const fail = form.querySelector('[data-act="fail"]');
+  if (fail) fail.onclick = () => showConfirmation(true);
+  editor.showModal();
+}
+
 function renderShelf() {
   const list = $('#positions');
-  list.replaceChildren();
   const available = shelf.stock.filter((item) => !item.failed);
   $('#shelf-count').textContent = padded(pieces(available));
-  if (!available.length) {
-    list.innerHTML = '<li class="empty">No film in stock. Choose ＋ Add film to stock it.</li>';
-    return;
-  }
-  for (const item of available) {
-    const li = document.createElement('li');
-    li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
-      <span class="count" aria-label="${item.quantity} in stock">×${item.quantity}</span></div>
-      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}<div class="card-status"></div>
-      <div class="card-actions"><button class="primary" data-act="load">Load into camera</button>
-        <button data-act="restock" aria-label="Add one ${esc(item.film)}">+1</button>
-        <details class="menu"><summary aria-label="More for ${esc(item.film)}">•••</summary>
-          <div><button data-act="edit">Edit quantity or note</button></div></details></div></div>
-      <form class="load" hidden>
-        <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
-        <label>Date loaded<input name="loaded_at" type="date" required value="${today()}"></label>
-        <div class="lenses" hidden></div>
-        ${item.comment ? `<label class="check"><input name="keep_comment" type="checkbox" checked>Keep the note</label>` : ''}
-        <button class="primary">Load</button></form>
-      <form class="edit" hidden>
-        <label>Quantity<input name="quantity" type="number" min="1" required value="${item.quantity}"></label>
-        <label>Note<input name="comment" maxlength="512" value="${esc(item.comment || '')}"></label>
-        <button class="primary">Save</button></form>`;
-    const [loadForm, editForm] = li.querySelectorAll(':scope > form');
-    const open = (form) => openCardForm(list, li, form);
-    const request_id = crypto.randomUUID();
-    const load = () => {
-      open(loadForm);
-      if (!loadForm.hidden) track('section_opened', { section: 'load' });
-    };
-    li.querySelector('[data-act="load"]').onclick = load;
-    stockStatus(li, item, load);
-    li.querySelector('[data-act="edit"]').onclick = () => open(editForm);
-    li.querySelector('[data-act="restock"]').onclick = (e) =>
-      shelfAction(e.target, async () => loadShelf(await api('stock/' + item.id, { restock: 1 })));
-    loadForm.onsubmit = (e) => {
-      e.preventDefault();
-      shelfAction(loadForm.querySelector('.primary'), async () => {
-        const keepNote = loadForm.elements.keep_comment;
-        const roll = await saving('stock', () =>
-          api(`stock/${item.id}/load`, {
-            camera: loadForm.elements.camera.value,
-            loaded_at: loadForm.elements.loaded_at.value,
-            keep_comment: keepNote ? keepNote.checked : true,
-            lenses: checkedLenses(loadForm),
-            request_id,
-          }),
-        );
-        keep(roll);
-        await loadShelf();
-        location.hash = roll.id;
-      });
-    };
-    editForm.onsubmit = (e) => {
-      e.preventDefault();
-      shelfAction(editForm.querySelector('button'), async () => {
-        const changes = {};
-        const quantity = Number(editForm.elements.quantity.value);
-        if (quantity !== item.quantity) Object.assign(changes, { quantity, expected: item.quantity });
-        if (editForm.elements.comment.value.trim() !== (item.comment || '')) changes.comment = editForm.elements.comment.value;
-        await loadShelf(await api('stock/' + item.id, changes));
-      });
-    };
-    list.append(li);
-  }
+  list.replaceChildren(...available.map(stockCard));
+  if (!available.length) list.innerHTML = '<li class="empty">No film in stock. Choose ＋ Add film to stock it.</li>';
 }
 
-// The status of a stock position. A move takes one film; loading needs a camera, so it opens the form.
-function stockStatus(li, item, load) {
-  li.dataset.stock = item.id;
-  statusControl(li.querySelector('.card-status'), item, async (to, failed_comment) => {
-    if (to === 'loaded') return load();
-    try {
-      await loadShelf(await api(`stock/${item.id}/${to === 'failed' ? 'fail' : 'restore'}`, { failed_comment }));
-    } catch (error) {
-      await shelfChanged(error);
-      throw error;
-    }
-    $(`[data-stock="${item.id}"] .status summary`)?.focus({ preventScroll: true });
-  });
-}
-
-// Film that failed before it was loaded: one card per film, note and reason.
-function failedCard(item) {
+function stockCard(item) {
   const li = document.createElement('li');
-  li.innerHTML = `<div class="card"><div class="card-head"><h2 title="${esc(item.film)}">${esc(item.film)}</h2>
-      <span class="count" aria-label="${item.quantity} failed">×${item.quantity}</span></div>
-      ${item.comment ? `<p class="technical">${esc(item.comment)}</p>` : ''}
-      <div class="card-status"></div><p class="step">${['Never loaded', esc(item.failed_comment || '')].filter(Boolean).join(' · ')}</p></div>`;
-  stockStatus(li, item);
+  const film = filmOf(item.film);
+  const state = item.failed ? 'failed' : 'in stock';
+  li.innerHTML = `<div class="card">
+    <div class="card-head"><h2>${esc(film.name)}</h2></div>
+    <div class="stock-facts">${filmFacts(film)}
+      <span class="count" aria-label="${item.quantity} ${state}">×${item.quantity}</span></div>
+    ${item.comment ? `<p class="step">${esc(item.comment)}</p>` : ''}
+    ${item.failed ? `<p class="step">${['Never loaded', esc(item.failed_comment || '')].filter(Boolean).join(' · ')}</p>` : ''}
+    <div class="card-actions">
+      ${item.failed ? '<button class="primary" data-act="restore">Restore one film</button>' : `
+        <button class="primary" data-act="load">Load into camera</button>
+        <button data-act="restock" aria-label="Add one ${esc(item.film)}">+1</button>`}
+      <button data-act="edit" aria-label="Edit ${esc(item.film)}">Edit</button>
+    </div></div>
+    ${item.failed ? '' : `<form class="load" hidden>
+      <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
+      <label>Date loaded<input name="loaded_at" type="date" required value="${today()}"></label>
+      ${exposureField()}
+      <div class="lenses" hidden></div>
+      ${item.comment ? '<label class="check"><input name="keep_comment" type="checkbox" checked>Keep the note</label>' : ''}
+      <p class="step">${item.quantity === 1 ? 'This is the last film in this position.' : `${plural(item.quantity - 1, 'film')} will remain in stock.`}</p>
+      <div class="actions"><button class="primary">Load 1 film</button><button type="button">Cancel</button></div></form>`}`;
+  li.querySelector('[data-act="edit"]').onclick = () => editCard(item);
+  if (item.failed) {
+    const restore = li.querySelector('[data-act="restore"]');
+    restore.onclick = () => {
+      if (item.failed_comment && !confirm('Restore one film? Its failure reason will be removed.')) return;
+      shelfAction(restore, async () => loadShelf(await api(`stock/${item.id}/restore`, {})));
+    };
+    return li;
+  }
+  const open = (form) => openCardForm(li.parentElement, li, form);
+  const cancel = li.querySelector('.load [type=button]');
+  cancel.onclick = () => {
+    open(cancel.form);
+    li.querySelector('[data-act="load"]').focus();
+  };
+  const loadForm = li.querySelector('.load');
+  const request_id = crypto.randomUUID();
+  const load = () => {
+    open(loadForm);
+    if (!loadForm.hidden) track('section_opened', { section: 'load' });
+  };
+  li.querySelector('[data-act="load"]').onclick = load;
+  li.querySelector('[data-act="restock"]').onclick = (e) =>
+    shelfAction(e.target, async () => loadShelf(await api('stock/' + item.id, { restock: 1 })));
+  loadForm.onsubmit = (e) => {
+    e.preventDefault();
+    shelfAction(loadForm.querySelector('.primary'), async () => {
+      const keepNote = loadForm.elements.keep_comment;
+      const roll = await saving('stock', () =>
+        api(`stock/${item.id}/load`, {
+          camera: loadForm.elements.camera.value,
+          loaded_at: loadForm.elements.loaded_at.value,
+          exposure_index: loadForm.elements.exposure_index.value,
+          keep_comment: keepNote ? keepNote.checked : true,
+          lenses: checkedLenses(loadForm),
+          request_id,
+        }),
+      );
+      keep(roll);
+      await loadShelf();
+      notice = `Loaded into ${roll.camera}. ${shelf.stock.find((s) => s.id === item.id)?.quantity || 0} left in stock.`;
+      location.hash = roll.id;
+    });
+  };
   return li;
 }
 
@@ -726,6 +870,14 @@ document.addEventListener('click', (event) => {
   for (const menu of document.querySelectorAll('details.menu[open]'))
     if (!menu.contains(event.target)) menu.open = false;
 });
+// Tab out of these menus closes them: left open, they cover what gets the focus.
+for (const menu of document.querySelectorAll('#add-menu, #settings-menu'))
+  menu.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+  });
+$('#settings-menu').ontoggle = (event) => {
+  if (event.target.open) track('settings_menu_opened');
+};
 document.addEventListener('keydown', (event) => {
   const menu = event.key === 'Escape' && document.querySelector('details.menu[open]');
   if (!menu) return;
@@ -780,11 +932,13 @@ function browse() {
 }
 
 function showRoll(roll, typed) {
+  if (!detail.hidden) showSection(isArchived(roll) ? '#' : '#fridge', false);
   const metadata = {
     Date: roll.loaded_at,
     Camera: roll.camera,
     Lenses: roll.lenses.map(lensText).join(', '),
     'Film stock': roll.film,
+    EI: roll.exposure_index,
     'Why it failed': roll.failed_comment,
     Note: roll.comment,
     Features: roll.features.join(', '),
@@ -816,17 +970,18 @@ function showRoll(roll, typed) {
       <label>Roll name<input name="name" maxlength="512" placeholder="${esc(roll.name)}"></label>
       <label>Date loaded<input name="loaded_at" type="date" required></label>
       <label>Film stock<input name="film" list="films" required maxlength="512"></label>
-      <label class="film-new" hidden>ISO<input name="film_iso" type="number" min="1" step="1" inputmode="numeric" required disabled></label>
+      <label class="film-new" hidden>ISO<input name="film_iso" required disabled maxlength="32"><small>Single value or range, e.g. 200 or 100–400.</small></label>
       <label class="film-new" hidden>Format<select name="film_format" required disabled></select></label>
       <label>Camera<input name="camera" list="cameras" required maxlength="512"></label>
       <div class="lenses" hidden></div>
+      ${exposureField()}
       <label>Note<input name="comment" maxlength="512"></label>
       <label>Tags<input name="keywords" placeholder="Separate with commas"></label>
       <label>Features<input name="features" placeholder="Separate with commas"></label>
       <label>Original<input name="original_source" maxlength="512"></label>
       <label>Original status<input name="original_status" maxlength="512"></label>
       <label>Digital copy<input name="digital_copy" maxlength="512"></label>
-      <button class="primary">Save roll</button></form></div></div>`;
+      <div class="actions"><button class="primary">Save roll</button><button type="button" data-act="delete">Delete roll</button></div></form></div></div>`;
   const img = $('.viewer img');
   if (img) {
     function zoom() {
@@ -941,6 +1096,7 @@ function showRoll(roll, typed) {
     loaded_at: roll.loaded_at,
     film: roll.film,
     camera: roll.camera,
+    exposure_index: String(roll.exposure_index ?? ''),
     comment: roll.comment,
     keywords: roll.keywords.join(', '),
     features: roll.features.join(', '),
@@ -953,6 +1109,15 @@ function showRoll(roll, typed) {
   for (const [name, value] of Object.entries(initial)) editForm.elements[name].value = value;
   syncFilm(editForm);
   syncLenses(editForm, roll.lenses);
+  $('#detail [data-act="delete"]').onclick = (event) => {
+    const files = deletionEffect(roll);
+    if (!confirm(`Delete “${roll.name}” · ${roll.film}? ${files} This cannot be undone.`)) return;
+    run(event.target, async () => {
+      await api(`rolls/${roll.id}/delete`, { revision: roll.revision });
+      await reload();
+      location.replace(isArchived(roll) ? '#' : '#fridge');
+    });
+  };
   $('#detail [data-act="edit"]').onclick = () => (editForm.hidden = !editForm.hidden);
   editForm.onsubmit = (e) => {
     e.preventDefault();
@@ -975,11 +1140,19 @@ function showRoll(roll, typed) {
   };
 }
 
+// The section in the header. A page inside a section, such as a roll, is not the page of the link.
+function showSection(href, exact) {
+  for (const link of document.querySelectorAll('header nav a'))
+    if (link.getAttribute('href') === href) link.setAttribute('aria-current', exact ? 'page' : 'true');
+    else link.removeAttribute('aria-current');
+}
+
 function route() {
   const renamed = { shelf: 'fridge', cameras: 'equipment' }[location.hash.slice(1)]; // links from before the renames
   if (renamed) history.replaceState(null, '', '#' + renamed);
   const id = location.hash.slice(1);
-  const roll = rolls.find((r) => r.id === id);
+  const [rollId, action] = id.split('/');
+  const roll = rolls.find((r) => r.id === rollId);
   importer.hidden = id !== 'add';
   fridgeView.hidden = id !== 'fridge';
   newRoll.hidden = id !== 'new';
@@ -990,12 +1163,21 @@ function route() {
   archive.hidden =
     !!roll || !importer.hidden || !fridgeView.hidden || !newRoll.hidden || !equipmentView.hidden || !cameraView.hidden || !lensView.hidden;
   $('#add-menu').open = false;
+  const inEquipment = [equipmentView, cameraView, lensView].some((view) => !view.hidden);
+  if (!roll) showSection(inEquipment ? '#equipment' : fridgeView.hidden ? '#' : '#fridge', !archive.hidden || !fridgeView.hidden || !equipmentView.hidden);
   notify(archive.hidden ? notice : warnings.join(' '));
   notice = '';
   const section = roll ? 'roll' : !cameraView.hidden ? 'camera' : !lensView.hidden ? 'lens' : { fridge: id, equipment: id, add: 'import' }[id];
   if (section) track('section_opened', { section });
-  if (roll) showRoll(roll);
-  else if (!fridgeView.hidden) {
+  if (roll) {
+    showRoll(roll);
+    if (action === 'attach') {
+      history.replaceState(null, '', '#' + roll.id);
+      const button = detail.querySelector('[data-act="attach"], [data-act="scans"]');
+      button?.click();
+      detail.querySelector('.attach summary')?.focus();
+    }
+  } else if (!fridgeView.hidden) {
     renderRolls();
     loadShelf().catch((error) => notify(error.message));
   }
@@ -1033,7 +1215,7 @@ function route() {
     openImport();
     $('#destination').textContent = remote ? '' : 'Archive · ' + root;
   }
-  window.scrollTo(0, 0);
+  if (!roll || action !== 'attach') window.scrollTo(0, 0);
 }
 
 $('#add-film').onclick = (e) => {
@@ -1269,7 +1451,7 @@ api('rolls')
   .then((data) => {
     ({ rolls, root, warnings, remote, analytics } = data);
     showAnalytics();
-    $('#logout').hidden = !remote;
+    $('#settings-menu').hidden = !remote; // Sign out is all it has so far
     setupFilters();
     route();
     if (fridgeView.hidden) loadShelf().catch(() => {}); // fills the film and camera suggestions

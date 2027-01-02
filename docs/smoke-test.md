@@ -23,7 +23,7 @@ Run the scenarios in order, in one session. All are required, at a width of 1280
 ## 2. Load a film into a camera
 
 - **Needs.** 1.
-- **Do.** Starting from the header of the page, load one of these films into a camera of your choice with today's date.
+- **Do.** Starting from the archive, load one of these films into a camera of your choice with today's date.
 - **Expect.** The roll opens and is in the camera. Two films are left. `rolls`: one, `status` `loaded`, the film and the note of the stock. Note its `id`.
 
 ## 3. Finish shooting
@@ -35,7 +35,7 @@ Run the scenarios in order, in one session. All are required, at a width of 1280
 ## 4. Add the scans of this film
 
 - **Needs.** 3.
-- **Do.** The lab sent `lab-scans`. Starting from the header, make the contact sheet **of the film from step 3**.
+- **Do.** The lab sent `lab-scans`. Starting from the archive, make the contact sheet **of the film from step 3**.
 - **Expect.** Before saving: 12 scans, a preview, the details of the film without typing them again. After: the same `id`, `status` `archived`, the same film, camera, date and note, `sheet` true. Still one roll, and still two films in the stock.
 
 ## 5. Find it in the archive

@@ -32,7 +32,7 @@ jobs:
         run: ruff check .
 
       - name: Run tests
-        run: python -m unittest discover -s tests
+        run: scripts/test.sh
 
   docker:
     name: 🐳 Docker

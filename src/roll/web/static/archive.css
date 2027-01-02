@@ -59,8 +59,9 @@ select:hover,
   outline-offset: 5px;
 }
 header,
+header nav,
 .bar,
-nav,
+#filters,
 .line,
 .tags,
 form,
@@ -75,6 +76,9 @@ header {
   border-bottom: 1px solid var(--rule);
   gap: 38px;
 }
+header nav {
+  gap: inherit;
+}
 .logo {
   font: italic bold 49px/1 var(--serif);
   letter-spacing: -3.5px;
@@ -82,15 +86,15 @@ header {
   padding-right: 4px;
 }
 .logo span,
-#add::first-letter,
+#add-menu summary::first-letter,
 #add-film::first-letter,
 .add::first-letter,
 sup {
   color: var(--red);
 }
-#add,
-#fridge-link,
-#equipment-link {
+header nav a,
+#add-menu summary {
+  line-height: 44px; /* easy to tap */
   white-space: nowrap;
 }
 .actions {
@@ -162,6 +166,9 @@ sup {
 #fridge h3 {
   margin-top: 0;
 }
+#fridge .cards {
+  grid-auto-rows: auto; /* a long name makes its own row higher, not the whole list */
+}
 .mount:not([hidden]) {
   display: contents; /* its labels sit in the form like the others */
 }
@@ -202,17 +209,20 @@ sup {
 #fridge .cards + h3,
 #fridge .cards + div > h3,
 #fridge > div + h3,
-#fridge > div + div > h3,
-#failed:not(:empty) + ul:not(:empty) {
+#fridge > div + div > h3 {
   margin-top: 56px;
+}
+#failed:has(+ ul:not(:empty)) > li {
+  margin-bottom: 22px; /* the film below is the same section: the gap between rows */
 }
 .rolls a:hover h2 {
   color: var(--red);
 }
-.rolls .step {
+.cards .step {
   margin: 0;
   color: var(--grey);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .rolls .pending .step {
   color: var(--red);
@@ -264,8 +274,7 @@ sup {
 }
 #equipment .cards a,
 #camera-about a,
-#lens-about a,
-#film-stats a {
+#lens-about a {
   text-decoration: underline;
   text-decoration-color: var(--rule);
   text-underline-offset: 4px;
@@ -274,8 +283,7 @@ sup {
 #camera-about a:hover,
 #lens-about a:hover,
 #camera-lenses a:hover,
-#lens-cameras a:hover,
-#film-stats a:hover {
+#lens-cameras a:hover {
   color: var(--red);
 }
 #equipment .card-head a {
@@ -284,17 +292,142 @@ sup {
 #equipment .count.none {
   color: var(--grey);
 }
-#equipment .step,
-#camera-about .step,
-#lens-about .step,
-#film-stats .step {
+/* The last line stays at the bottom, below fields of any length. */
+.rolls .step,
+#film-stats .technical + .step,
+#fridge .card-actions {
+  margin-top: auto;
+}
+#fridge .card {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+#fridge .card-head h2 {
+  display: block;
+  min-height: 0;
+  overflow: visible;
+}
+#fridge .stock-facts {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+#fridge .stock-facts .technical {
   margin: 0;
+}
+#fridge .count {
+  font-size: 24px;
+}
+#fridge .card-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#fridge .card-actions .step {
+  margin: 0;
+  flex: 1;
+  color: var(--grey);
+}
+#fridge .card-actions > button {
+  position: relative;
+  min-height: 44px;
+  min-width: 44px;
+  text-align: center;
+}
+#fridge .card-actions .primary {
+  padding: 8px 10px;
+}
+#fridge .card-actions [data-act="edit"] {
+  margin-left: auto;
+}
+/* The card opens the roll or editor, with the other actions above the hit area. */
+#fridge .card-link::after,
+#fridge .card:not(:has(.card-link)) [data-act="edit"]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+#fridge .card:not(:has(.card-link)) [data-act="edit"] {
+  position: static;
+}
+#fridge .card-actions > button:not([data-act="edit"]) {
+  z-index: 1;
+}
+#fridge .card:has(.card-link:focus-visible, [data-act="edit"]:focus-visible) {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+#fridge .card:has(.card-link:hover, [data-act="edit"]:hover) {
+  border-color: #6b685f;
+}
+#fridge .open .card-actions {
+  display: none;
+}
+#fridge .open .card {
+  padding-bottom: 16px;
+}
+#fridge .cards form .actions button {
+  min-height: 44px;
+}
+#fridge .cards form .step {
   color: var(--grey);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
-/* The last line stays at the bottom, below fields of any length. */
-.rolls .step {
-  margin-top: auto;
+#film-editor {
+  width: min(440px, 92vw);
+  max-height: 90dvh;
+  border: 1px solid #6b685f;
+  background: var(--paper);
+  color: var(--ink);
+  padding: clamp(16px, 5vw, 28px);
+  overflow-wrap: anywhere;
+}
+#film-editor::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+#film-editor h2 {
+  font-size: 28px;
+  margin-bottom: 16px;
+}
+#film-editor .step {
+  color: var(--grey);
+  margin: 6px 0 20px;
+}
+#film-editor .error:empty {
+  display: none;
+}
+#film-editor .error {
+  margin-bottom: 16px;
+  border-left: 2px solid var(--red);
+  padding-left: 12px;
+}
+#film-editor .film-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+#film-editor .actions {
+  margin: 0;
+  gap: 12px;
+  justify-content: space-between;
+}
+#film-editor .actions button {
+  min-height: 44px;
+}
+#film-editor .secondary {
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  color: var(--grey);
+}
+#film-editor .confirm .primary {
+  background: var(--red);
+  color: var(--ink);
+}
+#film-editor [data-act="delete"],
+#detail [data-act="delete"] {
+  color: var(--red);
+  margin-left: auto;
 }
 .menu {
   position: relative;
@@ -338,8 +471,47 @@ sup {
   font-size: 13px;
   line-height: 1.4;
 }
+#add-menu {
+  margin-block: -4px; /* the tall button does not move the title */
+}
+#add-menu > div,
+#settings-menu > div {
+  top: 100%;
+}
 #add-menu > div {
-  width: 300px;
+  width: min(300px, 90vw);
+}
+#settings-menu > div {
+  min-width: 180px;
+}
+#settings-menu summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -11px; /* the icon, not its button, ends at the edge of the page */
+}
+header nav a,
+#settings-menu summary {
+  color: var(--grey);
+}
+header nav a[aria-current],
+#settings-menu[open] summary {
+  color: var(--ink);
+}
+/* A touch screen keeps the hover after a tap: two sections would look current */
+@media (hover: hover) {
+  header nav a:hover,
+  #settings-menu summary:hover {
+    color: var(--ink);
+  }
+}
+#settings-menu svg {
+  width: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 .lead {
   margin-top: 18px;
@@ -363,6 +535,16 @@ sup {
 .lenses {
   display: grid;
   gap: 8px;
+}
+/* The hint below ISO must not lift its field above the others of the row. */
+#stock-add,
+#manual {
+  align-items: start;
+}
+#stock-add .primary,
+#manual .primary,
+#manual .keep-note {
+  margin-top: 21px; /* level with the fields, below the line of their labels */
 }
 /* The one-row form keeps its fields in a row and shows the lenses below them. */
 #manual {
@@ -442,7 +624,7 @@ sup {
 .bar h1 {
   margin-right: auto;
 }
-nav,
+#filters,
 .group {
   font-size: 14px;
   gap: 26px;
@@ -620,7 +802,9 @@ form button {
   display: grid;
   gap: 18px;
 }
-.roll-fields > label > small {
+.roll-fields > label > small,
+.film-new small,
+.film-details small {
   display: block;
   margin-top: 6px;
   font-size: 13px;
@@ -842,7 +1026,7 @@ fieldset {
 }
 /* The filters no longer fit in one row with the title and the search */
 @media (max-width: 1300px) {
-  nav {
+  #filters {
     order: 3;
     width: 100%;
     flex-wrap: wrap;
@@ -902,11 +1086,14 @@ fieldset {
   .gear-add label {
     flex: 1 1 40%;
   }
-  nav {
-    justify-content: space-between;
-    gap: 9px;
+  #filters {
+    display: contents; /* Group by goes on after the filters */
   }
-  nav select {
+  #filters select,
+  #archive .group {
+    order: 3;
+  }
+  #filters select {
     max-width: 38vw;
     font-size: 13px;
     padding-right: 13px;
@@ -1040,23 +1227,6 @@ fieldset {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.card .status summary {
-  display: inline-block;
-  outline-offset: 0;
-  border: 0;
-  padding: 11px 0;
-}
-.card .status.failed summary {
-  color: var(--red);
-}
-.card .status > div {
-  left: 0;
-  right: auto;
-  width: min(320px, calc(90vw - 48px));
-}
-.card-status {
-  margin: -10px 0 -14px;
-}
 @media (max-width: 720px) {
   .roll-status {
     flex-basis: 100%;
@@ -1070,10 +1240,26 @@ fieldset {
     width: min(320px, 90vw);
   }
 }
-/* No room in the header; the logo opens the archive too */
+@media (max-width: 370px) {
+  #fridge .card,
+  #fridge .cards > li > form {
+    padding-inline: 16px;
+  }
+  #fridge .card-actions {
+    gap: 4px;
+  }
+}
+/* The header is one row down to 320 px */
 @media (max-width: 520px) {
-  #archive-link {
-    display: none;
+  header {
+    gap: 3.7vw;
+    font-size: clamp(13px, 4vw, 15px);
+  }
+  .logo {
+    font-size: clamp(31px, 9.7vw, 38px);
+  }
+  #settings-menu {
+    margin-left: -8px; /* its button has space of its own around the icon */
   }
 }
 
@@ -1084,5 +1270,5 @@ fieldset {
 #consent .primary { margin-right: 10px; }
 .login { max-width: 34rem; padding-top: 12vh; }
 .login .primary { display: inline-block; margin-top: 12px; }
-#logout { margin: 0; } /* not the margin of page forms: it sits in the header row */
-#logout button { color: var(--grey); white-space: nowrap; }
+#logout { margin: 0; } /* not the margin of page forms: it is an item of a menu */
+#logout button { width: 100%; padding: 13px 18px; text-align: left; }

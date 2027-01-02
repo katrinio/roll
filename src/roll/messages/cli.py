@@ -158,7 +158,9 @@ class Msg(Headers):
     PROMPT_QUANTITY = Message("cli.prompt_quantity", "Количество:", "Quantity:")
     PROMPT_FILM = Message("cli.prompt_film", "Пленка:", "Film:")
     PROMPT_FILM_ISO = Message(
-        "cli.prompt_film_iso", "ISO новой плёнки", "ISO of the new film"
+        "cli.prompt_film_iso",
+        "ISO новой плёнки, например 200 или 100-400",
+        "ISO of the new film, such as 200 or 100-400",
     )
     PROMPT_FILM_FORMAT = Message(
         "cli.prompt_film_format", "Формат новой плёнки", "Format of the new film"

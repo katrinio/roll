@@ -5,5 +5,5 @@
 ## Checklist
 
 - [ ] `ruff check .` passes
-- [ ] `python -m unittest discover -s tests` passes
+- [ ] `scripts/test.sh` passes
 - [ ] Updated `docs/model.md` / `docs/glossary.md` if CLI behavior or `roll.toml` format changed

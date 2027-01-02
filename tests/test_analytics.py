@@ -397,8 +397,40 @@ class EventTests(AnalyticsCase):
                 [("stock_edited", {"fields": ["comment", "quantity"]})],
             ),
             (
+                lambda: self.post(
+                    "films/edit",
+                    **dict(FILM, film="HP5 Plus"),
+                    previous="HP5 · ISO 400 · 35mm",
+                    stock_id=stock_id(),
+                    expected=9,
+                    quantity=8,
+                    comment="y",
+                ),
+                [("stock_edited", {"fields": ["comment", "film", "quantity"]})],
+            ),
+            # Saved without a change.
+            (
+                lambda: self.post(
+                    "films/edit",
+                    previous="HP5 Plus · ISO 400 · 35mm",
+                    stock_id=stock_id(),
+                    expected=8,
+                ),
+                [],
+            ),
+            (
                 lambda: self.post(f"stock/{stock_id()}/load", camera="f3", **loaded),
                 [created("stock", "fridge", False, 0, 1)],
+            ),
+            (
+                lambda: self.post(
+                    "films/edit",
+                    previous="HP5 Plus · ISO 400 · 35mm",
+                    roll_id=roll_id(),
+                    name="Kyoto",
+                    comment="z",
+                ),
+                [("roll_edited", {"fields": ["comment", "name"], "place": "fridge"})],
             ),
             (
                 lambda: move("processing", "loaded"),
@@ -515,6 +547,7 @@ class EventTests(AnalyticsCase):
     def test_a_refused_action_reports_nothing(self):
         self.user(allow=True)
         roll = self.post("rolls", **FILM, camera="M6", loaded_at="2025-06-02").json()
+        self.post("stock", **dict(FILM, film="Gold"), quantity=1)
         self.sent()
         for path, data, status in (
             ("rolls", dict(film="Unknown", camera="M6", loaded_at="2025-06-02"), 400),
@@ -523,6 +556,13 @@ class EventTests(AnalyticsCase):
             ("stock/99/load", dict(camera="M6", loaded_at="2025-06-02"), 409),
             ("stock/99/fail", dict(failed_comment="Torn"), 409),
             ("stock/99/restore", {}, 409),
+            ("films/edit", dict(previous="HP5", stock_id=99, comment="x"), 409),
+            # Gold is saved: joining it was not confirmed.
+            (
+                "films/edit",
+                dict(FILM, film="Gold", previous=roll["film"], roll_id=roll["id"]),
+                409,
+            ),
             ("rolls/none/status", dict(status="failed", expected="loaded"), 404),
             # A stale page, a repeated click and a move that does not exist.
             (
@@ -560,6 +600,7 @@ class EventTests(AnalyticsCase):
             ("save_failed", dict(operation="attach", reason="network")),
             ("archive_searched", dict(tool="search", found=False)),
             ("archive_searched", dict(tool="filter", field="film", found=True)),
+            ("settings_menu_opened", {}),
         ]
         for event, values in good:
             self.assertEqual(self.post("usage", event=event, **values).status_code, 200)
@@ -577,6 +618,7 @@ class EventTests(AnalyticsCase):
                 detail="disk full",
             ),
             dict(event="archive_searched", tool="filter", field="HP5", found=True),
+            dict(event="settings_menu_opened", item="Sign out"),
         ):
             with self.subTest(values):
                 self.assertEqual(self.post("usage", **values).status_code, 422)
@@ -750,6 +792,7 @@ class PrivacyTests(AnalyticsCase):
         self.client.get("/api/rolls?q=SECRET-query")
         self.post("usage", event="archive_searched", tool="search", found=True)
         self.post("usage", event="save_failed", operation="import", reason="server")
+        self.post("usage", event="settings_menu_opened")
 
         self.sdk.flush(5)
         self.assertEqual(

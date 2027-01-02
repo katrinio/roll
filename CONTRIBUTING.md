@@ -24,7 +24,7 @@ pre-commit install
 
 ```bash
 ruff check .
-python -m unittest discover -s tests
+scripts/test.sh
 ```
 
 Both run in CI on every PR — a red CI won't get merged.

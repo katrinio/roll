@@ -38,6 +38,7 @@ EVENTS = {
     "save_failed": {"operation", "reason"},
     "section_opened": {"section"},
     "archive_searched": {"tool", "field", "found"},
+    "settings_menu_opened": set(),
 }
 # The SDK also adds the operating system and the Python version of the server.
 SDK_PROPERTIES = {"$lib", "$lib_version", "$is_server", "$set"}

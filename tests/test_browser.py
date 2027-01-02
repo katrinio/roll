@@ -13,7 +13,7 @@ import httpx
 import uvicorn
 from playwright.sync_api import Error, expect, sync_playwright
 
-from roll.app.workspace import accounts, archive_db, db, rolls, stock
+from roll.app.workspace import accounts, archive_db, db, films, rolls, stock
 from roll.web import auth
 from roll.web.server import create_app, prepare
 from tests.support import scan, server_settings, sign_in
@@ -251,11 +251,13 @@ class RollStatusTests(BrowserCase):
         self.assertEqual(self.saved(roll), ("archived", None, None))
 
 
-class SectionTests(BrowserCase):
+class FridgeCase(BrowserCase):
     def fridge(self):
         # The page asks for the shelf twice; the second answer would replace an open menu.
         self.page.goto(self.url + "#fridge", wait_until="networkidle")
 
+
+class SectionTests(FridgeCase):
     def test_each_roll_is_listed_under_its_status(self):
         for status in ("loaded", "processing", "archived", "failed"):
             self.roll(
@@ -278,29 +280,163 @@ class SectionTests(BrowserCase):
             self.page.locator("#positions"),
             self.page.locator("#failed-stock"),
         )
-        shelf.locator(".status summary").click()
-        shelf.locator("[data-to=failed]").click()
-        shelf.get_by_label("What happened?").fill("Dropped")
-        shelf.get_by_role("button", name="Mark as failed").click()
+        shelf.get_by_role("button", name="Edit Gold").click()
+        editor = self.page.get_by_role("dialog")
+        editor.get_by_role("button", name="Mark as failed").click()
+        editor.get_by_label("What happened?").fill("Dropped")
+        editor.get_by_role("button", name="Mark as failed").click()
         expect(failed).to_contain_text("Dropped")
         expect(shelf.locator(".count")).to_have_text("×2")
-        failed.locator(".status summary").click()
-        failed.locator("[data-to=available]").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        failed.get_by_role("button", name="Restore one film").click()
         expect(failed.locator("li")).to_have_count(0)
         expect(shelf.locator(".count")).to_have_text("×3")
 
-    def test_loading_from_the_status_asks_for_the_camera(self):
+    def test_loading_from_the_card_asks_for_the_camera(self):
         stock.add(self.conn, "Gold", 1)
         self.fridge()
         shelf = self.page.locator("#positions")
-        shelf.locator(".status summary").click()
-        shelf.locator("[data-to=loaded]").click()
+        shelf.get_by_role("button", name="Load into camera").click()
         form = shelf.locator("form:visible")
         form.locator("[name=camera]").fill("F3")
         form.locator("button.primary").click()
-        expect(self.page.locator(".status summary").first).to_have_text("In camera")
+        expect(self.page.locator("#detail .status summary")).to_have_text("In camera")
         (roll,) = rolls.list_all(self.conn)
         self.assertEqual((roll.status, roll.camera), ("loaded", "F3"))
+
+
+LONG_FILM = "Kodak Professional Ektachrome E100 Daylight Reversal Film"
+LONG_CAMERA = "Voigtländer Bessamatic CS with the replaced light meter"
+# What is wrong with the cards: a part over another one, outside its card, or cut.
+CARD_FAULTS = """() => [...document.querySelectorAll('#fridge .card')].flatMap((card) => {
+  const faults = [], name = card.querySelector('h2').textContent, edge = card.getBoundingClientRect();
+  const parts = [...card.querySelectorAll(
+    'h2, .count, .card-head time, .technical, .step, .status summary, .card-actions > button, .card-actions summary')];
+  parts.forEach((part, i) => {
+    const a = part.getBoundingClientRect(), what = `${name}: ${part.className || part.tagName}`;
+    if (a.left < edge.left || a.right > edge.right || a.bottom > edge.bottom) faults.push(what + ' is outside');
+    if (part.tagName !== 'SUMMARY' && part.scrollWidth > part.clientWidth + 1) faults.push(what + ' is too wide');
+    for (const other of parts.slice(i + 1)) {
+      if (part.contains(other)) continue;
+      const b = other.getBoundingClientRect();
+      if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+        faults.push(`${what} is over ${other.className || other.tagName}`);
+    }
+  });
+  const title = card.querySelector('h2');
+  if (title.scrollHeight > title.clientHeight + 2) faults.push(name + ' is cut');
+  return faults;
+})"""
+
+
+class FridgeCardTests(FridgeCase):
+    def film(self, name, iso, format):
+        return films.pick(self.conn, name, iso, format)
+
+    def card(self, section, name):
+        return self.page.locator(f"#{section} .card").filter(
+            has=self.page.get_by_role("heading", name=name, exact=True)
+        )
+
+    def fill(self):
+        """Every section, with short and long values and with nothing optional."""
+        long_film = self.film(LONG_FILM, 100, "4×5")
+        stock.add(self.conn, self.film("HP5", "100-400", "120"), 1)
+        stock.add(self.conn, long_film, 12, "Freezer, second shelf")
+        stock.add(self.conn, self.film("Gold 200", 200, "35mm"), 104)
+        stock.add(self.conn, "Unmarked", 3, "n" * 200)
+        stock.add(self.conn, self.film("Delta", 3200, "120"), 1, None, True)
+        stock.add(self.conn, LONG_FILM, 2, "Old box", True, "Fogged at the airport")
+        self.roll(name=None)
+        for status in ("loaded", "processing", "archived", "failed"):
+            self.roll(
+                status=status,
+                name="Evening walks along the northern embankment",
+                camera=LONG_CAMERA,
+                film=f"{LONG_FILM} · ISO 100 · 4×5",
+                lenses=["RICOH C · 35-70mm · f/3.5-4.5"],
+            )
+
+    def test_film_has_its_name_in_the_title_and_the_details_below(self):
+        gold = self.film("Gold", 200, "35mm")
+        stock.add(self.conn, gold, 2, "For the trip")
+        stock.add(self.conn, gold, 1, "For the trip", True, "Dropped")
+        self.roll(film="Gold · ISO 200 · 35mm", status="processing")
+        self.fridge()
+        for section, count, steps in (
+            ("positions", "×2", ["For the trip"]),
+            ("failed-stock", "×1", ["For the trip", "Never loaded · Dropped"]),
+            ("film-stats", "1", None),
+        ):
+            with self.subTest(section):
+                card = self.card(section, "Gold")
+                expect(card.locator(".technical")).to_have_text("ISO 200 · 35mm")
+                expect(card.locator(".count")).to_have_text(count)
+                if steps:
+                    expect(card.locator(".step")).to_have_text(steps)
+
+    def test_only_the_missing_detail_is_not_set(self):
+        for name, iso, format in (
+            ("Neither", None, None),
+            ("No format", (400, 400), None),
+            ("No ISO", None, "120"),
+        ):
+            # Forms ask for both; only an older archive or an import lacks one.
+            self.conn.execute(
+                "INSERT INTO films (name, key, iso_min, iso_max, format) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (name, films.key(name, iso, format), *(iso or (None, None)), format),
+            )
+            stock.add(self.conn, films.label(name, iso, format), 1)
+        self.fridge()
+        for name, details in (
+            ("Neither", "ISO not set · Format not set"),
+            ("No format", "ISO 400 · Format not set"),
+            ("No ISO", "ISO not set · 120"),
+        ):
+            with self.subTest(name):
+                technical = self.card("positions", name).locator(".technical")
+                expect(technical).to_have_text(details)
+
+    def test_edit_and_delete_are_in_one_dialog(self):
+        stock.add(self.conn, self.film("Gold", 200, "35mm"), 3)
+        self.fridge()
+        editor = self.page.get_by_role("dialog")
+        self.card("positions", "Gold").get_by_role("button", name="Edit").click()
+        editor.get_by_label("Film name").fill("Gold 200")
+        editor.get_by_label("Quantity").fill("2")
+        editor.get_by_role("button", name="Save").click()
+        card = self.card("positions", "Gold 200")
+        expect(card.locator(".count")).to_have_text("×2")
+        card.get_by_role("button", name="Edit").click()
+        editor.get_by_role("button", name="Delete").click()
+        editor.get_by_role("button", name="Back").click()
+        expect(editor.get_by_label("Film name")).to_have_value("Gold 200")
+        editor.get_by_role("button", name="Delete").click()
+        editor.get_by_role("button", name="Delete").click()
+        expect(card.locator(".count")).to_have_text("×1")
+
+    def test_nothing_overlaps_or_is_cut_at_any_width(self):
+        self.fill()
+        for width in (320, 390, 768, 1440):
+            with self.subTest(width):
+                self.page.set_viewport_size(dict(width=width, height=900))
+                self.fridge()
+                expect(self.page.locator("#fridge .card")).to_have_count(11)
+                self.assertEqual(self.page.evaluate(CARD_FAULTS), [])
+
+    def test_cards_of_a_row_keep_their_actions_on_one_line(self):
+        self.fill()
+        self.page.set_viewport_size(dict(width=1440, height=900))
+        self.fridge()
+        for part in (".card", "[data-act=edit]", "[data-act=load]"):
+            with self.subTest(part):
+                bottoms = self.page.locator("#positions").evaluate(
+                    """(list, part) => [...list.querySelectorAll(part)]
+                      .map((n) => Math.round(n.getBoundingClientRect().bottom))""",
+                    part,
+                )
+                self.assertEqual(len(set(bottoms)), 1, bottoms)
 
 
 class UploadCase(BrowserCase):
@@ -470,7 +606,8 @@ class ServerUploadTests(ServerUploadCase):
                 self.assertEqual(
                     set(body),
                     {"name", "loaded_at", "film", "film_iso", "film_format"}
-                    | {"camera", "tags", "lenses", "image", "request_id"},
+                    | {"camera", "tags", "lenses", "image", "request_id"}
+                    | {"exposure_index"},
                 )
                 sheets.append(body["image"])
                 bodies.clear()

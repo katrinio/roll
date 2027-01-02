@@ -2,6 +2,7 @@ from prompt_toolkit import prompt
 from prompt_toolkit.completion import FuzzyCompleter, WordCompleter
 
 from roll.app.workspace.dictionaries import Choices as Dictionary
+from roll.app.workspace.films import fold
 from roll.messages import Msg
 
 
@@ -81,7 +82,7 @@ def _resolve_many(dictionary: Dictionary, value: str) -> list[str] | None:
 
 def _existing_value(dictionary: Dictionary, candidate: str) -> str | None:
     for value in dictionary.read():
-        if value.casefold() == candidate.casefold():
+        if fold(value) == fold(candidate):
             return value
     return None
 
