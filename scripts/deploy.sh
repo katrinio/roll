@@ -52,12 +52,18 @@ start() {
     docker compose build roll
 }
 
+# GitHub shows the output of a deployment to everyone, and the folder of a catalog is a user ID.
+# Hides it in the errors of a script and of the programs it runs; the output stays as it is.
+without_users() {
+  { "$@" 2>&1 >&3 3>&- | sed -E 's#/users/[^/[:space:]]+#/users/<id>#g' >&2; } 3>&1
+}
+
 # The first deployment starts an empty catalog; later ones take a snapshot first.
 prepare_data() {
   if [[ -e "$data" ]]; then
     # Nobody writes after the snapshot: a rollback that restores it would lose that.
     stopped=1 && docker compose stop roll &&
-      snapshot="$(scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
+      snapshot="$(without_users scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
   elif [[ -n "$previous" ]]; then
     # A catalog that vanished after a deployment is restored from a snapshot, not replaced.
     echo "::error::${data} is missing. Restore it with scripts/restore.sh." >&2
@@ -75,6 +81,7 @@ up() {
 }
 
 # The schema versions of all databases, to tell whether a failed version migrated any of them.
+# Only for comparing: it has the user IDs.
 schema() {
   local db versions=""
   for db in "$data/auth.db" "$data/.roll/roll.db" "$data"/users/*/.roll/roll.db; do
@@ -127,8 +134,8 @@ main() {
     start "$previous" || fail "Roll ${failed} failed, and ${previous} could not be built again."
     # An older version cannot open a migrated catalog: it gets the snapshot taken before.
     if [[ -n "$snapshot" && "$(schema)" != "$schema_before" ]]; then
-      echo "Roll ${failed} changed the schema from ${schema_before} to $(schema). Restoring ${snapshot}." >&2
-      scripts/restore.sh "$snapshot" \
+      echo "Roll ${failed} changed the schema. Restoring ${snapshot}." >&2
+      without_users scripts/restore.sh "$snapshot" \
         || fail "Roll ${failed} failed, and restoring ${snapshot} for ${previous} failed too."
       fail "Roll ${failed} failed its healthcheck. Rolled back to ${previous} with the snapshot ${snapshot}; the data it replaced is kept in ${data}.before-restore-*."
     fi
