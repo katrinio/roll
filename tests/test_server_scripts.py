@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -304,7 +305,7 @@ class ServerScriptTests(unittest.TestCase):
         self.program("site/scripts/healthcheck.sh", "false")
         self.program(
             "site/scripts/compose.sh",
-            'docker compose "$1"\n'
+            'docker compose "$1"; [ "$1" = up ] || exit 0\n'
             'sqlite3 "$ROLL_DATA/auth.db" "PRAGMA user_version = 99; '
             "UPDATE users SET name = 'Migrated'\"",
         )
@@ -328,8 +329,15 @@ class ServerScriptTests(unittest.TestCase):
         self.flags = self.root / "flags"
         self.seen = self.root / "seen"
         shutil.copy(ROOT / "scripts/deploy.sh", self.site / "scripts")
-        self.program("site/scripts/backup.sh", "echo snapshot")
-        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        self.program(
+            "site/scripts/backup.sh",
+            'echo backup >> "$CALLS"; echo snapshot\n'
+            '[ "$BROKEN" != connection ] || kill -HUP $PPID; [ "$BROKEN" != backup ]',
+        )
+        self.program(
+            "site/scripts/compose.sh",
+            'docker compose "$1" && [ "$BROKEN" != secrets ]',
+        )
         # Each healthcheck writes down the flags it finds and takes the next answer.
         self.program(
             "site/scripts/healthcheck.sh",
@@ -339,7 +347,8 @@ class ServerScriptTests(unittest.TestCase):
         )
         self.program(
             "bin/docker",
-            'ls "$HUB_MAINTENANCE" >> "$BUILD" 2>&1; [ "$2" != "$BROKEN" ]',
+            'echo "$2" >> "$CALLS"; [ "$2" != build ] || ls "$HUB_MAINTENANCE" >> "$BUILD" 2>&1\n'
+            '[ "$2" != "$BROKEN" ]',
         )
         (self.root / "answers").write_text("\n".join(healthy) + "\n")
         self.seen.write_text("")
@@ -405,6 +414,29 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(set((self.root / "build").read_text().split()), {"roll.2"})
         self.assertTrue((self.flags / "roll.2").exists())
         self.assertEqual(self.seen.read_text(), "")
+
+    def test_nothing_is_written_after_the_snapshot(self):
+        before = "config build config stop backup"
+        cases = {
+            "deployed": (["true"], "", 0, f"{before} up ps"),
+            "rolled back": (
+                ["false", "true"],
+                "",
+                1,
+                f"{before} up stop config build up",
+            ),
+            "no snapshot": ([], "backup", 1, f"{before} start"),
+            "connection lost": ([], "connection", -signal.SIGHUP, f"{before} start"),
+            "no stop": ([], "stop", 1, "config build config stop start"),
+            "no secrets": ([], "secrets", 1, "config build config"),
+            "no build": ([], "build", 1, "config build"),
+        }
+        for name, (healthy, broken, code, calls) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                done = self.deploy(*healthy, BROKEN=broken)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertEqual(self.calls.read_text().split(), calls.split())
 
     def test_a_deployment_goes_on_without_the_maintenance_page(self):
         for name, healthy, code in (

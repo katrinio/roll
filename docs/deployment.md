@@ -162,18 +162,18 @@ The script:
 
 1. checks out the version;
 2. builds the image `roll:<commit>` while the old container keeps serving;
-3. takes a snapshot;
-4. restarts the container and waits for `/health`. Meanwhile nginx answers pages with 503 and "We're updating Roll".
+3. stops the old container and takes a snapshot, so nothing is written after it;
+4. starts the new container and waits for `/health`.
 
-For step 4 the script puts files into `/run/hub-maintenance`, which nginx reads only when Roll does not answer, and deletes them when it ends: after a success, a failure or a rollback. Files of a killed deployment stop counting within 17 minutes. Without the folder the script prints a warning and goes on, and pages show "Temporarily unavailable". The page and its rules are in `hub-infra`: `nginx/snippets/unavailable.conf`.
+During steps 3 and 4 nginx answers pages with 503 and "We're updating Roll". For this the script puts files into `/run/hub-maintenance`, which nginx reads only when Roll does not answer, and deletes them when it ends: after a success, a failure or a rollback. Files of a killed deployment stop counting within 17 minutes. Without the folder the script prints a warning and goes on, and pages show "Temporarily unavailable". The page and its rules are in `hub-infra`: `nginx/snippets/unavailable.conf`.
 
 The data folder is a volume, so the update never touches it. The deployed commit is written to `.roll-current`, the one before it to `.roll-previous`.
 
 A release with a new schema upgrades `auth.db` and every catalog when `rl serve` starts, after the snapshot of step 3. Before its upgrade each database is also copied next to itself: a catalog to its `.roll/backups`, `auth.db` to `/srv/data/roll/backups`. Without the copy the upgrade does not start.
 
-If the new version does not answer `/health` within a minute, the script starts the version that ran before and fails with an error. If the failed version had already changed the schema version, the older one could not open the database, so the script first restores the snapshot of step 3 with `scripts/restore.sh`: the data it replaces is moved to `/srv/data/roll.before-restore-<time>`, never deleted. Without a schema change the database is left as it is.
+If the build fails, the old container was never stopped. If the snapshot fails or the connection is lost before step 4, the script starts it again. If the new version does not answer `/health` within a minute, the script stops it, starts the version that ran before and fails with an error. If the failed version had already changed the schema version, the older one could not open the database, so the script first restores the snapshot of step 3 with `scripts/restore.sh`: the data it replaces is moved to `/srv/data/roll.before-restore-<time>`, never deleted. Without a schema change the database is left as it is.
 
-The VPS runs the `scripts/deploy.sh` that is checked out before the update. The script that restores the snapshot arrives with 0.9.0, so the deployment that brings it must not be the one that migrates the database. Before merging the 0.9.0 release, deploy once by hand the commit at the head of the `deploy/bootstrap-0.9.0` branch: the application of 0.8.1 (schema 1) with the deployment scripts of 0.9.0. The old script deploys it like any version. The release is then deployed with the new script and rolled back automatically if it fails. Check on the VPS that `grep -c 'schema()' ~/projects/roll/scripts/deploy.sh` prints 1 before merging.
+The VPS runs the `scripts/deploy.sh` that is checked out before the update, so a change of this script takes effect one release later.
 
 ## Rollback
 
@@ -185,7 +185,7 @@ scripts/deploy.sh "$(cat .roll-previous)"
 
 This checks out and starts the earlier version. Its image is usually still cached. The data stays as it is. To also return the data to an earlier state, restore a snapshot, as described below.
 
-A version with an older schema cannot open an upgraded database. Rolling back across a migration fails its healthcheck, and the script starts the current version again, so the site stays up. Going back to the older schema means restoring the snapshot taken before the upgrade by hand; changes made since then are lost.
+A version with an older schema cannot open an upgraded database. Rolling back across a migration fails its healthcheck, and the script starts the current version again after a few minutes. From version 3 of `auth.db` back to 0.32.0 use the block below. Any other step to an older schema needs the snapshot taken before the upgrade, and changes made since then are lost.
 
 Version 3 of `auth.db` only adds the table of sessions, so going back to 0.32.0 needs no snapshot and loses nothing but the sessions: everyone signs in again. The catalogs keep schema 6, which 0.32.0 reads, and everything written since. Version 0.32.0 accepts every cookie signed with `ROLL_SECRET`, also those of users who have signed out. So **replace `ROLL_SECRET` in Infisical first** (`openssl rand -hex 32`). Then:
 
@@ -198,9 +198,14 @@ docker compose stop roll &&
   scripts/deploy.sh v0.32.0
 ```
 
-If the block stops, also when the image cannot be built, Roll stays stopped, whatever the message says. No catalog was changed. Run the block again, or start the newer version with `docker compose start roll`: it upgrades `auth.db` again. Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
+Keep a copy of the block: after it the checkout is 0.32.0, whose docs do not have it. If it fails or the connection is lost, Roll may be stopped, or either version may run. No catalog was changed. There are two ways on, whatever runs:
 
-An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. So replace the key right before the release that brings version 3, and again before every further attempt. A user disabled after that snapshot is active again: check the blocked users in cockpit.
+- to finish going back, run the whole block again;
+- to stay with the newer version, `scripts/deploy.sh <its tag>`. It upgrades `auth.db` again and puts the checkout right.
+
+Do not go back further than 0.32.0 this way: earlier versions cannot open catalogs of schema 6.
+
+An automatic rollback of `scripts/deploy.sh` to 0.32.0 restores the snapshot taken before the upgrade, and uses the key too. The script of 0.32.0 takes that snapshot while Roll still serves: what is saved after it is missing after the rollback and stays only in `/srv/data/roll.before-restore-<time>`. So close writes before the release that brings version 3. Also replace the key right before that release, and again before every further attempt. A user disabled after that snapshot is active again: check the blocked users in cockpit.
 
 Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the owner has signed in, that catalog lives in the owner's folder, and such a version finds nothing. Going back to it means restoring the snapshot taken before the deployment that brought the sign-in. Once the new version runs, remove nginx Basic auth in `the-hub-infra`, so invited users reach `/invite/<code>`, and close `/admin-api/` there with `location /admin-api/ { return 404; }`.
 
@@ -208,7 +213,7 @@ Versions before the Telegram sign-in read only `/srv/data/roll/.roll`. Once the 
 
 `scripts/backup.sh` copies `auth.db` and then every catalog with the SQLite backup API, checks each copy, and hard-links each catalog's sheets next to it: `auth.db`, `users/<user id>/roll.db` and `users/<user id>/sheets/`. A catalog not yet moved to its owner keeps the earlier layout, `roll.db` and `sheets/` at the top, which the `restore.sh` of earlier versions reads. Taking a database before its sheets means every roll in the copy finds its sheet. It runs before every deployment and daily from the timer, and keeps snapshots, which only their owner can read, for 30 days (`ROLL_BACKUP_DAYS`). Snapshots on the same disk do not survive its loss. Until the off-site backup in `the-hub-infra` exists, copy them from your computer now and then: `rsync -a the-hub:/srv/backups/roll/ ~/roll-backups/`.
 
-To restore, first deploy the version that made the snapshot, or a newer one. This matters for snapshots with sessions: the `restore.sh` of 0.32 and earlier does not end them, and a session that was ended would work again after the next update.
+Restoring replaces all data: everything saved after the snapshot disappears from Roll and stays only in the folder set aside. The running version must be the one that made the snapshot, or a newer one. To return to 0.32.0 and a snapshot of it, first go back with the block in [Rollback](#rollback), then restore. This matters for snapshots with sessions: the `restore.sh` of 0.32 and earlier does not end them, and a session that was ended would work again after the next update.
 
 ```sh
 cd /home/katrin/projects/roll
@@ -243,7 +248,7 @@ If only `auth.db` has to go back, use the copy made before its upgrade. Everythi
 
 Put the name of the copy into the fourth line. The block stops at the first error and has worked only if it ends with `Restored`. The copy is checked before the container stops. `auth.db*` takes `auth.db-journal` along, which would damage the restored file.
 
-The same version of Roll starts and upgrades `auth.db` again. An earlier version needs its catalogs too, so for it restore the whole snapshot.
+If it stops and `auth.db` is missing, Roll would start with an empty one: first move the files back from the `auth-before-restore-` folder. The same version of Roll starts and upgrades `auth.db` again. To go back to an earlier version, see [Rollback](#rollback).
 
 ## Logs and health
 
