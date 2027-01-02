@@ -129,7 +129,8 @@ class ApiTests(ServerCase):
                 others.append((path, data | dict(tags="city")))
                 # The same form for a film of the Fridge and for a new one.
                 other = "import" if path != "import" else f"stock/{self.item}/import"
-                others.append((other, FILM | data))
+                sent = {k: v for k, v in data.items() if k not in FILM}
+                others.append((other, sent | (FILM if other == "import" else {})))
             for address, body in others:
                 with self.subTest(path, address=address):
                     answer = self.post(address, **body, request_id=request)

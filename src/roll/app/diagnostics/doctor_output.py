@@ -46,7 +46,7 @@ class DoctorSection:
 def render_doctor(fix: bool = False, verbose: bool = False) -> int:
     try:
         config = load_config()
-    except FileNotFoundError:
+    except FileNotFoundError, ValueError:  # run_doctor reports what is wrong with it
         config = Config(archives=[])
     report = run_doctor(config)
 

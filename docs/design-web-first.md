@@ -225,9 +225,9 @@ After step 3 and #37 the owner compares steps 4–6 with the product issues. #35
 
 ### 5. Input
 
-- [ ] A misspelled field gets 422 on every route; values are converted as before.
-- [ ] Browser tests cover every form.
-- [ ] `archives` as a single text gives a clear error.
+- [x] A misspelled field gets 422 on every route; values are converted as before.
+- [x] Browser tests cover every form.
+- [x] `archives` as a single text gives a clear error.
 
 ### 6. CLI docs
 

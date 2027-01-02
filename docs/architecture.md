@@ -29,7 +29,7 @@ Metadata lives in one SQLite database per archive. Scans and contact sheets stay
         └── contact-sheet.jpg
 ```
 
-`config.toml` is the only root config file. `lang` defaults to `EN` when missing or invalid.
+`config.toml` is the only root config file. `lang` defaults to `EN` when missing or invalid. `archives` is a list, also for one archive. A config that cannot be read stops every command that needs it with the name of the file and the reason, and the file stays as it is.
 
 ```toml
 lang = "EN"
@@ -56,7 +56,7 @@ The JPEG comment stores a versioned SHA-256 signature of the settings, displayed
 
 `rl web` uses the current configured archive or falls back to the first one. Uvicorn listens on an ephemeral IPv4 loopback port. FastAPI serves the packaged HTML, CSS and vanilla JavaScript from `web/static`. `upload.js` is the area where both modes choose scans, `choice.js` the choice between a new film and one from the Fridge. In server mode `sheet.js` draws contact sheets in the browser and starts `static/tiff.js` as a Web Worker for TIFF scans; the same file runs in Node for `tests/unit/test_tiff_decoder.py`. System fonts and local assets keep the viewer offline.
 
-`web/server.py` handles the picker, validation of the host and request origin, and a single pending preview ticket. The browser requests sheets and edits tags by roll UUID. The server finds files through the roll's `scans_dir` and skips symbolic links. There is no generic file download route. Writes require the local origin and a custom request header. Any process running as the user is trusted. A busy archive lock answers 409.
+`web/server.py` handles the picker, validation of the host and request origin, and a single pending preview ticket. The browser requests sheets and edits tags by roll UUID. The server finds files through the roll's `scans_dir` and skips symbolic links. There is no generic file download route. Writes require the local origin and a custom request header. Any process running as the user is trusted. A busy archive lock answers 409. A field that the request model does not know answers 422: a page sends only what its route takes.
 
 The Fridge and roll pages call the same services as the CLI: `stock.add`, `stock.restock`, `stock.set_quantity` and `stock.set_comment` for the Fridge, `rolls.load_from_stock` and `rolls.create` for new rolls, `rolls.update`, `rolls.set_status` and `scans.attach` for a roll. A used-up position or a changed quantity answers 409, and the page reloads the Fridge.
 

@@ -32,7 +32,7 @@ class BrowserCase(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
-        self.pages, self.crashes = [], []
+        self.pages, self.crashes, self.refused = [], [], []
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
@@ -67,10 +67,12 @@ class BrowserCase(unittest.TestCase):
         page = context.new_page()
         self.pages.append(page)
         page.on("pageerror", self.crashes.append)
+        page.on("response", lambda r: r.status == 422 and self.refused.append(r.url))
         return page
 
     def tearDown(self):
         self.assertEqual(self.crashes, [])
+        self.assertEqual(self.refused, [], "a form and its request model differ")
 
     def doCleanups(self):
         """After a failure leave screenshots and traces in test-results/, which CI uploads."""

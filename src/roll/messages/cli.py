@@ -58,6 +58,16 @@ class Headers:
         "Existing contact-sheet.jpg is not owned by Roll",
     )
     CONFIG_HEADER = Message("cli.config_header", "Конфигурация:", "Configuration:")
+    CONFIG_INVALID = Message(
+        "cli.config_invalid",
+        "Не удалось прочитать конфигурацию:",
+        "Cannot read the config:",
+    )
+    CONFIG_ARCHIVES = Message(
+        "cli.config_archives",
+        'archives — это список путей, например archives = ["/path/to/archive"]',
+        'archives is a list of paths, for example archives = ["/path/to/archive"]',
+    )
     ARCHIVE_HEADER = Message("cli.archive_header", "Архив:", "Archive:")
     ARCHIVE_MISSING = Message(
         "cli.archive_missing", "Архив не найден:", "Archive not found:"

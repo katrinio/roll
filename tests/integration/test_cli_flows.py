@@ -72,6 +72,42 @@ class CliCase(unittest.TestCase):
         return conn
 
 
+class BrokenConfigTests(CliCase):
+    def test_a_config_that_cannot_be_read_is_named_and_kept(self):
+        archive = self.root / "archive"
+        archive.mkdir()
+        file = self.root / "home/.config/roll/config.toml"
+        file.parent.mkdir(parents=True)
+        for text, reason in (
+            (f'archives = "{archive}"', "archives is a list of paths"),
+            ('archives = ""', "archives is a list of paths"),
+            ("archives = [1]", "archives is a list of paths"),
+            ("archive = 1", "archives is a list of paths"),
+            ("archives = [", "Invalid value"),
+        ):
+            file.write_text(text)
+            for command in (
+                ["status"],
+                ["sheet"],
+                ["config"],
+                ["config", "lang", "RU"],
+                ["init", str(archive)],
+                ["doctor"],
+                ["doctor", "--fix"],
+            ):
+                with self.subTest(text, command=command):
+                    output = self.rl(*command, code=1)
+                    self.assertIn(f"config: {file} ({reason}", output)
+                    self.assertEqual(file.read_text(), text)
+        self.assertEqual(list(archive.iterdir()), [])
+
+    def test_the_single_archive_of_an_early_version_is_read(self):
+        file = self.root / "home/.config/roll/config.toml"
+        file.parent.mkdir(parents=True)
+        file.write_text('archive = "/x/y"')
+        self.assertIn("Archive: /x/y", self.rl("config"))
+
+
 class NewArchiveTests(CliCase):
     def test_full_cycle_writes_only_the_database(self):
         archive = self.root / "archive"
