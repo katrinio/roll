@@ -63,6 +63,7 @@ Roll does not read `ROLL_SECRET` any more. Versions up to 0.32 sign their sessio
 | Image side | 20,000 px | server |
 | TIFF scan | 500 megapixels, 1,000,000 px per side | browser |
 | TIFF strip or tile | 64 MiB decoded, 64 MiB compressed | browser, checked while decompressing |
+| TIFF tiles together | 1,000 megapixels, with the parts outside the image | browser |
 
 A 36-frame sheet is about 3,000 × 2,300 px and 2 to 4 MB.
 
