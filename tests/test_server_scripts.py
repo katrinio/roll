@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -304,7 +305,7 @@ class ServerScriptTests(unittest.TestCase):
         self.program("site/scripts/healthcheck.sh", "false")
         self.program(
             "site/scripts/compose.sh",
-            'docker compose "$1"\n'
+            'docker compose "$1"; [ "$1" = up ] || exit 0\n'
             'sqlite3 "$ROLL_DATA/auth.db" "PRAGMA user_version = 99; '
             "UPDATE users SET name = 'Migrated'\"",
         )
@@ -330,9 +331,13 @@ class ServerScriptTests(unittest.TestCase):
         shutil.copy(ROOT / "scripts/deploy.sh", self.site / "scripts")
         self.program(
             "site/scripts/backup.sh",
-            'echo backup >> "$CALLS"; echo snapshot; [ "$BROKEN" != backup ]',
+            'echo backup >> "$CALLS"; echo snapshot\n'
+            '[ "$BROKEN" != connection ] || kill -HUP $PPID; [ "$BROKEN" != backup ]',
         )
-        self.program("site/scripts/compose.sh", 'docker compose "$1"')
+        self.program(
+            "site/scripts/compose.sh",
+            'docker compose "$1" && [ "$BROKEN" != secrets ]',
+        )
         # Each healthcheck writes down the flags it finds and takes the next answer.
         self.program(
             "site/scripts/healthcheck.sh",
@@ -411,7 +416,7 @@ class ServerScriptTests(unittest.TestCase):
         self.assertEqual(self.seen.read_text(), "")
 
     def test_nothing_is_written_after_the_snapshot(self):
-        before = "config build stop backup"
+        before = "config build config stop backup"
         cases = {
             "deployed": (["true"], "", 0, f"{before} up ps"),
             "rolled back": (
@@ -421,8 +426,10 @@ class ServerScriptTests(unittest.TestCase):
                 f"{before} up stop config build up",
             ),
             "no snapshot": ([], "backup", 1, f"{before} start"),
-            "no stop": ([], "stop", 1, "config build stop start"),
-            "no build": ([], "build", 1, "config build start"),
+            "connection lost": ([], "connection", -signal.SIGHUP, f"{before} start"),
+            "no stop": ([], "stop", 1, "config build config stop start"),
+            "no secrets": ([], "secrets", 1, "config build config"),
+            "no build": ([], "build", 1, "config build"),
         }
         for name, (healthy, broken, code, calls) in cases.items():
             with self.subTest(name):

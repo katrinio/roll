@@ -17,10 +17,18 @@ fail() {
 # 100 seconds, so after a killed deployment nginx stops believing them within 17 minutes.
 # The contract is in hub-infra, nginx/snippets/unavailable.conf. A deployment works without it.
 maintenance="${HUB_MAINTENANCE:-/run/hub-maintenance}"
+# The old container, stopped for the snapshot, starts again if anything ends the script before the new one.
+stopped=""
+finish() {
+  if [[ -n "$stopped" ]]; then
+    docker compose start roll >/dev/null 2>&1 || echo "::error::Roll is stopped and did not start again." >&2
+  fi
+  rm -f "$maintenance"/roll.* 2>/dev/null || true
+}
 planned() {
   local now slot
   # Set here, so that a run refused earlier leaves the files of another deployment alone.
-  trap 'rm -f "$maintenance"/roll.* 2>/dev/null || true' EXIT
+  trap finish EXIT
   now="$(($(date +%s) / 100))"
   for slot in {0..9}; do
     touch "$maintenance/roll.$((now + slot))" 2>/dev/null || {
@@ -46,7 +54,8 @@ start() {
 prepare_data() {
   if [[ -e "$data" ]]; then
     # Nobody writes after the snapshot: a rollback that restores it would lose that.
-    docker compose stop roll &&
+    # Without the secrets nothing could start afterwards, so they are checked before.
+    compose config --quiet && stopped=1 && docker compose stop roll &&
       snapshot="$(scripts/backup.sh)" && echo "Snapshot: ${snapshot}"
   elif [[ -n "$previous" ]]; then
     # A catalog that vanished after a deployment is restored from a snapshot, not replaced.
@@ -58,14 +67,19 @@ prepare_data() {
   fi
 }
 
-# Starts the checked-out version with its secrets. Versions before Telegram sign-in have no
-# scripts/compose.sh and need no secrets: a rollback to one of them starts it as it is.
-up() {
+# Docker Compose with the secrets of the checked-out version. Versions before Telegram sign-in have
+# no scripts/compose.sh and need no secrets: a rollback to one of them starts it as it is.
+compose() {
   if [[ -x scripts/compose.sh ]]; then
-    scripts/compose.sh up -d roll
+    scripts/compose.sh "$@"
   else
-    docker compose up -d roll
+    docker compose "$@"
   fi
+}
+
+up() {
+  stopped=""
+  compose up -d roll
 }
 
 # The schema versions of all databases, to tell whether a failed version migrated any of them.
@@ -96,11 +110,7 @@ main() {
     || fail "${ref} is not a commit with scripts/deploy.sh, so it cannot be deployed here."
   if ! { start "$ref" && echo "Deploying Roll ${ROLL_VERSION} (${ROLL_TAG}), running now: ${previous:-none}" \
     && planned && prepare_data; }; then
-    if [[ -n "$previous" ]]; then
-      git checkout --quiet --detach "$previous"
-      docker compose start roll \
-        || fail "Roll ${ref} could not be prepared, and ${previous} did not start again."
-    fi
+    [[ -z "$previous" ]] || git checkout --quiet --detach "$previous"
     fail "Roll ${ref} could not be built, or the snapshot or the new catalog failed. The running version was not changed."
   fi
 
