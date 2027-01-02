@@ -133,7 +133,7 @@ Before finalizing a PR that changes the interface, compare every screenshot of `
 | `next` → `main` | merge commit | a release: the commits stay the same in both branches |
 | `main` → `next` | merge commit, only when the fast-forward after a release is not possible | joins the histories again without a force push |
 
-A ruleset lets `main` change only through a pull request with a merge commit. For `next` GitHub allows every method, so check it before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
+A ruleset lets `main` change only through a pull request with a merge commit. Another one requires the four checks of `tests.yml` there: Code style, Type checks, Tests and Docker. It knows them by name, so after renaming a job change the ruleset too, or the release pull request waits forever. A skipped check counts as passed: never turn one off to merge. For `next` GitHub allows every method, so check it before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
 
 ### Releases
 
