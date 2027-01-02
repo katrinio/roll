@@ -180,6 +180,123 @@ rl doctor --fix
 
 Core imports neither the web nor the CLI, and these two do not import each other. `tests/unit/test_borders.py` checks this by reading the import statements. It does not see dynamic imports (`importlib.import_module`, `__import__`) or code run in another process: do not use them to cross a border. Reasons: [design-web-first.md](design-web-first.md).
 
+## Domain Components
+
+Core has six components by business responsibility. They are a map of the modules in `app/workspace/`, not packages: one repository, one deployment, and no module moves because of them. Use the map to find the owner of a rule and the place of a new operation.
+
+| Component | Responsibility | Owns | Modules |
+|---|---|---|---|
+| **Film Stock** | what a film is, and how much unused film there is | `films`, `stock` | `films.py`, `stock.py` |
+| **Equipment** | cameras, lenses, adapters, mounts and what fits what | `cameras`, `lenses`, `adapters`, `mounts` | `equipment.py` |
+| **Rolls** | one exposed film, its metadata and lifecycle | `rolls`, `roll_keywords`, `roll_features`, `roll_lenses`, `keywords`, `features` | `rolls.py`, `statuses.py` |
+| **Scans & Sheets** | scan folders and contact sheets, local and on the server | `fs_moves`, the value of `rolls.scans_dir`, roll folders, sheet files | `scans.py`, `sheets.py`, `server_catalog.py` except `publish` |
+| **Portability** | creating a catalog, moving it between formats and places, copies | the export format | `archive_db.py`, `legacy.py`, `server_catalog.publish` |
+| **Accounts** | users, sessions, invitations, registration, consent to analytics | all of `auth.db` | `accounts.py` |
+
+"Archive" is not a component name: it already means a section of the web, the folder on disk and the CLI package `app/archive/`.
+
+**Settings.** A setting of a catalog is stored in its `roll.db`. There is none yet. Settings of an account are a separate question, not decided here. The table `settings` of `auth.db` is neither: it holds the registration mode of the server.
+
+### Dependencies
+
+```
+Accounts ──▶ Portability ──▶ Scans & Sheets ──▶ Rolls ──┬──▶ Film Stock
+                                                        └──▶ Equipment
+```
+
+A component may use any component to its right, never one to its left. Film Stock and Equipment do not use each other. Accounts needs Portability only to create the catalog of a new user.
+
+- **Writing.** A component changes the data of another one through its functions, not with its own SQL.
+- **Reading.** A query may join the tables of components to the right: a roll is read together with its film, camera and lenses.
+- **Foreign keys** may point across components. They are the last guard of a link, after the check with a clear message.
+
+What does not follow these rules today is listed in [Observations](#observations).
+
+### Invariants
+
+| Component | What always holds |
+|---|---|
+| **Film Stock** | A new film has a name, an ISO and a format; only films from older data may miss a part. Available film has one position per film and note, failed film one per film, note and reason. A quantity is above zero, and the ID of a used-up position never comes back. |
+| **Equipment** | Equipment that a roll uses is not deleted. Linking a lens or another camera to a fixed-lens camera is refused. An adapter joins two different mounts. What fits is computed, never stored, and never blocks a save. |
+| **Rolls** | Once a roll exists, its status changes only along the table in `statuses.py`. `failed_from` and `failed_comment` exist only while the roll is failed. A request repeated with the same `request_id` creates one roll. |
+| **Scans & Sheets** | A scan is never overwritten. One folder belongs to one roll. Building a local sheet archives its roll only when the user asked for it and the sheet is complete and current. |
+| **Portability** | Import fills only an empty database, and is compared with its source before the commit. Old TOML files are never changed. Unknown fields survive in `extra`. |
+| **Accounts** | Only an approved, enabled user has sessions; disabling ends them. Codes and tokens are stored only as digests. |
+
+### Operations across components
+
+1. **Place.** An operation lives in the leftmost component that takes part. Loading from stock changes stock and rolls, so it is in Rolls.
+2. **Transaction.** It opens `db.transaction(conn)` and passes the same `conn` on. The functions it calls open their own, which nest as savepoints, so everything is saved or nothing.
+3. **Stale pages.** What the user saw (`expected`, `everywhere`, `merge`) is compared inside that transaction.
+4. **Files.** A file cannot join a transaction. Write it under a temporary name, commit, then move it into place, so that a later start or `rl doctor --fix` can finish or undo the step. Operations on scan folders also take `archive_lock`.
+5. **Direction.** A component that needs a step of one to its left gets it as a function: `server_catalog.store(conn, root, data, apply)`.
+6. **Two databases.** `auth.db` and `roll.db` never change together atomically. Order the steps so that repeating them is safe.
+
+| Operation | Function | How it stays whole |
+|---|---|---|
+| Load a film from stock | `rolls.load_from_stock` | one transaction |
+| Correct a film or join two | `rolls.correct_film` | one transaction for stock, rolls and the film |
+| Import a roll with its sheet on the server | `server_catalog.store` | the sheet waits as `.jpg.new`; `server_catalog.recover` finishes it at startup |
+| Import scans locally | `scans.import_new` | for a copied folder, the roll and the planned move in one transaction, then the move; `rl doctor --fix` finishes it |
+| Add scans and build the sheet | `scans.attach`, then `sheets.finish` | separate steps on purpose: the scans stay when the sheet cannot be built, and the status does not change |
+| Delete a roll on the server | `server_catalog.deleting` | the sheet waits as `.deleting` until the commit |
+| Open the catalog of a user | `accounts.archive` | a failed step is repeated at the next request |
+
+### Mechanisms and shared responsibilities
+
+These are not components. A mechanism knows how, not why, and holds no rule about film, rolls or people.
+
+| Mechanism | What it does |
+|---|---|
+| `db.py` | connections, transactions, schema versions, copies of a database |
+| `lock.py` | one folder operation at a time |
+| `dictionaries.py` | named values: cleaning, comparing, finding, creating |
+| `filesystem.py` | where folders and sheets are |
+| `messages/`, `version.py` | texts in two languages, the version |
+
+| Shared responsibility | Where | Note |
+|---|---|---|
+| Access | `web/auth.py`, the middleware of `web/server.py` | turns a session into one catalog; the rules about users are in Accounts |
+| Input and errors | `web/server.py`, `app/flows/`, `helpers/` | translate requests, prompts and refusals; the rule itself is in Core |
+| Product analytics | `web/analytics.py` | sent after a change is saved; the consent is in Accounts |
+| Logs | `web/logs.py`, `logging` in Core | Core reports, the interface decides where it goes |
+| Diagnostics | `app/diagnostics/` | reads several components, repairs through their functions |
+| Search and statistics | `app/archive/`, `web/static/` | read only, so they have no owner in Core |
+
+### Observations
+
+Known places that do not follow the map, recorded on 2 January 2027. They are not defects that a user sees, and none is planned work. Look here before changing the code around them; fix one only in a task of its own.
+
+**Dependencies in the wrong direction**
+
+- `dictionaries` treats films as a special case and imports `films`, which is built on it. It also knows that keywords are upper case, and its `REFERENCES` names the tables of several components.
+- `db.upgrade` calls `equipment.normalize_lenses` and `statuses.from_processed` for migrations 4 and 5. The rule for changing such code is in [AGENTS.md](../AGENTS.md#data-integrity).
+- `equipment.delete` counts rows of `rolls` and `roll_lenses` to name the number of rolls in its refusal.
+- `server_catalog.publish` belongs to Portability but is in a module of Scans & Sheets. Only it makes that module use `stock`.
+
+**Writing past the owner**
+
+- `rolls.create` and `rolls.update` create a camera through `dictionaries.ensure`, not through `equipment`.
+- `rolls.correct_film` deletes the joined film with its own SQL.
+- `scans` writes `rolls.scans_dir` directly: the column is in Rolls, its meaning in Scans & Sheets.
+- `scans.recover` also deletes `roll.db.tmp`, which an interrupted `archive_db` leaves.
+
+**Rules outside Core**
+
+- `POST /api/lenses` joins `camera_mount` and `ensure_lens` itself; for an edit `equipment.update_lens` does the same in Core.
+- The checks for a stale page are in the routes that upload a sheet (`seen`) and delete a roll (`revision`).
+- `web_rolls.edit_roll` decides how tags changed in two places are joined.
+- After a change of date, film, camera or status the web code of each edit has to call `refresh_sheet` for `rl web` itself.
+- `archive.js` repeats how an ISO is read and how film labels are compared (`isoText`, `foldFilm`).
+
+**Disputed borders**
+
+- The lifecycle covers two components. `available` is in the table of `statuses.py`, but `stock.fail` and `stock.restore` do not read it.
+- A camera is equipment and also a plain dictionary value that a roll form can create.
+- Film Stock holds both the kinds of film and their quantities. Rolls needs the first even when it does not touch the second.
+
+`dictionaries.merge` has no caller outside the tests: [#103](https://github.com/katrinio/roll/issues/103).
+
 ## Principles
 
 - the archive is self-contained;
