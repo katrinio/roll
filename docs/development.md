@@ -30,8 +30,18 @@ pre-commit run --all-files
 ```bash
 ruff check .
 ruff format --check .
+mypy src
 pytest
 ```
+
+## Types
+
+`mypy src` reads its settings from `pyproject.toml`, so a local run and CI give the same result. The goal is `--strict` for `src` and `tests`, in the stages of [#107](https://github.com/katrinio/roll/issues/107). Settings only get stricter.
+
+- **Fix the cause**, not the message. No file or module is left out of the check.
+- **`type: ignore`** names its code and, on the same line, the reason.
+- **`Any` and `cast`** only where data without types comes in, such as a row of `sqlite3` or a library, with the reason.
+- **A new version of mypy** can find new errors, so it gets its own pull request.
 
 ## Tests
 
@@ -83,35 +93,13 @@ For `rl features add` and `rl tags add` you can enter several values separated b
 Package version comes from git tags at build time. In a source checkout, `rl --version` falls back to the latest git tag if package metadata is not installed.
 `rl update` prints package manager update guidance. It does not reinstall the package.
 
-## Dependency Slimming
-
-The main Homebrew install-time cost is Python packaging work, not archive download size.
-
-Current runtime split:
-
-- `prompt-toolkit` powers the fuzzy prompts used by `rl stock add`, `rl load`, and edit flows;
-- `typer` provides command parsing, help output, prompts, and confirmation dialogs;
-- `typer` also pulls in `click`, `rich`, `shellingham`, `markdown-it-py`, `mdurl`, and `pygments`.
-
-That means the cleanest path to a lighter install is:
-
-1. keep `prompt-toolkit` for interactive selection and autocomplete;
-2. replace `typer` with a stdlib parser plus small local prompt/confirm helpers;
-3. keep output styling minimal so `click` is no longer needed just for color.
-
-This preserves the important UX bits:
-
-- subcommands and flags stay the same;
-- fuzzy selection stays available in interactive flows;
-- confirmations and prompts stay in place;
-- Homebrew no longer needs to vendor the whole `typer` runtime stack.
-
 ## CI
 
 `.github/workflows/tests.yml` runs on pull requests, and before a release on pushes to `main`:
 
 - **🎨 Code style** — `ruff check .` and `ruff format --check .`
+- **🔎 Type checks** — `mypy src`, see [Types](#types)
 - **🧪 Tests** — `pytest` with coverage. It fails below `coverage-threshold`, the percent of lines and branches together. Raise it when the coverage grows, never lower it to pass.
 - **🐳 Docker** — builds the production image and checks that it has no test tools. Pull requests only: a release builds the image during the deploy.
 
-The first two come from `python-quality.yml` of [shared-utils](https://github.com/katrinio/shared-utils). The summary of a run shows the passed, failed and skipped tests, the 10 slowest and the coverage. The artifact `test-results-3.15` keeps the JUnit and coverage XML, and the screenshots and traces of failed browser tests, for 14 days.
+The first three come from `python-quality.yml` of [shared-utils](https://github.com/katrinio/shared-utils). The summary of a run shows the passed, failed and skipped tests, the 10 slowest and the coverage. The artifact `test-results-3.15` keeps the JUnit and coverage XML, and the screenshots and traces of failed browser tests, for 14 days.

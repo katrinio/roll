@@ -216,7 +216,9 @@ def sign_in(
                 )
             elif admitted:
                 _approve_within_limits(conn, user_id, mode, limit, daily_limit)
-        return get(conn, user_id)
+        user = get(conn, user_id)
+        assert user is not None  # its row was written above
+        return user
 
 
 def _set(conn: sqlite3.Connection, user_id: str, assignment: str, *values) -> User:
@@ -228,7 +230,9 @@ def _set(conn: sqlite3.Connection, user_id: str, assignment: str, *values) -> Us
             != 1
         ):
             raise LookupError(user_id)
-        return get(conn, user_id)
+        user = get(conn, user_id)
+        assert user is not None  # its row was written above
+        return user
 
 
 def approve(conn: sqlite3.Connection, user_id: str) -> User:

@@ -46,7 +46,7 @@ class DoctorSection:
 def render_doctor(fix: bool = False, verbose: bool = False) -> int:
     try:
         config = load_config()
-    except FileNotFoundError:
+    except FileNotFoundError, ValueError:  # run_doctor reports what is wrong with it
         config = Config(archives=[])
     report = run_doctor(config)
 
@@ -91,7 +91,7 @@ def _render_section(title: str, issues: list) -> None:
 
 
 def _workspace_sections(issues: list[DoctorIssue]) -> list[DoctorSection]:
-    archives: list[Path] = []
+    archives: list[Path | None] = []
     for issue in issues:
         if issue.archive not in archives:
             archives.append(issue.archive)

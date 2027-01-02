@@ -23,6 +23,7 @@ from roll.web.assets import mount_assets
 from pydantic import BaseModel, ConfigDict, Field
 
 from roll.web.web_rolls import (
+    ImportPlan,
     add_sheet,
     describe,
     edit_roll,
@@ -59,16 +60,22 @@ def text(default=...):
     return Field(default, max_length=512)
 
 
-class Tag(BaseModel):
+class Input(BaseModel):
+    """The body of a request. A field it does not know is refused: a misspelled one would be lost."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class Tag(Input):
     value: str = Field(min_length=1, max_length=512)
     remove: bool = False
 
 
-class Source(BaseModel):
+class Source(Input):
     path: str = Field(max_length=4096)
 
 
-class FilmChoice(BaseModel):
+class FilmChoice(Input):
     """film is an existing label, or the name of a new film with its ISO and format."""
 
     film: str = text()
@@ -80,7 +87,7 @@ def picked(conn, body: FilmChoice):
     return films.pick(conn, body.film, body.film_iso, body.film_format)
 
 
-class Exposed(BaseModel):
+class Exposed(Input):
     exposure_index: int | str | None = None  # checked by rolls.create and rolls.update
 
 
@@ -95,7 +102,7 @@ class NewStock(FilmChoice):
     comment: str = text("")
 
 
-class StockEdit(BaseModel):
+class StockEdit(Input):
     restock: int | None = None
     quantity: int | None = None
     expected: int | None = None  # the quantity the user saw
@@ -103,7 +110,6 @@ class StockEdit(BaseModel):
 
 
 class FilmCorrection(Exposed):
-    model_config = ConfigDict(extra="forbid")
     previous: str
     film: str | None = text(None)
     film_iso: int | str | None = None
@@ -118,12 +124,12 @@ class FilmCorrection(Exposed):
     merge: str | None = None  # the saved film the user agreed to join
 
 
-class DeleteStock(BaseModel):
+class DeleteStock(Input):
     expected: int
     quantity: int
 
 
-class DeleteRoll(BaseModel):
+class DeleteRoll(Input):
     revision: str
 
 
@@ -134,7 +140,7 @@ class Load(Creation):
     lenses: list[str] = []
 
 
-class NewCamera(BaseModel):
+class NewCamera(Input):
     name: str = text()
     interchangeable: bool | None = None  # left out: the lens type stays as it is
     mount: str = text("")
@@ -142,7 +148,7 @@ class NewCamera(BaseModel):
     new: bool = False  # the add form: an existing camera is refused, not changed
 
 
-class LensForm(BaseModel):
+class LensForm(Input):
     name: str = text()
     focal: str = text("")
     aperture: str = text("")
@@ -152,13 +158,13 @@ class LensForm(BaseModel):
     comment: str = text("")
 
 
-class NewAdapter(BaseModel):
+class NewAdapter(Input):
     lens_mount: str = text()
     camera_mount: str = text()
     name: str = text("")
 
 
-class DeleteEquipment(BaseModel):
+class DeleteEquipment(Input):
     kind: Literal["cameras", "lenses", "adapters"]
     name: str = text()
 
@@ -172,7 +178,6 @@ class NewRoll(FilmChoice, Creation):
 
 
 class RollEdit(Exposed):
-    model_config = ConfigDict(extra="forbid")
     name: str = text(None)
     comment: str = text(None)
     film: str = text(None)
@@ -192,7 +197,7 @@ class RollEdit(Exposed):
     features_seen: list[str] = []
 
 
-class Failure(BaseModel):
+class Failure(Input):
     failed_comment: str = text("")
 
 
@@ -201,11 +206,11 @@ class Status(Failure):
     expected: str = text()  # the status the user saw
 
 
-class SheetUpload(BaseModel):
+class SheetUpload(Input):
     image: str  # base64 JPEG made in the browser
 
 
-class Seen(BaseModel):
+class Seen(Input):
     """What the page showed of a roll: its status and the title of the sheet."""
 
     status: str
@@ -234,43 +239,38 @@ class StockSheetRoll(SheetImport):
     keep_comment: bool = True
 
 
-class Consent(BaseModel):
+class Consent(Input):
     allow: bool
 
 
 # What only the browser knows. Fixed words: a search text or a file name does not fit in.
-class SheetPrepared(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SheetPrepared(Input):
     event: Literal["sheet_prepared"]
     outcome: Literal["ready", "no_files", "unreadable", "too_large"]
     format: Literal["jpeg", "tiff", "mixed"] | None = None
 
 
-class SaveFailed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SaveFailed(Input):
     event: Literal["save_failed"]
     operation: Literal["stock", "manual", "import", "attach"]
     reason: Literal["validation", "conflict", "server", "browser", "network"]
 
 
-class SectionOpened(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SectionOpened(Input):
     event: Literal["section_opened"]
     section: Literal[
         "fridge", "equipment", "camera", "lens", "roll", "new", "import", "load"
     ]
 
 
-class ArchiveSearched(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ArchiveSearched(Input):
     event: Literal["archive_searched"]
     tool: Literal["search", "filter", "group"]
     field: Literal["loaded_at", "film", "camera", "lenses", "keywords"] | None = None
     found: bool
 
 
-class SettingsMenuOpened(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SettingsMenuOpened(Input):
     event: Literal["settings_menu_opened"]
 
 
@@ -322,7 +322,7 @@ def create_app(root: Path, port: int, settings=None):
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     lock = Lock()
-    pending = {}
+    pending: dict[str, ImportPlan] = {}
 
     def archive_root(request: Request) -> Path:
         return request.state.root if remote else root

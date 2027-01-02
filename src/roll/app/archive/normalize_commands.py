@@ -63,6 +63,7 @@ def normalize(tags: bool, photos: bool) -> None:
                 archive / roll.loaded_at[:4] / roll.loaded_at[5:],
             )
             for roll in misplaced
+            if roll.scans_dir
         ]
         plan = NormalizationPlan(archive=archive, rules=rules, conflicts=[])
         total_rules, has_changes = render_normalization_plans([plan])

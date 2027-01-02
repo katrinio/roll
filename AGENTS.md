@@ -34,11 +34,12 @@ Python 3.15 or newer. Set up with `pip install -e '.[dev]'` (see [docs/developme
 |---|---|---|
 | Lint | `ruff check .` | CI, pre-commit |
 | Format | `ruff format .` | CI, pre-commit |
+| Types | `mypy src` | CI |
 | Tests | `pytest` | CI, with the minimum coverage |
 | Hooks | `pre-commit run --all-files` | local |
 
 - During development run the relevant test module, for example `pytest -n 0 tests/integration/test_web.py`.
-- Before finishing run lint, format check and the full test suite. CI runs all three on every PR.
+- Before finishing run lint, format check, `mypy src` and the full test suite. CI runs all four on every PR.
 - Report only checks you actually ran. If one cannot run, say so and why.
 - Do not install tools or change CI without asking.
 - The Ponytail plugin is a Claude Code plugin (`ponytail@ponytail`), not a shell command. If it is available, run its review (`/ponytail-review`) on the final diff to find simplifications and extra code. If it is not available, do that review by hand.
@@ -132,7 +133,7 @@ Before finalizing a PR that changes the interface, compare every screenshot of `
 | `next` → `main` | merge commit | a release: the commits stay the same in both branches |
 | `main` → `next` | merge commit, only when the fast-forward after a release is not possible | joins the histories again without a force push |
 
-A ruleset lets `main` change only through a pull request with a merge commit. For `next` GitHub allows every method, so check it before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
+A ruleset lets `main` change only through a pull request with a merge commit. Another one requires the four checks of `tests.yml` there: Code style, Type checks, Tests and Docker. It knows them by name, so after renaming a job change the ruleset too, or the release pull request waits forever. A skipped check counts as passed: never turn one off to merge. For `next` GitHub allows every method, so check it before merging. A squash or rebase between `next` and `main` copies the commits: the branches diverge, and the next release counts the same `feat:` or `fix:` again.
 
 ### Releases
 
@@ -171,6 +172,6 @@ test "$(git branch --show-current)" = "$branch"
 
 1. The change matches the task, nothing more.
 2. You reviewed the full diff and removed extra code and unrelated edits.
-3. Lint, format and tests passed, and you ran them.
+3. Lint, format, types and tests passed, and you ran them.
 4. Docs are current; the README has been explicitly reviewed and updated if necessary. Stale [screenshots](#screenshots) are retaken in the same PR, not left to the user.
 5. The final report states what changed, which checks ran, and what remains unverified or limited.

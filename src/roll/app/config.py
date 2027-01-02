@@ -3,7 +3,7 @@ from pathlib import Path
 
 import tomllib
 
-from roll.messages import set_language
+from roll.messages import Msg, set_language
 
 CONFIG_DIR = Path.home() / ".config" / "roll"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
@@ -42,15 +42,25 @@ def read_config_data() -> dict:
 
 
 def load_config() -> Config:
-    data = read_config_data()
-
-    archives = data.get("archives") or []
-    if not archives and data.get("archive"):
-        archives = [data["archive"]]
+    try:
+        data = read_config_data()
+        archives = archive_paths(data)
+    except ValueError as exc:  # broken TOML too
+        raise ValueError(f"{Msg.CONFIG_INVALID} {CONFIG_FILE} ({exc})") from None
     if not archives:
         raise FileNotFoundError("roll is not initialized.")
 
-    return Config(archives=[Path(archive) for archive in archives], lang=_lang(data))
+    return Config(archives=archives, lang=_lang(data))
+
+
+def archive_paths(data: dict) -> list[Path]:
+    archives = data.get("archives", [])
+    if archives == [] and data.get("archive"):
+        archives = [data["archive"]]
+    # A single text would be read as a list of its letters.
+    if not isinstance(archives, list) or not all(isinstance(a, str) for a in archives):
+        raise ValueError(Msg.CONFIG_ARCHIVES)
+    return [Path(archive) for archive in archives]
 
 
 def _lang(data: dict) -> str:

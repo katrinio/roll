@@ -15,7 +15,7 @@ jobs:
       # Runs the browser TIFF decoder in tests/unit/test_tiff_decoder.py; no npm packages.
       node-version: "22"
       format-check: true
-      type-checks: false
+      type-checks: true
       coverage: true
       coverage-threshold: 89
 

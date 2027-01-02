@@ -1,7 +1,6 @@
 """Scan folders of rolls. Every function here runs under the archive lock."""
 
 import filecmp
-import itertools
 import os
 import re
 import shutil
@@ -156,13 +155,14 @@ def reserve(archive: Path, loaded_at: str) -> Path:
     _check_no_symlinks(archive, year)
     year.mkdir(exist_ok=True)
     base = when.strftime("%m-%d")
-    for number in itertools.count(1):
+    number = 1
+    while True:
         folder = year / (base if number == 1 else f"{base}-{number}")
         try:
             folder.mkdir()
             return folder
         except FileExistsError:
-            continue
+            number += 1
 
 
 def begin_move(conn, archive: Path, roll_id: str, src: Path, dst: Path) -> None:

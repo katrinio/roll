@@ -9,7 +9,7 @@ import tomllib
 
 from roll.filesystem import find_roll_folders
 from roll.app.workspace import archive_db, db, rolls, scans
-from roll.app.config import CONFIG_FILE, Config
+from roll.app.config import CONFIG_FILE, Config, archive_paths
 from roll.messages import Doctor, Storage
 
 
@@ -43,12 +43,14 @@ def run_doctor(config: Config) -> DoctorReport:
 
     global_issues = _check_global_config()
     issues.extend(global_issues)
-    global_config_missing = any(
-        issue.message.startswith(str(Doctor.GLOBAL_CONFIG_MISSING))
+    no_global_config = any(
+        issue.message.startswith(
+            (Doctor.GLOBAL_CONFIG_MISSING, Doctor.GLOBAL_CONFIG_INVALID)
+        )
         for issue in global_issues
     )
 
-    if not config.archives and not global_config_missing:
+    if not config.archives and not no_global_config:
         issues.append(DoctorIssue(DoctorText.ERROR, Doctor.NO_ARCHIVES))
         return DoctorReport(issues=issues, recoverable=recoverable)
 
@@ -80,6 +82,7 @@ def _check_global_config() -> list[DoctorIssue]:
 
     try:
         data = tomllib.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        archive_paths(data)
     except Exception as exc:
         return [
             DoctorIssue(

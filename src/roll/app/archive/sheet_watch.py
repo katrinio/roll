@@ -6,6 +6,7 @@ from pathlib import Path
 
 from roll.app.workspace.sheets import (
     Settings,
+    Snapshot,
     SnapshotChanged,
     inspect,
     needs_update,
@@ -13,6 +14,7 @@ from roll.app.workspace.sheets import (
 )
 from roll.app.archive.search import find_rolls
 from roll.app.workspace.archive_db import state as archive_state
+from roll.app.workspace.rolls import Roll
 from roll.app.workspace.statuses import WITH_SHEET
 
 
@@ -29,13 +31,13 @@ def sync_sheets(
     debounce=1.0,
     interval=0.5,
 ):
-    pending = {}
-    checked = {}
-    errors = {}
+    pending: dict[Path, tuple[Snapshot | None, float]] = {}
+    checked: dict[Path, Snapshot] = {}
+    errors: dict[Path, tuple[Snapshot | None, str]] = {}
     final_pass = False
     while True:
-        folders = set()
-        linked = {}
+        folders: set[Path] = set()
+        linked: dict[Path, Roll] = {}
         for archive in archives:
             if archive_state(archive) != "ready":
                 continue  # sheets of a TOML archive wait for rl migrate

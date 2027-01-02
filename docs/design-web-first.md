@@ -1,6 +1,6 @@
 # Web-first architecture design
 
-Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3 are implemented; steps 4–6 are not started. Audited version: 0.24.0.
+Issue [#35](https://github.com/katrinio/roll/issues/35). Status: approved on 31 December 2026; the goal of D6 was extended on 2 January 2027. Steps 1–3, 5 and 6 are implemented; step 4 continues in [#107](https://github.com/katrinio/roll/issues/107). Audited version: 0.24.0.
 
 The server web is the product. Core holds the rules, the CLI is a helper. This document records the audit, the decisions, the steps and what they depend on.
 
@@ -140,7 +140,7 @@ The statements of the real migration 4 → 5, run through Alembic 1.20.1 with SQ
 
 ## Types: mypy
 
-mypy 2.5.0 checks the whole package in about 3 seconds.
+The adoption is tracked in [#107](https://github.com/katrinio/roll/issues/107): current numbers, the pull requests and what CI requires after each. The audit of 0.24.0 found, with mypy 2.5.0:
 
 | Level | Findings |
 |---|---|
@@ -216,26 +216,27 @@ Each step is one pull request that can be released and reverted alone. None chan
 
 ### Review of priorities
 
-After step 3 and #37 the owner compares steps 4–6 with the product issues. #35 may stay open or be split.
+After step 3 and #37 the owner compares steps 4–6 with the product issues. Decided on 2 January 2027: steps 5 and 6 finish #35, step 4 has its own issue, [#107](https://github.com/katrinio/roll/issues/107).
 
 ### 4. Types
 
-- [ ] Stage 1 passes, and CI fails on a new type error. mypy is a dev dependency.
-- [ ] Stages 2–5 follow as separate pull requests, in the order of [Types](#types-mypy).
+- [x] The audit, the decision and the plan are agreed: [Types](#types-mypy).
+
+Stages 1–5 are separate pull requests of [#107](https://github.com/katrinio/roll/issues/107). They do not hold #35 open.
 
 ### 5. Input
 
-- [ ] A misspelled field gets 422 on every route; values are converted as before.
-- [ ] Browser tests cover every form.
-- [ ] `archives` as a single text gives a clear error.
+- [x] A misspelled field gets 422 on every route; values are converted as before.
+- [x] Browser tests cover every form.
+- [x] `archives` as a single text gives a clear error.
 
 ### 6. CLI docs
 
-- [ ] `docs/reference.md` shows the status of every command, as in the table above.
+- [x] [docs/reference.md](reference.md#commands) shows the status of every command, as in the table above.
 
 ## Compatibility, releases and way back
 
-- **Same as before:** archives, UUIDs, links, exports, commands. **Visible changes:** `rl web` is always English (step 2), unknown API fields are refused (step 5).
+- **Same as before:** archives, UUIDs, links, exports, commands. **Visible changes:** `rl web` is always English (step 2), unknown API fields are refused, and a config that cannot be read stops the command and is left as it is (step 5).
 - **Way back:** deploy the previous tag. No step changes data, so no snapshot has to be restored.
 - **Releases:** `refactor`, `test`, `docs` and `ci` commits publish nothing. Step 1 therefore reaches production together with the next `fix` or `feat`, and is checked again before that release. A release from `main` is deployed at once.
 - **Before each release:** the full tests, and a decision GO or HOLD by the state of production, the results of the checks and the risk of the change. There is no fixed pause between releases. For steps 1–3 also export, import, backup and restore on a copy of a real archive.
@@ -255,6 +256,4 @@ For the shared task of The Hub. Checked on 31 December 2026, nothing was changed
 Found on the way, worth separate issues:
 
 - Docker builds are not repeatable: the image takes the newest versions that fit the ranges, a rollback too.
-- `poetry.lock` is used by nothing.
-- The Homebrew formula installs 0.8.1.
 - Copies in `.roll/backups` are never cleaned up.
