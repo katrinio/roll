@@ -19,6 +19,21 @@ jobs:
       coverage: true
       coverage-threshold: 89
 
+  # Reads the report of the tests above; they do not run again. Not a required check.
+  components:
+    name: 🧩 Coverage by component
+    needs: python
+    # Also after a failed check, when the report exists. Pull requests only: it must not stop a release.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-results-3.15
+          path: test-results
+      - run: python3 scripts/coverage_by_component.py test-results/coverage.xml >> "$GITHUB_STEP_SUMMARY"
+
   docker:
     name: 🐳 Docker
     # A push to main builds the image during the deploy.

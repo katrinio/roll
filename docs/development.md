@@ -65,6 +65,17 @@ pytest --cov --cov-report=term-missing        # with coverage
 - **A missing tool.** Without Node, Chrome or `sqlite3` the tests that need them are skipped. In CI a skipped test is a failure.
 - **Browser.** Playwright drives the installed Google Chrome; no other browser is downloaded. A failed test leaves a screenshot and a trace of each page in `test-results/`, which git ignores. Open a trace with `playwright show-trace FILE`. All data in them is made up.
 - **Coverage** counts the lines and the branches of the Python code, also in the `rl` processes that the tests start. The exception is the `rl serve` of `test_server_log.py`, which gets a clean environment. It says nothing about the JavaScript in `static/`: the browser and Node tests run that code, but nobody measures it. Do not exclude code to get a better number. The long-term goal is 98%.
+- **Coverage by component** groups the same numbers by the [domain components](architecture.md#domain-components). It reads a finished report and runs no tests:
+
+  ```bash
+  pytest --cov --cov-report=xml:test-results/coverage.xml
+  python scripts/coverage_by_component.py test-results/coverage.xml
+  ```
+
+  - **Sums, not averages:** the covered and all lines and branches of the files are added up. Each file counts once, and the sums must equal the totals of the report.
+  - **Whole files:** `server_catalog.py` counts for Scans & Sheets, although its `publish` belongs to Portability. Do not move code to get a better number.
+  - **A new module** of Core needs a component in `OWNERS` of the script and in the table of [architecture.md](architecture.md#domain-components). A test fails without the first.
+  - **No threshold of its own:** only the common `coverage-threshold` can fail a pull request.
 
 The path of a user through the pages is in [smoke-test.md](smoke-test.md); `tests/smoke_server.py` starts an isolated server for it.
 
@@ -101,5 +112,6 @@ Package version comes from git tags at build time. In a source checkout, `rl --v
 - **🔎 Type checks** — `mypy src`, see [Types](#types)
 - **🧪 Tests** — `pytest` with coverage. It fails below `coverage-threshold`, the percent of lines and branches together. Raise it when the coverage grows, never lower it to pass.
 - **🐳 Docker** — builds the production image and checks that it has no test tools. Pull requests only: a release builds the image during the deploy.
+- **🧩 Coverage by component** — the table [above](#tests) in the summary of the run, from the artifact of the tests. Pull requests only, and not a required check.
 
 The first three come from `python-quality.yml` of [shared-utils](https://github.com/katrinio/shared-utils). The summary of a run shows the passed, failed and skipped tests, the 10 slowest and the coverage. The artifact `test-results-3.15` keeps the JUnit and coverage XML, and the screenshots and traces of failed browser tests, for 14 days.
