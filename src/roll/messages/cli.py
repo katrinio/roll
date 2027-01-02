@@ -210,8 +210,8 @@ class Msg(Headers):
     )
     UPDATE_USE_PACKAGE_MANAGER = Message(
         "cli.update_use_package_manager",
-        "roll не обновляет себя сам. Используйте пакетный менеджер, например `brew upgrade roll`, или переустановите пакет из исходников.",
-        "roll does not self-update. Use your package manager, for example `brew upgrade roll`, or reinstall the package from source.",
+        "roll не обновляет себя сам. Используйте пакетный менеджер, например `uv tool upgrade roll`, или переустановите пакет из исходников.",
+        "roll does not self-update. Use your package manager, for example `uv tool upgrade roll`, or reinstall the package from source.",
     )
     TAGS_NORMALIZED = Message(
         "cli.tags_normalized", "Теги нормализованы.", "Tags normalized."
